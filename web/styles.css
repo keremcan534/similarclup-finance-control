@@ -300,6 +300,36 @@ table.levels td { vertical-align: middle; }
 .wave-sparks > span { position: absolute; inset: 0; display: flex; justify-content: center; }
 .wave-sparks b { width: 7px; height: 7px; margin-top: -2px; border-radius: 50%; }
 .wave-sparks img { width: 16px; height: 16px; margin-top: -6px; object-fit: contain; }
+/* The new APK's styles (Ekolayzır, Yıldız tozu, Kuyruklu yıldız, Kalp atışı, Çift yörünge, Ses dalgası, Alev çemberi, Kuzey ışıkları, Elektrik): the panel's sketch of them; the phone draws them with Skia. */
+.wave-ring.thin { border-width: 1.5px; animation: none; opacity: 0.8; }
+.wave-ring.thread { border-width: 1px; animation: none; opacity: 0.4; }
+.wave-ring.faint { border-width: 2px; animation: none; opacity: 0.4; }
+.wave-spots { position: absolute; inset: -12%; }
+.wave-spots > span { position: absolute; inset: 0; display: flex; justify-content: center; }
+.wave-spots b { display: block; border-radius: 50%; }
+.wave-spots b.bar { width: 2px; height: 4px; margin-top: -3px; border-radius: 1px; transform-origin: 50% 100%; animation: wave-bar 0.4s ease-in-out infinite alternate; }
+.wave-spots.pearls { animation: wave-spin 7s linear infinite; }
+.wave-spots.pearls b { margin-top: -2px; }
+.wave-spots.comet { animation: wave-spin 1.7s linear infinite; }
+.wave-spots.comet b { margin-top: -3px; }
+.wave-ring.beat { border-width: 3.5px; animation: wave-beat 1.5s linear infinite; }
+.wave-ring.beat-a, .wave-ring.beat-b { border-width: 1.5px; opacity: 0; animation: wave-beat-ripple 1.5s linear infinite; }
+.wave-ring.beat-b { animation-delay: 0.24s; }
+.wave-ring.orbit-in { animation: wave-spin 2.8s linear infinite; }
+.wave-ring.orbit-out { inset: -20%; border-width: 2px; animation: wave-spin 2.8s linear infinite reverse; }
+.wave-fx { position: absolute; inset: -16%; border-radius: 50%; background: var(--wave); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
+.wave-fx.flow { filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.6)); animation: wave-spin 5.2s linear infinite, wave-flow 0.7s ease-in-out infinite alternate; }
+.wave-fx.flow.echo { inset: -12%; opacity: 0.55; animation-duration: 6.5s, 0.9s; animation-direction: reverse, alternate; }
+.wave-fx.flame { inset: -22%; filter: blur(1.5px) saturate(1.4); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 9px), #000 calc(100% - 7px), transparent 100%); mask: radial-gradient(farthest-side, transparent calc(100% - 9px), #000 calc(100% - 7px), transparent 100%); animation: wave-spin 9s linear infinite, wave-flicker 0.18s steps(2) infinite alternate; }
+.wave-fx.aurora { inset: -20%; filter: blur(2px); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 6px), transparent 100%); mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 6px), transparent 100%); animation: wave-spin 12s linear infinite, wave-talk 1.6s ease-in-out infinite alternate; }
+.wave-ring.electric { border-width: 2px; border-style: dashed; animation: wave-zap 0.35s steps(3) infinite; }
+.wave-ring.electric.two { inset: -16%; border-width: 1px; opacity: 0.8; animation-duration: 0.28s; animation-direction: reverse; }
+@keyframes wave-flow { from { transform: scale(1) rotate(0deg); } to { transform: scale(1.08) rotate(8deg); } }
+@keyframes wave-flicker { from { transform: scale(1); opacity: 0.85; } to { transform: scale(1.05); opacity: 1; } }
+@keyframes wave-zap { 0% { transform: rotate(0deg) scale(1); } 50% { transform: rotate(40deg) scale(1.06); } 100% { transform: rotate(95deg) scale(1); } }
+@keyframes wave-bar { from { transform: scaleY(1); } to { transform: scaleY(3); } }
+@keyframes wave-beat { 0%, 36%, 100% { transform: scale(1); } 8% { transform: scale(1.06); } 18% { transform: scale(1.04); } }
+@keyframes wave-beat-ripple { 0% { transform: scale(1); opacity: 0.9; } 33% { transform: scale(1.35); opacity: 0; } 100% { transform: scale(1.35); opacity: 0; } }
 @keyframes wave-talk { from { transform: scale(1); opacity: 0.6; } to { transform: scale(1.1); opacity: 1; } }
 @keyframes wave-talk-outer { from { transform: scale(1.05); opacity: 0.3; } to { transform: scale(1.28); opacity: 0.9; } }
 @keyframes wave-ripple { from { transform: scale(1); opacity: 0.85; } to { transform: scale(1.35); opacity: 0; } }
