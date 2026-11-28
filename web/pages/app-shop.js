@@ -349,12 +349,20 @@ const bubbleStage = (look, src) => html`<div class="bubble-stage">
   <${BubbleSample} look=${look} src=${src} text=${LONG} />
 </div>`;
 
-/** A face talking with this wave: the ring and its style's motion, sized as on a seat (CSS: .wave-*). */
+/** Spots round the ring: `n` layers each turned to its place, `draw(i)` at its top (CSS: .wave-spots). */
+const spots = (n, draw, cls = '') => html`<span class=${`wave-spots ${cls}`}>${Array.from({ length: n }, (_, i) => html`<span style=${`transform:rotate(${(360 / n) * i}deg)`}>${draw(i)}</span>`)}</span>`;
+
+/**
+ * A face talking with this wave: the ring and its style's motion, sized as on a seat (CSS: .wave-*). The app draws the
+ * same styles (app/src/components/room/voice-wave.tsx, with Skia on the phone: brighter than here); the last nine (bars,
+ * dots, comet, pulse, orbit, flow, flame, aurora, electric) only the new APK.
+ */
 function WaveSample({ look, src, size = 64 }) {
   const c = look?.colors ?? ['#FFFFFF'];
   const style = look?.style ?? 'ring';
   const ring = (color, cls = '') => html`<i class=${`wave-ring ${cls}`} style=${`border-color:${color};box-shadow:0 0 8px ${color}`}></i>`;
   const side = (i) => c[i % c.length];
+  const dot = (color, px, glow = true) => html`<b style=${`width:${px}px;height:${px}px;background:${color};${glow ? `box-shadow:0 0 5px ${color}` : ''}`}></b>`;
   return html`<div class="wave-sample" style=${`width:${size}px;height:${size}px`} aria-label="Ses dalgası önizlemesi">
     ${style === 'spin' && html`<i class="wave-ring spin" style=${`border-color:${side(0)} ${side(1)} ${side(2)} ${side(3)};box-shadow:0 0 8px ${side(1)}`}></i>`}
     ${style === 'double' && [ring(c[1], 'outer'), ring(c[0])]}
@@ -364,6 +372,27 @@ function WaveSample({ look, src, size = 64 }) {
     html`<span class="wave-sparks">${[0, 90, 180, 270].map(
       (deg) => html`<span style=${`transform:rotate(${deg}deg)`}>${src ? html`<img src=${src} alt="" />` : html`<b style=${`background:${c[1]};box-shadow:0 0 6px ${c[1]}`}></b>`}</span>`,
     )}</span>`}
+    ${style === 'bars' && [ring(c[0], 'thin'), spots(20, (i) => html`<b class="bar" style=${`background:${side(i)};animation-delay:${-((i * 7) % 10) / 10}s;animation-duration:${0.35 + ((i * 3) % 5) / 20}s`}></b>`)]}
+    ${style === 'dots' && [ring(c[0], 'thread'), spots(18, (i) => dot(c[i % 2] ?? c[0], i % 3 ? 3 : 5, !(i % 3)), 'pearls')]}
+    ${style === 'comet' &&
+    [
+      ring(c[0], 'faint'),
+      html`<span class="wave-spots comet">${[0.85, 0.72, 0.6, 0.5, 0.4, 0.32].map((k, i) => html`<span style=${`transform:rotate(${-(i + 1) * 11}deg);opacity:${0.85 - i * 0.12}`}>${dot(c[0], Math.round(9 * k), false)}</span>`)}<span>${dot(c[1], 9)}</span></span>`,
+    ]}
+    ${style === 'pulse' && [ring(c[0], 'beat-a'), ring(c[1] ?? c[0], 'beat-b'), ring(c[0], 'beat')]}
+    ${style === 'orbit' &&
+    [
+      html`<i class="wave-ring orbit-out" style=${`border-color:transparent ${c[1]} transparent ${c[1]}`}></i>`,
+      html`<i class="wave-ring orbit-in" style=${`border-color:${c[0]} transparent ${c[0]} transparent`}></i>`,
+    ]}
+    ${(style === 'flow' || style === 'aurora') && html`<i class=${`wave-fx ${style}`} style=${`--wave:conic-gradient(${[...c, c[0]].join(',')})`}></i>`}
+    ${style === 'flow' && html`<i class="wave-fx flow echo" style=${`--wave:conic-gradient(${[...c, c[0]].reverse().join(',')})`}></i>`}
+    ${style === 'flame' && html`<i class="wave-fx flame" style=${`--wave:conic-gradient(${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => (i % 2 ? c[1] : c[0])).join(',')})`}></i>`}
+    ${style === 'electric' &&
+    [
+      html`<i class="wave-ring electric" style=${`border-color:${c[0]};box-shadow:0 0 8px ${c[1] ?? c[0]}`}></i>`,
+      html`<i class="wave-ring electric two" style=${`border-color:${c[1] ?? c[0]}`}></i>`,
+    ]}
     <span class="wave-face">🙂</span>
   </div>`;
 }
@@ -459,6 +488,7 @@ export function AppShop() {
             ${x.enabled && x.soon && html` <${Badge} s="pending" label="Yakında" />`}
             ${x.changed?.length > 0 && html` <${Badge} s="warning" label=${`Değiştirildi: ${x.changed.map((f) => FIELD_TR[f] ?? f).join(', ')}`} />`}
             ${x.art?.motion && html` <${Badge} s="info" label="Hareketli" />`}
+            ${x.kind === 'wave' && d.limits?.waveStyles?.[x.look?.style]?.newApp && html` <${Badge} s="pending" label="Yalnız yeni APK" />`}
             ${x.job?.status === 'processing' && html` <${Badge} s="pending" label="Video çevriliyor…" />`}
             ${x.job?.status === 'failed' && html` <${Badge} s="error" label="Video çevrilemedi" />`}`}
         >
@@ -1042,6 +1072,32 @@ function BubbleEditor({ look, setLook, setColor, src, dims, slice, setSlice, pic
   </div>`;
 }
 
+/** What each wave style does (the app's server, shop-items.mjs WAVE_STYLES; the app's voice-wave.tsx draws them). */
+const STYLE_HELP = {
+  ring: 'Halka: tek renk, sese göre büyür.',
+  double: 'Çift halka: içteki 1. renk; dıştaki 2. renk sesle daha çok açılır.',
+  spin: 'Dönen renkler: halka 2–4 renkle döner.',
+  ripple: 'Yayılan halka: halkadan dışa doğru dalgalar yayılır.',
+  sparkle: 'Parıltı: halkada dört şekil döner; 2. renk ya da resim.',
+  bars: 'Ekolayzır: yüzün çevresinde çubuklar sesle ayrı ayrı yükselir; 1–4 renk sırayla.',
+  dots: 'Yıldız tozu: yüzün çevresinde parlayan tanecikler ve küçük yıldızlar döner; sesle açılıp parlar. İki renk sırayla.',
+  comet: 'Kuyruklu yıldız: soluk halkada parlak bir baş kuyruğuyla döner; halka ve kuyruk 1. renk, baş 2. renk.',
+  pulse: 'Kalp atışı: halka iki kez atar ve durur; her atışta iki renkte dalga yayılır.',
+  orbit: 'Çift yörünge: içte 1. renkte iki yay bir yöne, dışta 2. renkte iki yay öbür yöne döner.',
+  flow: 'Ses dalgası: yüzün çevresinde sesle kıvrılan, renkleri akan bir dalga çizgisi; 1–4 renk.',
+  flame: 'Alev çemberi: halkadan dışa yalayan alevler, sesle yükselir; 1. renk ateşin içi, 2. renk uçları.',
+  aurora: 'Kuzey ışıkları: yüzün çevresinde dalgalanan ışık perdeleri, renkleri akar, sesle uzar; 2–4 renk.',
+  electric: 'Elektrik: yüzün çevresinde çatırdayan şimşek çizgileri, sesle çılgınlaşır; 1. renk şimşek, 2. renk ışıltı.',
+};
+/** The colour pickers' names where a style gives its colours a part. */
+const COLOR_LABEL = {
+  sparkle: ['Halka', 'Parıltı'],
+  comet: ['Halka ve kuyruk', 'Baş'],
+  orbit: ['İç yaylar', 'Dış yaylar'],
+  flame: ['Ateşin içi', 'Alevin ucu'],
+  electric: ['Şimşek', 'Işıltı'],
+};
+
 /** A wave's style and colours, its sparks' picture for the sparkle style, and a talking face with it. */
 function WaveEditor({ look, setLook, setColor, src, pickArt, removeArt, limits }) {
   const styles = limits.waveStyles;
@@ -1056,13 +1112,13 @@ function WaveEditor({ look, setLook, setColor, src, pickArt, removeArt, limits }
     <div class="stack" style="flex:1;min-width:240px">
       <label class="field"><span>Stil</span>
         <select value=${look.style} onChange=${(e) => setStyle(e.target.value)}>
-          ${Object.entries(styles).map(([k, x]) => html`<option value=${k}>${x.name}</option>`)}
+          ${Object.entries(styles).map(([k, x]) => html`<option value=${k}>${x.name}${x.newApp ? ' (yeni APK)' : ''}</option>`)}
         </select></label>
-      <small class="muted">${
-        { ring: 'Halka: tek renk, sese göre büyür.', double: 'Çift halka: içteki 1. renk; dıştaki 2. renk sesle daha çok açılır.', spin: 'Dönen renkler: halka 2–4 renkle döner.', ripple: 'Yayılan halka: halkadan dışa doğru dalgalar yayılır.', sparkle: 'Parıltı: halkada dört şekil döner; 2. renk ya da resim.' }[look.style]
-      }</small>
+      <small class="muted">${STYLE_HELP[look.style] ?? ''}</small>
+      ${styles[look.style]?.newApp &&
+      html`<small class="muted"><b>Yalnız yeni APK'da görünür.</b> Eski APK'lar bu dalgayı mağazada göstermez; takan kişiyi düz halkayla çizer.</small>`}
       <div class="row gap wrap">
-        ${look.colors.map((c, i) => colorInput(look.style === 'sparkle' ? (i ? 'Parıltı' : 'Halka') : `${i + 1}. renk`, c, (x) => setColor(i, x)))}
+        ${look.colors.map((c, i) => colorInput(COLOR_LABEL[look.style]?.[i] ?? `${i + 1}. renk`, c, (x) => setColor(i, x)))}
         ${look.colors.length < hi && html`<${Button} kind="ghost" onClick=${() => setLook((x) => ({ ...x, colors: [...x.colors, x.colors.at(-1)] }))}>+ renk</${Button}>`}
         ${look.colors.length > lo && html`<${Button} kind="ghost" onClick=${() => setLook((x) => ({ ...x, colors: x.colors.slice(0, -1) }))}>− renk</${Button}>`}
       </div>
