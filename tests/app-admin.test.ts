@@ -1006,6 +1006,41 @@ test('Seviyeler ve VIP: finans yöneticisinin yetkisiyle; kayıt ve sıfırlama 
   }
 });
 
+test('Rütbe ayrıcalıkları: finans yöneticisinin yetkisiyle; kayıt, sıfırlama ve askıya alma denetim kaydına yazılır', async () => {
+  env.as('finance_manager', 'fin@test.local');
+  env.as('operations_manager', 'ops@test.local');
+  env.as('read_only', 'ro@test.local');
+  const fin = await loginAs('fin@test.local');
+  const ops = await loginAs('ops@test.local');
+  const ro = await loginAs('ro@test.local');
+  const user = '6f1c2b8e-1d2a-4c3b-9e4f-5a6b7c8d9e0f';
+  for (const [method, path, body] of [
+    ['GET', '/api/app/ranks/privileges', undefined],
+    ['POST', '/api/app/ranks/privileges/save', { doc: { privileges: { RANK_CHAT_BUBBLE: { enabled: false } } }, rev: 2, note: 'Deneme' }],
+    ['POST', '/api/app/ranks/privileges/reset', { rev: 3 }],
+    ['GET', '/api/app/ranks/privileges/versions?limit=30', undefined],
+    ['GET', `/api/app/ranks/user?id=${user}`, undefined],
+    ['POST', '/api/app/ranks/suspend', { userId: user, reason: 'Şikâyet inceleniyor' }],
+    ['POST', '/api/app/ranks/unsuspend', { userId: user, reason: 'İnceleme bitti' }],
+  ] as const) {
+    assert.equal((await call(method, path, body, fin)).status, 200, path);
+    assert.equal(seen.at(-1)!.path, path.replace('/api/app/', '/api/admin/'));
+    if (body) assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+    for (const h of [ops, ro]) assert.equal((await call(method, path, body, h)).status, 403, `yetkisiz: ${path}`);
+  }
+  for (const action of ['app.ranks.privileges.save', 'app.ranks.privileges.reset', 'app.ranks.suspend', 'app.ranks.unsuspend']) {
+    assert.ok(env.db.get('SELECT 1 FROM audit_logs WHERE action = ?', action), action);
+  }
+  // The app's refusal (a stale page, a fee the owners haven't decided) comes back with its own sentence.
+  refuse = { status: 400, error: 'Özel oda arka planı: Ek jeton ücreti sahiplerin kararıyla açılır; o güne kadar 0 dışında bir değer kaydedilmez.' };
+  try {
+    const r = await call('POST', '/api/app/ranks/privileges/save', { doc: { privileges: {} }, rev: 1 }, fin);
+    assert.deepEqual([r.status, r.json.error], [400, refuse.error]);
+  } finally {
+    refuse = null;
+  }
+});
+
 test('Seviye ve görev ödülleri: Seviyeler ve VIP yetkisiyle; ekleme ve kaldırma denetim kaydına yazılır', async () => {
   env.as('finance_manager', 'fin@test.local');
   env.as('operations_manager', 'ops@test.local');
@@ -1034,16 +1069,16 @@ test('Seviye ve görev ödülleri: Seviyeler ve VIP yetkisiyle; ekleme ve kaldı
 test('daha önce kurulmuş rollere yeni yetki bir kez eklenir', () => {
   const { db } = setup();
   const ADDED: Record<string, string[]> = {
-    finance_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.levels', 'app.withdrawals', 'app.payouts', 'app.refunds', 'app.lucky', 'app.rocket', 'app.settings', 'app.reports', 'app.agencies', 'app.agency_ledger', 'app.host_bonus'],
+    finance_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.levels', 'app.withdrawals', 'app.payouts', 'app.refunds', 'app.lucky', 'app.rocket', 'app.settings', 'app.reports', 'app.agencies', 'app.agency_ledger', 'app.host_bonus', 'app.ranks'],
     operations_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.reports', 'app.users', 'app.complaints', 'app.support', 'app.notices', 'app.events'],
   };
-  // A database made before 002–006, 008, 009, 010 and 013: the roles without the app permissions.
+  // A database made before 002–006, 008, 009, 010, 013 and 014: the roles without the app permissions.
   for (const [key, list] of Object.entries(ADDED)) {
     const perms: string[] = JSON.parse(db.value<string>('SELECT permissions FROM roles WHERE key = ?', key)!);
     db.run('UPDATE roles SET permissions = ? WHERE key = ?', JSON.stringify(perms.filter((p) => !list.includes(p))), key);
   }
   db.run(
-    "DELETE FROM schema_migrations WHERE name IN ('002_app_permissions.sql', '003_app_finance_permissions.sql', '004_app_operations_permissions.sql', '005_app_agency_permissions.sql', '006_app_emoji_permissions.sql', '008_app_levels_permissions.sql', '009_app_shop_permissions.sql', '010_app_rocket_permissions.sql', '013_app_host_bonus_permission.sql')",
+    "DELETE FROM schema_migrations WHERE name IN ('002_app_permissions.sql', '003_app_finance_permissions.sql', '004_app_operations_permissions.sql', '005_app_agency_permissions.sql', '006_app_emoji_permissions.sql', '008_app_levels_permissions.sql', '009_app_shop_permissions.sql', '010_app_rocket_permissions.sql', '013_app_host_bonus_permission.sql', '014_app_ranks_permission.sql')",
   );
   db.migrate();
   db.migrate();

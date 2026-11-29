@@ -82,6 +82,15 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/levels/save', 'app.levels'],
   ['POST', '/api/admin/levels/reset', 'app.levels'],
   ['GET', '/api/admin/levels/drops', 'app.levels'],
+  // Rütbe ayrıcalıkları (the app's rank-privileges-admin.mjs): the matrix (each tier's rights, quotas and settings),
+  // its versions, one person's Rütbe with their usage, a suspension of their Rütbe rights.
+  ['GET', '/api/admin/ranks/privileges', 'app.ranks'],
+  ['POST', '/api/admin/ranks/privileges/save', 'app.ranks'],
+  ['POST', '/api/admin/ranks/privileges/reset', 'app.ranks'],
+  ['GET', '/api/admin/ranks/privileges/versions', 'app.ranks'],
+  ['GET', '/api/admin/ranks/user', 'app.ranks'],
+  ['POST', '/api/admin/ranks/suspend', 'app.ranks'],
+  ['POST', '/api/admin/ranks/unsuspend', 'app.ranks'],
   // Seviye ödülleri (the app's level-rewards.mjs): an item that goes into the bag of whoever reaches a VIP, Cömertlik
   // or Yankı level; adding one, taking one off (given items stay where they are).
   ['GET', '/api/admin/level-rewards', 'app.levels'],
@@ -130,7 +139,7 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Kullanıcılar: search, ban (and lifting it), room level, deleting, an invite's coins back
   ['GET', '/api/admin/users', 'app.users'],
   // An account by the ID on the person's profile in the app (their own number): every page's account fields
-  ['GET', '/api/admin/lookup', ['app.users', 'app.refunds', 'app.notices', 'app.agencies', 'app.agency_ledger', 'app.agency_staff', 'app.sanctions', 'app.sanctions_full', 'app.economy', 'app.jeton', 'app.jeton_load']],
+  ['GET', '/api/admin/lookup', ['app.users', 'app.refunds', 'app.notices', 'app.agencies', 'app.agency_ledger', 'app.agency_staff', 'app.sanctions', 'app.sanctions_full', 'app.economy', 'app.jeton', 'app.jeton_load', 'app.ranks']],
   ['POST', '/api/admin/users/delete', 'app.users'],
   ['POST', '/api/admin/users/room-level', 'app.users'],
   // Profil izleri (the app's profile-marks.mjs): a person's marks (who left each, until when, how it came off), and

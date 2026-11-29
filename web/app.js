@@ -15,6 +15,7 @@ import { Integrations, Users, Audit, Settings, Account } from './pages/admin.js'
 import { AppGifts } from './pages/app-gifts.js';
 import { AppEmojis } from './pages/app-emojis.js';
 import { AppLevels } from './pages/app-levels.js';
+import { AppRanks } from './pages/app-ranks.js';
 import { AppLevelRewards } from './pages/app-level-rewards.js';
 import { AppShop } from './pages/app-shop.js';
 import { AppRocket } from './pages/app-rocket.js';
@@ -59,6 +60,7 @@ const NAV = [
   ]],
   ['levels', 'Seviye ve VIP', '⭐', [
     ['app-levels', 'Seviyeler ve VIP', 'app.levels', AppLevels, 'seviye vip svip rütbe kademe cömertlik yankı cazibe abonelik eşik puan atış hak ödül çerçeve giriş efekti düşme gizle sessiz ziyaret'],
+    ['app-ranks', 'Rütbe ayrıcalıkları', 'app.ranks', AppRanks, 'rütbe kademe ayrıcalık hak matris kota şövalye vikont kont markiz dük çeviri emoji kapak askıya al askı'],
     ['app-level-rewards', 'Seviye ve görev ödülleri', 'app.levels', AppLevelRewards, 'seviye vip cömertlik yankı görev arama ödül çanta çantam çerçeve giriş efekti binek sohbet balonu ses dalgası hediye kazan'],
   ]],
   ['news', 'Duyuru ve etkinlik', '📣', [
