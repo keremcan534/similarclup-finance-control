@@ -91,6 +91,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/ranks/user', 'app.ranks'],
   ['POST', '/api/admin/ranks/suspend', 'app.ranks'],
   ['POST', '/api/admin/ranks/unsuspend', 'app.ranks'],
+  // A room's Rütbe karşılama mesajı taken down (moderation), with why.
+  ['POST', '/api/admin/ranks/welcome/remove', 'app.ranks'],
   // Seviye ödülleri (the app's level-rewards.mjs): an item that goes into the bag of whoever reaches a VIP, Cömertlik
   // or Yankı level; adding one, taking one off (given items stay where they are).
   ['GET', '/api/admin/level-rewards', 'app.levels'],
