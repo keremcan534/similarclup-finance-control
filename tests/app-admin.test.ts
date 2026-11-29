@@ -696,6 +696,66 @@ test('Profil izleri: Kullanıcılar yetkisiyle görülür ve kaldırılır; kald
   assert.equal(no.json.error, 'Geçersiz iz türü');
 });
 
+// Aileler (the app's family-admin.mjs, Aile Faz 1): the list, overview, a family, naming its leader and the count with
+// Kullanıcılar's permission; its status and rewriting what it wrote with Şikâyetler's (moderation).
+test('Aileler: liste, genel bakış, ayrıntı, reis atama ve sayım Kullanıcılar yetkisiyle; durum ve içerik düzeltme Şikâyetler yetkisiyle', async () => {
+  env.as('operations_manager', 'ops@test.local');
+  env.as('finance_manager', 'fin@test.local');
+  env.as('read_only', 'ro@test.local');
+  // Roles made in this panel: Kullanıcılar without Şikâyetler, and Şikâyetler alone.
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('aile_ekibi', 'Aile ekibi', 'platform', '[\"app.users\"]') ON CONFLICT (key) DO NOTHING");
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('sikayet_ekibi', 'Şikâyet ekibi', 'platform', '[\"app.complaints\"]') ON CONFLICT (key) DO NOTHING");
+  env.as('aile_ekibi', 'aile@test.local');
+  env.as('sikayet_ekibi', 'sikayet@test.local');
+  const [ops, fin, ro, users, complaints] = await Promise.all(['ops@test.local', 'fin@test.local', 'ro@test.local', 'aile@test.local', 'sikayet@test.local'].map(loginAs));
+  const reads = ['/api/app/families?q=Kartal&status=restricted&issue=1&offset=100', '/api/app/families/overview', '/api/app/families/detail?id=12'];
+  for (const p of reads) {
+    for (const h of [ops, users]) {
+      const r = await call('GET', p, undefined, h);
+      assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
+      assert.equal(r.json.path, `/api/admin${p.slice('/api/app'.length)}`, 'sorgu uygulamaya olduğu gibi gider');
+    }
+    for (const h of [fin, ro, complaints]) assert.equal((await call('GET', p, undefined, h)).status, 403, p);
+  }
+  const usersWrites = [
+    ['/api/app/families/leader', { id: '12', user: '104829301457' }],
+    ['/api/app/families/recount', {}],
+    ['/api/app/families/create', { name: 'Kartallar', founder: '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b' }],
+  ] as const;
+  const moderation = [
+    ['/api/app/families/status', { id: '12', status: 'suspended', reason: 'Duyuruda küfür', until: '2026-12-01T09:00:00.000Z' }],
+    ['/api/app/families/status', { id: '12', status: 'active' }],
+    ['/api/app/families/edit', { id: '12', field: 'announcement', value: '' }],
+    ['/api/app/families/edit', { id: '12', field: 'cover' }],
+  ] as const;
+  const write = async (p: string, body: unknown, h: Record<string, string>, who: string) => {
+    const r = await call('POST', p, body, h);
+    assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
+    assert.equal(seen.at(-1)!.path, `/api/admin${p.slice('/api/app'.length)}`);
+    assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+    assert.equal(seen.at(-1)!.user.email, who);
+    const log = env.db.get('SELECT actor, after FROM audit_logs WHERE action = ? ORDER BY id DESC LIMIT 1', `app${p.slice('/api/app'.length).replace(/\//g, '.')}`)!;
+    assert.ok(log.actor.includes(who), p);
+    assert.deepEqual(JSON.parse(log.after).body, body);
+  };
+  for (const [p, body] of usersWrites) {
+    await write(p, body, ops, 'ops@test.local');
+    await write(p, body, users, 'aile@test.local');
+    for (const h of [fin, ro, complaints]) assert.equal((await call('POST', p, body, h)).status, 403, p);
+  }
+  for (const [p, body] of moderation) {
+    await write(p, body, ops, 'ops@test.local');
+    await write(p, body, complaints, 'sikayet@test.local');
+    for (const h of [fin, ro, users]) assert.equal((await call('POST', p, body, h)).status, 403, p);
+  }
+  // The app's refusal comes back with its own sentence.
+  refuse = { status: 404, error: 'Ayşe bu ailede değil' };
+  const no = await call('POST', '/api/app/families/leader', { id: '12', user: '104829301457' }, users);
+  refuse = null;
+  assert.equal(no.status, 404);
+  assert.equal(no.json.error, 'Ayşe bu ailede değil');
+});
+
 test('Özel albüm: Kullanıcılar yetkisiyle görülür ve fotoğraf kaldırılır; kaldırma denetim kaydına yazılır; ret cümlesi aynen', async () => {
   for (const [method, path] of [['GET', '/api/admin/private-album'], ['POST', '/api/admin/private-album/remove']]) {
     assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);

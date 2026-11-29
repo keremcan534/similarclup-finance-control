@@ -492,3 +492,149 @@ test('Hediyeler sayfası: Yakında seçimi ve bağ hediyesinin rafı', async () 
   assert.match(page, /\$\{g\.soon \? html` <\$\{Badge\} s="passive" label="Yakında" \/>` : ''\}/);
   assert.match(page, /isBondGift\(gift\) \? CATS\.filter\(\(\[k\]\) => k === 'family' \|\| k === 'couple'\) : CATS/);
 });
+
+// Uygulama › Aileler (web/family-view.js, the app's family-admin.mjs, Aile Faz 1): the list's query and warnings, the
+// history in plain words (never an account's internal id), the overview's cards, and the bodies of the three changes
+// with the app's own checks.
+const family: any = await import(new URL('../web/family-view.js', import.meta.url).href);
+
+test('Aileler: liste sorgusu, sayfalar, uyarılar (vekil reis, dağılıyor, reis 15+ gün görünmedi), rütbe/durum/katılım adları', () => {
+  assert.equal(family.listQuery({}), '/api/app/families');
+  assert.equal(family.listQuery({ q: '  Kartal ', status: 'restricted', issue: true }, 100), '/api/app/families?q=Kartal&status=restricted&issue=1&offset=100');
+  assert.equal(family.listQuery({ q: '1048 2930 1457', status: 'hepsi' }), '/api/app/families?q=1048+2930+1457', 'bilinmeyen durum gönderilmez');
+  assert.deepEqual(family.appendRows([{ id: '1' }, { id: '2' }], [{ id: '2' }, { id: '3' }]).map((f: any) => f.id), ['1', '2', '3'], 'sayfalar kayınca aynı aile iki kez görünmez');
+  const now = Date.parse('2026-11-29T12:00:00.000Z');
+  const row = { leaderIssue: 'acting', disbandAt: '2026-11-30T09:30:00.000Z', leader: { name: 'Ayşe', no: '104829301457', seenAt: '2026-11-10T12:00:00.000Z' } };
+  assert.deepEqual(family.warnings(row, now).map((w: any) => [w.key, w.label, w.tone]), [
+    ['acting', 'Vekil reis', 'warn'],
+    ['disband', 'Dağılıyor: 30.11.2026 12:30', 'bad'],
+    ['unseen', 'Reis 19 gündür görünmedi', 'warn'],
+  ]);
+  assert.deepEqual(family.warnings({ leaderIssue: null, disbandAt: null, leader: { seenAt: '2026-11-15T12:00:01.000Z' } }, now), [], '15 günden az: sorun değil');
+  assert.equal(family.warnings({ leader: { seenAt: '2026-11-14T12:00:00.000Z' } }, now)[0].label, 'Reis 15 gündür görünmedi');
+  assert.deepEqual(family.warnings({ leader: { seenAt: null } }, now), [], 'hiç görünmeyen: uygulamanın listesi gibi sorun sayılmaz');
+  assert.deepEqual(family.RANKS.map(([k]: [string]) => k), ['reis', 'yardimci', 'yonetici', 'kidemli', 'uye']);
+  assert.deepEqual(family.RANKS.map(([, l]: [string, string]) => l), ['Aile Reisi', 'Reis Yardımcısı', 'Aile Yöneticisi', 'Kıdemli Üye', 'Aile Üyesi']);
+  assert.deepEqual(family.STATUSES.map(([k, l]: [string, string]) => `${k}:${l}`), ['active:Açık', 'restricted:Kısıtlı', 'suspended:Askıda']);
+  assert.deepEqual(['open', 'approve', 'invite', 'closed'].map(family.accessText), ['Herkese açık', 'Başvuruyla', 'Yalnız davetle', 'Geçici kapalı']);
+  assert.equal(family.agoText('2026-11-29T11:30:00.000Z', now), 'az önce');
+  assert.equal(family.agoText('2026-11-29T07:00:00.000Z', now), '5 saat önce');
+  assert.equal(family.agoText('2026-11-26T10:00:00.000Z', now), '3 gün önce');
+  assert.equal(family.agoText(null, now), '—');
+  assert.equal(family.conditionsText({ minLevel: 5, minDays: 30, language: 'Türkçe', country: null }), 'en az Lv.5, hesap en az 30 günlük, dil: Türkçe');
+  assert.equal(family.conditionsText({ minLevel: 0, minDays: 0, language: null, country: null }), 'koşul yok');
+});
+
+test('Aileler: geçmiş Türkçe; ayrıntıda hesabın iç kimliği hiç yazılmaz; bilinmeyen olay adıyla', () => {
+  const uuid = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+  const rows: [any, string, string][] = [
+    [{ kind: 'joined', detail: { via: 'link' } }, 'katıldı', 'davet bağlantısıyla'],
+    [{ kind: 'left', detail: { closed: 'disbanded' } }, 'ayrıldı', 'aile kapandı (reis dağıttı)'],
+    [{ kind: 'removed', detail: {} }, 'çıkarıldı', ''],
+    [{ kind: 'kicked', detail: { reason: 'Hakaret', rank: 'uye' } }, 'çıkarıldı (gerekçeli)', 'Gerekçe: Hakaret'],
+    [{ kind: 'rank', detail: { from: 'uye', to: 'kidemli' } }, 'rütbe değişti', 'Aile Üyesi → Kıdemli Üye'],
+    [{ kind: 'leader', detail: { from: uuid, staff: true } }, 'reis değişti', 'yönetim atadı'],
+    [{ kind: 'leader', detail: { from: uuid, stepDown: 'yardimci' } }, 'reis değişti', 'devirle'],
+    [{ kind: 'leader_acting', detail: { from: uuid } }, 'vekil reis (hesap silindi)', ''],
+    [{ kind: 'transfer_offered', detail: {} }, 'devir teklifi', ''],
+    [{ kind: 'transfer_declined', detail: {} }, 'devir reddedildi', ''],
+    [{ kind: 'transfer_cancelled', detail: {} }, 'devir geri alındı', ''],
+    [{ kind: 'disband_started', detail: { at: '2026-11-30T09:30:00.000Z' } }, 'dağıtma başladı', '30.11.2026 12:30 kapanacak'],
+    [{ kind: 'disband_cancelled', detail: {} }, 'dağıtmadan vazgeçildi', ''],
+    [{ kind: 'closed', detail: { reason: 'empty', members: 0 } }, 'aile kapandı', 'üyesi kalmadı · 0 üye'],
+    [{ kind: 'profile', detail: { fields: ['name', 'join_mode', 'theme', 'cover'] } }, 'profil değişti', 'ad, katılım, tema, kapak'],
+    [{ kind: 'status', detail: { from: 'active', to: 'suspended', reason: 'Küfür', until: '2026-12-01T09:00:00.000Z' } }, 'durum değişti', 'Açık → Askıda · Gerekçe: Küfür · bitiş 01.12.2026 12:00'],
+    [{ kind: 'status', detail: { to: 'active', ended: true } }, 'durum değişti', 'Açık (süresi doldu, kendiliğinden)'],
+    [{ kind: 'staff_edit', detail: { field: 'announcement' } }, 'yönetim düzeltti', 'duyuru'],
+    [{ kind: 'created', detail: { name: 'Kartallar', staff: true } }, 'kuruldu', 'yönetim kurdu (ücretsiz)'],
+    [{ kind: 'created', detail: { name: 'Kartallar', price: 10000 } }, 'kuruldu', '10.000 jetonla'],
+    [{ kind: 'link', detail: {} }, 'davet bağlantısı', ''],
+    [{ kind: 'request_declined', detail: {} }, 'başvuru reddedildi', ''],
+    [{ kind: 'yeni_olay', detail: { user: uuid } }, 'yeni_olay', ''],
+  ];
+  for (const [e, kind, detail] of rows) {
+    assert.equal(family.kindText(e.kind), kind, e.kind);
+    assert.equal(family.logDetail(e), detail, e.kind);
+    assert.ok(!family.logDetail(e).includes(uuid), `${e.kind}: iç kimlik yazılmaz`);
+  }
+  assert.deepEqual(['social', 'manage', 'staff'].map((s) => family.scopeOf(s)[0]), ['Üyeler görür', 'Yöneticiler görür', 'Yalnız yönetim']);
+  assert.equal(family.personText({ name: 'Ayşe', no: '104829301457' }), 'Ayşe (ID 104829301457)');
+  assert.equal(family.personText(null), '—');
+});
+
+test('Aileler: genel bakış kartları ve tıklayınca açılan süzgeç', () => {
+  const cards = family.overviewCards({ total: 1234, active: 800, newWeek: 12, members: 9876, averageSize: 8, seenDay: 3000, seenWeek: 7000, leftWeek: 150, leaveRate: 1.5, restricted: 2, suspended: 1, disbanding: 3, leaderIssues: 4, openRooms: 55 });
+  assert.deepEqual(cards.map((c: any[]) => [c[0], c[1]]), [
+    ['Toplam aile', '1.234'],
+    ['Aktif aile (7 gün)', '800'],
+    ['Yeni aile (7 gün)', '12'],
+    ['Ailedeki kişi', '9.876'],
+    ['Günlük / haftalık aktif kişi', '3.000 / 7.000'],
+    ['Ayrılma oranı (hafta)', '%1,5'],
+    ['Kısıtlı / askıda', '2 / 1'],
+    ['Bekleyen dağıtma', '3'],
+    ['Liderlik sorunu', '4'],
+    ['Açık aile odası', '55'],
+  ]);
+  assert.equal(cards[3][2], 'ortalama 8,0 üye');
+  assert.equal(cards[5][2], '150 kişi ayrıldı ya da çıkarıldı');
+  assert.deepEqual(cards[0][4], {}, 'Toplam aile: süzgeçsiz liste');
+  assert.deepEqual(cards[6][4], { status: 'restricted' });
+  assert.deepEqual(family.overviewCards({ restricted: 0, suspended: 2 })[6][4], { status: 'suspended' });
+  assert.deepEqual(cards[7][4], { issue: true });
+  assert.deepEqual(cards[8][4], { issue: true });
+  assert.equal(cards[1][4], null);
+});
+
+test('Aileler: durum, içerik düzeltme ve reis atama gövdeleri; uygulamanın reddedeceği önce sayfada söylenir', () => {
+  const now = Date.parse('2026-11-29T12:00:00.000Z');
+  assert.deepEqual(family.statusBody('12', { status: 'active', reason: 'eski', until: '2026-12-01T09:00:00.000Z' }, now), { id: '12', status: 'active' }, 'Açık: gerekçe ve bitiş gitmez');
+  assert.deepEqual(family.statusBody('12', { status: 'restricted', reason: '  Spam ilanlar  ', until: '' }, now), { id: '12', status: 'restricted', reason: 'Spam ilanlar' });
+  assert.deepEqual(family.statusBody('12', { status: 'suspended', reason: 'Küfür', until: '2026-12-01T09:00:00.000Z' }, now), { id: '12', status: 'suspended', reason: 'Küfür', until: '2026-12-01T09:00:00.000Z' });
+  assert.equal(family.statusBody('12', { status: 'suspended', reason: 'ab' }, now).error, 'Gerekçe 3–300 karakter olmalı');
+  assert.equal(family.statusBody('12', { status: 'suspended', reason: 'x'.repeat(301) }, now).error, 'Gerekçe 3–300 karakter olmalı');
+  assert.equal(family.statusBody('12', { status: 'suspended', reason: 'Küfür', until: '2026-11-29T11:00:00.000Z' }, now).error, 'Bitiş zamanı ileride olmalı');
+  assert.equal(family.statusBody('12', { status: 'closed', reason: 'Küfür' }, now).error, 'Durumu seçin');
+
+  assert.deepEqual(family.EDITABLE.map(([k]: [string]) => k), ['name', 'tag', 'slogan', 'description', 'announcement', 'cover']);
+  assert.deepEqual(family.editBody('12', 'announcement', '  '), { id: '12', field: 'announcement', value: '' }, 'boş: temizlenir');
+  assert.deepEqual(family.editBody('12', 'name', ' Kartallar '), { id: '12', field: 'name', value: 'Kartallar' });
+  assert.equal(family.editBody('12', 'name', 'K').error, 'Aile adı 2–24 karakter olmalı');
+  assert.equal(family.editBody('12', 'name', '').error, 'Aile adı 2–24 karakter olmalı', 'ad boş kalamaz');
+  assert.equal(family.editBody('12', 'tag', 'KRT-1').error, 'Aile etiketi yalnızca harf ve rakam olabilir');
+  assert.deepEqual(family.editBody('12', 'tag', 'ŞİMŞEK1'), { id: '12', field: 'tag', value: 'ŞİMŞEK1' });
+  assert.equal(family.editBody('12', 'tag', 'ABCDEFGHI').error, 'Yeni değer 0–8 karakter olmalı');
+  assert.equal(family.editBody('12', 'slogan', 'x'.repeat(61)).error, 'Yeni değer 0–60 karakter olmalı');
+  assert.equal(family.editBody('12', 'description', 'x'.repeat(301)).error, 'Yeni değer 0–300 karakter olmalı');
+  assert.equal(family.editBody('12', 'announcement', 'x'.repeat(201)).error, 'Yeni değer 0–200 karakter olmalı');
+  assert.deepEqual(family.editBody('12', 'cover', 'ne olursa'), { id: '12', field: 'cover' }, 'kapak yalnız kalkar');
+  assert.match(family.editBody('12', 'slogan', 'Biz biriz', ' Biz biriz').error, /şimdikiyle aynı/);
+  assert.equal(family.editBody('12', 'emblem', 'tac').error, 'Düzeltilecek alanı seçin');
+  assert.equal(family.editValue({ slogan: 'Biz biriz', coverUrl: '/x.png' }, 'slogan'), 'Biz biriz');
+  assert.equal(family.editValue({ tag: null }, 'tag'), '');
+  assert.equal(family.editDone('announcement', ''), 'Duyuru temizlendi');
+  assert.equal(family.editDone('name', 'Kartallar'), 'Aile adı düzeltildi');
+  assert.equal(family.editDone('cover'), 'Kapak kaldırıldı');
+
+  assert.deepEqual(family.leaderBody('12', ' 1048 2930 1457 '), { id: '12', user: '104829301457' });
+  assert.deepEqual(family.leaderBody('12', 'ID: 777'), { id: '12', user: '777' }, 'özel ID de olur');
+  assert.match(family.leaderBody('12', 'Ayşe').error, /profilindeki ID/);
+  assert.match(family.leaderBody('12', '1234567890123').error, /profilindeki ID/);
+});
+
+test('Aileler sayfası: sekmeler, uçlar ve yetkiler; kişiler 12 haneli ID ile', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
+  assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\]\]\}/);
+  for (const route of ['/api/app/families/overview', '/api/app/families/detail?id=', '/api/app/families/recount', '/api/app/families/status', '/api/app/families/edit', '/api/app/families/leader', '/api/app/families/create']) assert.ok(page.includes(route), route);
+  assert.ok(page.includes('get(listQuery(filter'), 'liste sunucuda aranır, sayfa sayfa');
+  // Moderation (status, content) with Şikâyetler's permission; the leader and the count with Kullanıcılar'.
+  assert.match(page, /can\('app\.complaints'\) && html`<\$\{Button\} kind="primary" onClick=\$\{\(\) => setForm\(\{ kind: 'status' \}\)\}>Durum değiştir/);
+  assert.match(page, /can\('app\.complaints'\) && html`<\$\{Button\} onClick=\$\{\(\) => setForm\(\{ kind: 'edit' \}\)\}>İçerik düzelt/);
+  assert.match(page, /can\('app\.users'\) && html`<\$\{Button\} onClick=\$\{\(\) => setForm\(\{ kind: 'leader', no: '' \}\)\}>Reis ata/);
+  assert.match(page, /can\('app\.users'\) && html`<\$\{Button\} onClick=\$\{recount\}/);
+  assert.match(page, />\+ Aile oluştur</);
+  // A person is their name and 12-digit ID: no account id is printed.
+  assert.doesNotMatch(page, /\$\{[a-z.]*(leader|actor|target|m|p|to)\.id\}/);
+  for (const label of ['Bu hafta aktif', 'Uyarılar', 'Katılım', 'Yalnız sorunlu', 'Daha fazla', 'Şimdi say', 'Kimler görür', 'Son görülme']) assert.ok(page.includes(label), label);
+});

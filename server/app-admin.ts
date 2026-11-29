@@ -162,9 +162,18 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/team', 'app.notices'],
   ['POST', '/api/admin/team', 'app.notices'],
   ['POST', '/api/admin/team/remove', 'app.notices'],
-  // Aileler (the app's families.mjs) and an agency's own room (agency-admin.mjs, 25 Nov 2026).
+  // Aileler (the app's families.mjs and family-admin.mjs, Aile Faz 1) and an agency's own room (agency-admin.mjs, 25 Nov
+  // 2026): the list (search, status, the ones with a problem), the overview, a family's members and history, naming its
+  // leader, the minute's count now, a family founded by staff. Its status (restricted, suspended) and rewriting or
+  // clearing what it wrote (its cover off) are moderation: Şikâyetler's staff.
   ['GET', '/api/admin/families', 'app.users'],
+  ['GET', '/api/admin/families/overview', 'app.users'],
+  ['GET', '/api/admin/families/detail', 'app.users'],
   ['POST', '/api/admin/families/create', 'app.users'],
+  ['POST', '/api/admin/families/leader', 'app.users'],
+  ['POST', '/api/admin/families/recount', 'app.users'],
+  ['POST', '/api/admin/families/status', 'app.complaints'],
+  ['POST', '/api/admin/families/edit', 'app.complaints'],
   ['POST', '/api/admin/agency/room', 'app.agencies'],
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],
