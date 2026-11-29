@@ -43,10 +43,12 @@ export function BondLooks({ state }) {
   };
   return html`<${Loading} state=${state}>${(d) => {
     const count = designedCount(d.looks);
-    const rows = levelRows(d.looks, kind, d.levels);
+    // Each kind's own levels (Kalp Seviyesi: İlişki's, 10 by default); an older app server sends one number for all.
+    const rows = levelRows(d.looks, kind, d.kinds.find((k) => k.kind === kind)?.levels ?? d.levels);
     const label = d.kinds.find((k) => k.kind === kind)?.label ?? kind;
     return html`
       <p class="muted">Bağlı iki kişi mikrofonda yan yana oturunca aralarında ve profilin Bağlar satırında görünen işaret. Her bağ türü için seviye seviye tasarım yükleyin: bir seviyeye yüklenen tasarım, kendi tasarımı olan bir üst seviyeye kadar devam eder. Hiç tasarım yoksa uygulama kendi işaretini çizer (türün resmi, beş seviyede bir değişen halka). Değişiklik uygulama güncellemesi olmadan telefonlara gider.</p>
+      ${kind === 'kalp' && html`<p class="note">İlişki'nin <b>Kalp Seviyesi</b> kalpleri: profilde iki fotoğrafın ortasında, İlişki Merkezi'nde ve seviye atlamada görünür. Yüklenmeyen seviyede uygulama kendi çizdiği kalbi gösterir (her seviyenin kendi rengi ve süsü). Şeffaf, kare PNG ya da hareketli WebP; SVGA çevrilir. Seviye numarası resme yazılmaz, uygulama ekler.</p>`}
       <p class="muted">Hareketli hali varsa telefon onu, yoksa durağan resmi çizer. SVGA yüklerseniz uygulamanın sunucusu ondan ikisini de yapar. Bu tasarımları yalnız yeni APK çizer; eski APK'lar kendi işaretini göstermeye devam eder.</p>
       ${!d.storage && html`<p class="note warn">Uygulamanın dosya deposu ayarlı değil: resim yüklenemez.</p>`}
       <div class="row gap wrap" style="margin:10px 0">

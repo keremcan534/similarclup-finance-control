@@ -739,6 +739,15 @@ test('İlişkiler: Kullanıcılar yetkisiyle okunur; arama ve sayfa uygulamaya a
   assert.equal((await call('GET', '/api/app/relationships/stats', undefined, ops)).status, 200);
   assert.equal((await call('GET', '/api/app/relationships', undefined, fin)).status, 403);
   assert.equal((await call('GET', '/api/app/relationships/stats', undefined, fin)).status, 403);
+  // Faz 2: a correction of a couple's İDP goes on as it is and is written in this panel's audit log too.
+  assert.deepEqual(APP_ROUTES.find(([m, p]) => m === 'POST' && p === '/api/admin/relationships/xp')?.[2], 'app.users');
+  const body = { id: 7, amount: -250, reason: 'İptal edilen hediye' };
+  const fix = await call('POST', '/api/app/relationships/xp', body, ops);
+  assert.equal(fix.status, 200, JSON.stringify(fix.json));
+  assert.equal(seen.at(-1)!.path, '/api/admin/relationships/xp');
+  assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.relationships.xp'"));
+  assert.equal((await call('POST', '/api/app/relationships/xp', body, fin)).status, 403);
 });
 
 test('Ses tanıtımı: Kullanıcılar yetkisiyle dinlenir ve kaldırılır; kaldırma denetim kaydına yazılır; ret cümlesi aynen', async () => {

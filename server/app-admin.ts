@@ -180,6 +180,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // staff who look into accounts.
   ['GET', '/api/admin/relationships', 'app.users'],
   ['GET', '/api/admin/relationships/stats', 'app.users'],
+  // A correction of a relationship's İDP, with its reason (the app audits it too).
+  ['POST', '/api/admin/relationships/xp', 'app.users'],
   // Oda sıralaması (the app's room-rank.mjs): its numbers are Canlı ayarlar's, so the same staff.
   ['GET', '/api/admin/room-rank', 'app.settings'],
   ['POST', '/api/admin/room-rank/recompute', 'app.settings'],
