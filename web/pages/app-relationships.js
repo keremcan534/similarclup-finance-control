@@ -1,0 +1,80 @@
+// İlişkiler (the owners' "Master Relationship System v1.0", 29 Nov 2026; cix docs/ILISKI_SISTEMI_PLAN.md): the app's
+// relationships (a Çift bond with its two partners, cix server/api/relationships.mjs) to look into. People by their
+// 12-digit ID, never the server's ids. The numbers (proposal hours, ages, …) are Canlı ayarlar › İlişki; the proposal
+// gifts are marked in Hediyeler ("İlişki teklifinde kullanılır").
+import { Badge, Button, Card, Kpi, Loading, Page, Table, dateTimeTr, html, num, useApi, useState } from '../lib.js';
+
+const STATUS = [
+  ['active', 'Aktif ilişkiler'],
+  ['pending', 'Bekleyen teklifler'],
+  ['ended', 'Bitenler'],
+  ['all', 'Hepsi'],
+];
+const STATE = { active: ['ok', 'Aktif'], pending: ['warning', 'Teklif bekliyor'], ended: ['passive', 'Bitti'], refused: ['passive', 'Reddedildi'], expired: ['passive', 'Süresi doldu'], withdrawn: ['passive', 'Geri çekildi'] };
+// Why it ended when nobody ended it by hand (cix bonds.end_reason).
+const WHY = { person: 'biri bitirdi', idle: 'hediyesiz kaldı (eski kural)', gone: 'hesap kapandı', refund: 'satın alma iadesi', block: 'engel', taken: 'taraflardan biri başka ilişki başlattı', upgrade: 'ilişkiye dönüştü' };
+const who = (p) => html`${p.name} <small class="muted">ID ${p.publicNo ?? '—'}</small>`;
+
+export function AppRelationships() {
+  const [status, setStatus] = useState('active');
+  const [typed, setTyped] = useState('');
+  const [q, setQ] = useState('');
+  const [offset, setOffset] = useState(0);
+  const stats = useApi('/api/app/relationships/stats');
+  const list = useApi(`/api/app/relationships?status=${status}&offset=${offset}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
+  const search = (e) => {
+    e?.preventDefault?.();
+    setOffset(0);
+    setQ(typed.trim());
+  };
+  return html`<${Page}
+    title="İlişkiler"
+    subtitle="Uygulamadaki ilişkiler: kim kiminle, ne zamandan beri, nasıl başladı ve nasıl bitti. Kişiler uygulamadaki 12 haneli ID ile görünür."
+    actions=${html`<a class="btn secondary" href="#/app-settings-iliski">İlişki ayarları</a><a class="btn secondary" href="#/app-gifts">Teklif hediyeleri</a>`}
+  >
+    <${Loading} state=${stats}>${(d) => html`<div class="kpis">
+      <${Kpi} label="Aktif ilişki" value=${num(d.stats.active)} sub=${`bu hafta +${num(d.stats.newWeek)}`} />
+      <${Kpi} label="Bu hafta biten" value=${num(d.stats.endedWeek)} sub=${d.stats.avgEndedDays === null ? 'son 90 günde biten yok' : `bitenlerin ort. süresi ${num(d.stats.avgEndedDays)} gün`} />
+      <${Kpi} label="Ortalama süre" value=${d.stats.avgDays === null ? '—' : `${num(d.stats.avgDays)} gün`} sub="aktif ilişkilerin" />
+      <${Kpi} label="Bekleyen teklif" value=${num(d.stats.pending)} sub="24 saat içinde yanıt bekliyor" />
+      <${Kpi}
+        label="Eski Çift bağı"
+        value=${num(d.stats.legacy)}
+        sub="ilişki olmayan"
+        tone=${d.stats.legacy ? 'warn' : ''}
+        note=${d.stats.legacy ? 'Birden çok Çift bağı olanların diğer bağları: Bağlar sekmesinde Çift olarak durur, kalp ve sıralama almaz.' : ''}
+      />
+    </div>`}</${Loading}>
+
+    <${Card}
+      title="Kayıt inceleme"
+      actions=${html`<form class="row gap" onSubmit=${search}>
+        <select value=${status} onChange=${(e) => (setOffset(0), setStatus(e.target.value))}>${STATUS.map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>
+        <input placeholder="12 haneli ID ya da ad" value=${typed} onInput=${(e) => setTyped(e.target.value)} style="min-width:220px" />
+        <${Button} type="submit">Ara</${Button}>
+        ${q && html`<${Button} onClick=${() => (setTyped(''), setQ(''), setOffset(0))}>Temizle</${Button}>`}
+      </form>`}
+    >
+      <${Loading} state=${list}>${(d) => html`
+        <p class="muted" style="margin-top:0">${num(d.total)} kayıt${q ? ` · "${q}"` : ''}. Teklifi gönderen solda. Puan, Kalp Seviyesi gelene kadar eski bağ puanıdır (birbirine gönderilen jeton / 100 + sohbet).</p>
+        <${Table}
+          rows=${d.relationships}
+          empty=${q ? 'Bu ID ya da adla kayıt yok' : 'Kayıt yok'}
+          columns=${[
+            { key: 'a', label: 'Teklif eden', render: (r) => who(r.a) },
+            { key: 'b', label: 'Partner', render: (r) => who(r.b) },
+            { key: 'status', label: 'Durum', render: (r) => html`<${Badge} s=${(STATE[r.status] ?? ['passive'])[0]} label=${(STATE[r.status] ?? [null, r.status])[1]} />${r.status === 'active' && !r.relationship ? html` <${Badge} s="warning" label="Eski Çift bağı" />` : ''}` },
+            { key: 'gift', label: 'Teklif', render: (r) => html`${r.proposalGift.name}${r.price > 0 ? html` <small class="muted">${num(r.price)} jeton</small>` : ''}` },
+            { key: 'since', label: 'Başlangıç', render: (r) => (r.since ? html`${dateTimeTr(r.since)}${r.days ? html`<br /><small class="muted">${num(r.days)}. gün</small>` : ''}` : html`<small class="muted">teklif ${dateTimeTr(r.proposedAt)}</small>`) },
+            { key: 'end', label: 'Bitiş', render: (r) => (r.endedAt ? html`${dateTimeTr(r.endedAt)}<br /><small class="muted">${r.endReason === 'person' ? (r.endedBy === 'a' ? 'teklif eden bitirdi' : 'partner bitirdi') : (WHY[r.endReason] ?? r.endReason ?? '')}</small>` : html`<span class="muted">—</span>`) },
+            { key: 'score', label: 'Puan', align: 'right', render: (r) => num(r.score) },
+          ]}
+        />
+        ${(offset > 0 || d.next !== null) && html`<div class="row gap" style="margin-top:10px">
+          <${Button} disabled=${offset === 0} onClick=${() => setOffset(Math.max(0, offset - 50))}>Önceki</${Button}>
+          <${Button} disabled=${d.next === null} onClick=${() => setOffset(d.next)}>Sonraki</${Button}>
+        </div>`}
+      `}</${Loading}>
+    </${Card}>
+  </${Page}>`;
+}

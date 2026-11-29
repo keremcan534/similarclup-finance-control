@@ -725,6 +725,22 @@ test('Özel albüm: Kullanıcılar yetkisiyle görülür ve fotoğraf kaldırıl
   assert.equal(no.json.error, 'Fotoğraf bulunamadı');
 });
 
+test('İlişkiler: Kullanıcılar yetkisiyle okunur; arama ve sayfa uygulamaya aynen gider; finans yöneticisi göremez', async () => {
+  for (const [method, path] of [['GET', '/api/admin/relationships'], ['GET', '/api/admin/relationships/stats']]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
+  }
+  env.as('operations_manager', 'ops-rel@test.local');
+  env.as('finance_manager', 'fin-rel@test.local');
+  const ops = await loginAs('ops-rel@test.local');
+  const fin = await loginAs('fin-rel@test.local');
+  const r = await call('GET', '/api/app/relationships?status=active&offset=50&q=384920175562', undefined, ops);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.path, '/api/admin/relationships?status=active&offset=50&q=384920175562');
+  assert.equal((await call('GET', '/api/app/relationships/stats', undefined, ops)).status, 200);
+  assert.equal((await call('GET', '/api/app/relationships', undefined, fin)).status, 403);
+  assert.equal((await call('GET', '/api/app/relationships/stats', undefined, fin)).status, 403);
+});
+
 test('Ses tanıtımı: Kullanıcılar yetkisiyle dinlenir ve kaldırılır; kaldırma denetim kaydına yazılır; ret cümlesi aynen', async () => {
   for (const [method, path] of [['GET', '/api/admin/voice'], ['POST', '/api/admin/voice/clear']]) {
     assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);

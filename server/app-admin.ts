@@ -176,6 +176,10 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/banners/order', 'app.notices'],
   ['POST', '/api/admin/banners/remove', 'app.notices'],
   ['GET', '/api/admin/banners/stats', 'app.notices'],
+  // İlişki (the app's relationships.mjs): the relationships by the 12-digit ID and the numbers; people's data, so the
+  // staff who look into accounts.
+  ['GET', '/api/admin/relationships', 'app.users'],
+  ['GET', '/api/admin/relationships/stats', 'app.users'],
   // Oda sıralaması (the app's room-rank.mjs): its numbers are Canlı ayarlar's, so the same staff.
   ['GET', '/api/admin/room-rank', 'app.settings'],
   ['POST', '/api/admin/room-rank/recompute', 'app.settings'],

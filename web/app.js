@@ -30,6 +30,7 @@ import { AppJetonLoad } from './pages/app-jeton-load.js';
 import { AppHostBonus } from './pages/app-host-bonus.js';
 import { AppBanners } from './pages/app-banners.js';
 import { AppRoomRank } from './pages/app-room-rank.js';
+import { AppRelationships } from './pages/app-relationships.js';
 import { AppFamilies } from './pages/app-families.js';
 import { AppAssistantDisputes } from './pages/app-assistant-disputes.js';
 
@@ -47,6 +48,7 @@ const NAV = [
     ['app-complaints', 'Şikâyetler', 'app.complaints', AppComplaints, 'şikayet rapor bildirim an yorum oda kapak aile'],
     ['app-support', 'Destek', 'app.support', AppSupport, 'destek talep yardım yanıt'],
     ['app-families', 'Aileler', 'app.users', AppFamilies, 'aile oluştur kur kurucu lider üye klan'],
+    ['app-relationships', 'İlişkiler', 'app.users', AppRelationships, 'ilişki çift kalp teklif partner sevgili ayrılık bitirme kayıt inceleme yüzük'],
   ]],
   ['gifts', 'Hediye ve mağaza', '🎁', [
     ['app-gifts', 'Hediyeler', 'app.gifts', AppGifts, 'hediye video svga ikon animasyon raf fiyat global duyuru profil izi iz türü muzip kaka su kırık cam terlik'],
