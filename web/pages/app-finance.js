@@ -277,7 +277,7 @@ function saved(v) {
  */
 export const SETTING_SECTIONS = [
   ['para', 'Para ve kur', '💱', ['Jeton değeri', 'Çevirme kuru', 'Ödemeler', 'Para çekme sınırları', 'Jeton Noktası', 'VIP'], 'Jeton değeri, kurlar, elmas değeri, ödemeler, yayıncı bonusu, çekim sınırları, VIP koruma dönemi'],
-  ['magaza', 'Mağaza ve paketler', '🛍️', ['Hediyeler ve paketler', 'Kampanya', 'Yeni üye ödülleri', 'Çantam', 'Özel albüm'], 'Jeton paketleri, gizli hediye ve ürünler, kampanya, hoş geldin ve davet ödülleri, özel albüm'],
+  ['magaza', 'Mağaza ve paketler', '🛍️', ['Hediyeler ve paketler', 'Çarşı süre paketleri', 'Kampanya', 'Yeni üye ödülleri', 'Çantam', 'Özel albüm'], 'Jeton paketleri, gizli hediye ve ürünler, Çarşı’nın 7 ve 15 günlük paketleri, kampanya, hoş geldin ve davet ödülleri, özel albüm'],
   ['gorusme', 'Görüşme ve mesaj', '💬', ['Birebir ve eşleşme', 'Otomatik mesaj', 'SimilarClub Sistem'], 'Mesaj ve arama fiyatları, eşleşme, kalp seviyeleri, otomatik mesaj, sistem bildirimleri'],
   ['odalar', 'Odalar ve etkinlikler', '🎙️', ['Odalar', 'Oda seviyeleri', 'Oda sıralaması', 'Oda süslemesi', 'Etkinlikler'], 'Oda seviyeleri ve sınırları, oda sıralamasının puanları, patron koltuğu, DJ modu, oda süslemesi, etkinlik kuralları'],
   ['aile', 'Aile ve bağlar', '👪', ['Aile', 'Aile görevleri', 'Aile sandıkları', 'Bağlar', 'Koruma'], 'Aile kuralları, görev puanları, sandıklar, temalar, bağlar ve koruma'],
