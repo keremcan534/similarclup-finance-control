@@ -8,9 +8,13 @@
 // Aile Faz 3 (the app's family-score.mjs), with the page's own permission (app.users): the window's Puanlar tab (the
 // family's level, experience and union points, every score movement with its source; a correction with a reason, a
 // movement taken back with a reason) and the page's Görevler tab (Görev merkezi's tasks: added, changed, on or off).
+// Aile Faz 4 (the app's family-compete.mjs), with the page's permission too: the page's Mücadeleler tab (Aile
+// Mücadelesi between two families: status, days, score and its parts, a dispute and who wrote it; a finished or
+// disputed result kept or voided, a challenge stopped, each with a reason).
 // The words and the checks are web/family-view.js's. People by their 12-digit ID, never the account's internal id.
 import { Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, Form, accountOf, act, get, html, num, post, showError, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import {
+  CHALLENGE_FILTERS,
   EDITABLE,
   EMBLEMS,
   COLORS,
@@ -22,6 +26,12 @@ import {
   afterCorrect,
   agoText,
   appendRows,
+  challengeActions,
+  challengeDates,
+  challengeDone,
+  challengeQuery,
+  challengeScore,
+  challengeStatusOf,
   chatAuthor,
   chatDeleteBody,
   chatLine,
@@ -33,6 +43,10 @@ import {
   countsMembers,
   datesText,
   daysSince,
+  daysText,
+  decisionText,
+  disputeOf,
+  disputeWindowText,
   editBody,
   editDone,
   editValue,
@@ -47,8 +61,10 @@ import {
   metricOptions,
   oldestLine,
   overviewCards,
+  partsRows,
   personText,
   rankText,
+  resolveBody,
   reverseBody,
   reversedText,
   rewardText,
@@ -57,10 +73,12 @@ import {
   scoreQuery,
   scoreSummary,
   scoreWho,
+  sideText,
   signed,
   statusBody,
   statusOf,
   statusText,
+  stopBody,
   taskBody,
   taskForm,
   taskMetricText,
@@ -100,13 +118,14 @@ export function AppFamilies() {
   const show = (f) => (setFilter({ ...NO_FILTER, ...f }), setTab('list'));
   return html`<${Page}
     title="Aileler"
-    subtitle="Uygulamadaki aileler: genel bakış, liste, her ailenin üyeleri, geçmişi ve puanları; ailelerin görevleri. Yönetim ailenin durumunu değiştirebilir (kısıtlı, askıda), yazdıklarını düzeltebilir, reis atayabilir, puanını düzeltebilir ve bir kişi için ücretsiz aile kurabilir."
+    subtitle="Uygulamadaki aileler: genel bakış, liste, her ailenin üyeleri, geçmişi ve puanları; ailelerin görevleri ve mücadeleleri. Yönetim ailenin durumunu değiştirebilir (kısıtlı, askıda), yazdıklarını düzeltebilir, reis atayabilir, puanını düzeltebilir, mücadele itirazına karar verebilir ve bir kişi için ücretsiz aile kurabilir."
     actions=${can('app.users') && html`<${Button} kind="primary" onClick=${() => setCreate(true)}>+ Aile oluştur</${Button}>`}
   >
-    <${Tabs} tabs=${[['overview', 'Genel bakış'], ['list', 'Aileler'], ['tasks', 'Görevler']]} value=${tab} onChange=${setTab} />
+    <${Tabs} tabs=${[['overview', 'Genel bakış'], ['list', 'Aileler'], ['tasks', 'Görevler'], ['challenges', 'Mücadeleler']]} value=${tab} onChange=${setTab} />
     ${tab === 'overview' && html`<${Overview} tick=${tick} onShow=${show} onCounted=${changed} />`}
     ${tab === 'list' && html`<${FamilyList} tick=${tick} filter=${filter} setFilter=${setFilter} onOpen=${(f) => setOpen(f.id)} />`}
     ${tab === 'tasks' && html`<${FamilyTasks} />`}
+    ${tab === 'challenges' && html`<${FamilyChallenges} onOpenFamily=${setOpen} />`}
     ${open && html`<${FamilyDetail} id=${open} onClose=${() => setOpen(null)} onChanged=${changed} />`}
     ${create && html`<${CreateFamily} onClose=${() => setCreate(false)} onSaved=${(f) => (setCreate(false), toast(`${f.name} kuruldu`), changed())} />`}
   </${Page}>`;
@@ -809,5 +828,167 @@ function TaskForm({ task, tasks, metrics, onClose, onSaved }) {
     </div></div>
     <p class="muted">Değişiklik hemen geçerli olur; alınmış ödüller kalır. Kayıt uygulamanın denetim kaydına yazılır.</p>
     <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" disabled=${busy} onClick=${save}>${busy ? 'Kaydediliyor…' : task ? 'Kaydet' : 'Görevi ekle'}</${Button}></div>
+  </${Modal}>`;
+}
+
+// ---- Mücadeleler (Aile Faz 4) -------------------------------------------------------------------------------------
+/** A side: its name and tag, its Aile ID; the winner marked. */
+const Side = ({ s, won }) => html`${won ? html`<strong>${s.name || 'Aile'}</strong> <span title="Kazanan">🏆</span>` : s.name || 'Aile'}${s.tag ? html` <span class="badge">${s.tag}</span>` : ''}<br /><small class="muted num">Aile ID ${s.id}</small>`;
+const ChallengeBadge = ({ c }) => {
+  const [, label, tone, meaning] = challengeStatusOf(c.status);
+  return html`<span class=${`badge ${tone}`} title=${meaning}>${label}</span>`;
+};
+/** "120 – 95", the winner's number bold; under it live, a draw, the winner or a voided result. */
+const Score = ({ c }) => {
+  const s = challengeScore(c);
+  if (!s) return html`<span class="muted">—</span>`;
+  return html`<span class="num">${s.winner === 'from' ? html`<strong>${s.from}</strong>` : s.from} – ${s.winner === 'to' ? html`<strong>${s.to}</strong>` : s.to}</span>${s.note ? html`<br /><small class="muted">${s.note}</small>` : ''}`;
+};
+
+/**
+ * Aile Mücadelesi between two families as Kullanıcılar' staff see it: the app's newest 100, disputed first, by status;
+ * a row opens the challenge (both sides' parts). A finished or disputed result kept or voided, a challenge stopped,
+ * each with a reason; after it the list reads again, and the window shows the challenge as it is now.
+ */
+function FamilyChallenges({ onOpenFamily }) {
+  const { can } = useApp();
+  const may = can('app.users');
+  const [status, setStatus] = useState('');
+  const list = useApi(challengeQuery(status));
+  // The challenge open (by id: read again from the list after a decision) and the decision asked: { kind, challenge }.
+  const [open, setOpen] = useState(null);
+  const [form, setForm] = useState(null);
+  const done = (kind) => {
+    setForm(null);
+    if (kind) toast(challengeDone(kind));
+    list.reload();
+  };
+  return html`
+    <div class="row gap wrap" style="align-items:center;margin-bottom:10px">
+      <p class="muted" style="margin:0;flex:1">Ailelerin Aile Mücadeleleri (uygulamada Sıralama › Mücadele): son 100, itiraz edilenler önce. Puan, mücadele günlerinde üyelerin yaptıklarından; sürende canlı, bitende son puan. Bitince kazanana deneyim, prestij ve “Mücadele galibi” rozeti, diğerine katılım deneyimi yazılır; aileler itiraz süresi içinde itiraz edebilir. Ayrıntı için satıra tıklayın.</p>
+      <select value=${status} aria-label="Durum" onChange=${(e) => (setStatus(e.target.value), setOpen(null))}>
+        ${CHALLENGE_FILTERS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
+      </select>
+      <${Button} onClick=${list.reload} disabled=${list.loading}>Yenile</${Button}>
+    </div>
+    <${Loading} state=${list}>${(d) => {
+      const c = open ? d.challenges.find((x) => x.id === open) : null;
+      return html`
+        <${Table}
+          empty=${status ? 'Bu durumda mücadele yok' : 'Mücadele yok'}
+          onRow=${(x) => setOpen(x.id)}
+          rows=${d.challenges}
+          columns=${[
+            { key: 'from', label: 'Davet eden', render: (x) => html`<${Side} s=${x.from} won=${challengeScore(x)?.winner === 'from'} />` },
+            { key: 'to', label: 'Davet edilen', render: (x) => html`<${Side} s=${x.to} won=${challengeScore(x)?.winner === 'to'} />` },
+            { key: 'status', label: 'Durum', render: (x) => html`<${ChallengeBadge} c=${x} />` },
+            { key: 'dates', label: 'Tarihler', render: (x) => html`${challengeDates(x)}<br /><small class="muted">${daysText(x)}</small>` },
+            { key: 'score', label: 'Puan', render: (x) => html`<${Score} c=${x} />` },
+            { key: 'dispute', label: 'İtiraz / karar', render: (x) => {
+              const p = disputeOf(x);
+              const decided = decisionText(x);
+              if (!p && !decided) return html`<span class="muted">—</span>`;
+              return html`${p && html`<div style="white-space:pre-wrap;max-width:320px">${p.text}</div><small class="muted">${p.by} · ${p.at}</small>`}${p && decided ? html`<br />` : ''}${decided && html`<small class="muted">${decided}</small>`}`;
+            } },
+          ]}
+        />
+        ${c && html`<${ChallengeDetail} c=${c} may=${may} onClose=${() => setOpen(null)} onAct=${(kind) => setForm({ kind, challenge: c })} onOpenFamily=${onOpenFamily} />`}
+        ${form && html`<${ChallengeDecision} kind=${form.kind} c=${form.challenge} onClose=${() => setForm(null)} onDone=${done} />`}`;
+    }}</${Loading}>`;
+}
+
+/** One challenge: its status, days and dates, both families, the score's parts side by side, a dispute, staff's decision. */
+function ChallengeDetail({ c, may, onClose, onAct, onOpenFamily }) {
+  const [, label, tone, meaning] = challengeStatusOf(c.status);
+  const s = challengeScore(c);
+  const rows = partsRows(c);
+  const p = disputeOf(c);
+  const decided = decisionText(c);
+  const until = disputeWindowText(c);
+  const a = challengeActions(c, may);
+  const cell = (v, bold) => (v === null ? '—' : bold ? html`<strong>${num(v)}</strong>` : num(v));
+  return html`<${Modal} title=${`Aile Mücadelesi: ${c.from.name || 'Aile'} – ${c.to.name || 'Aile'}`} wide onClose=${onClose}>
+    <div class="kpis">
+      <${Kpi} label="Durum" value=${label} tone=${tone === 'bad' || tone === 'ok' ? tone : ''} sub=${meaning} />
+      <${Kpi} label="Süre" value=${daysText(c)} sub=${challengeDates(c)} />
+      <${Kpi} label="Puan" value=${s ? s.text : '—'} sub=${s?.note || (c.status === 'pending' || c.status === 'scheduled' ? 'başlayınca sayılır' : '')} />
+      <${Kpi} label="Davet" value=${when(c.createdAt).slice(0, 10)} sub=${when(c.createdAt).slice(11)} />
+    </div>
+    ${p && html`<div class=${`note ${c.status === 'disputed' ? 'bad' : ''}`}><strong>İtiraz</strong> · ${p.by} · ${p.at}<div style="white-space:pre-wrap;margin-top:4px">${p.text}</div></div>`}
+    ${decided && html`<div class="note">${decided}</div>`}
+    ${until && html`<p class="muted">${until}</p>`}
+    <${Card} title="Aileler">
+      <dl class="kv">
+        <dt>Davet eden</dt><dd>${sideText(c.from)}${s?.winner === 'from' ? ' 🏆' : ''} <${Button} kind="ghost" onClick=${() => onOpenFamily(c.from.id)}>Aileyi aç</${Button}></dd>
+        <dt>Davet edilen</dt><dd>${sideText(c.to)}${s?.winner === 'to' ? ' 🏆' : ''} <${Button} kind="ghost" onClick=${() => onOpenFamily(c.to.id)}>Aileyi aç</${Button}></dd>
+      </dl>
+    </${Card}>
+    <${Card} title="Puanın parçaları">
+      ${rows.length
+        ? html`<${Table}
+            dense
+            rows=${rows}
+            columns=${[
+              { key: 'label', label: 'Parça', render: (r) => (r.key === 'total' ? html`<strong>${r.label}</strong>` : html`${r.label}${r.how ? html`<br /><small class="muted">${r.how}</small>` : ''}`) },
+              { key: 'from', label: c.from.name || 'Davet eden', align: 'right', render: (r) => cell(r.from, r.key === 'total' && s?.winner === 'from') },
+              { key: 'to', label: c.to.name || 'Davet edilen', align: 'right', render: (r) => cell(r.to, r.key === 'total' && s?.winner === 'to') },
+            ]}
+          />`
+        : html`<p class="muted" style="margin:0">${c.status === 'pending' || c.status === 'scheduled' ? 'Puan mücadele başlayınca sayılır.' : 'Puan yok: mücadele başlamadan bitti.'}</p>`}
+    </${Card}>
+    ${(a.keep || a.void || a.cancel) && html`<div class="row gap end">
+      ${a.keep && html`<${Button} kind="primary" onClick=${() => onAct('keep')}>Sonuç geçerli</${Button}>`}
+      ${a.void && html`<${Button} kind="danger" onClick=${() => onAct('void')}>Geçersiz say</${Button}>`}
+      ${a.cancel && html`<${Button} kind="danger" onClick=${() => onAct('cancel')}>Durdur</${Button}>`}
+    </div>`}
+  </${Modal}>`;
+}
+
+/** What each decision says: the dialog's title word, the button, the reason's hint. */
+const DECISIONS = {
+  keep: { title: 'sonuç geçerli', button: 'Sonuç geçerli', reason: 'Gerekçe * (3–300 karakter; denetim kaydına yazılır)', placeholder: 'Ör. Puanlar incelendi, hile bulunmadı' },
+  void: { title: 'geçersiz say', button: 'Geçersiz say', reason: 'Gerekçe * (3–300 karakter; iki ailenin sohbetinde görünür, denetim kaydına yazılır)', placeholder: 'Ör. Sahte hesaplarla sohbet puanı toplandı' },
+  cancel: { title: 'mücadeleyi durdur', button: 'Durdur', reason: 'Gerekçe * (3–300 karakter; iki ailenin sohbetinde görünür, denetim kaydına yazılır)', placeholder: 'Ör. Ailelerden biri askıya alındı' },
+};
+
+/**
+ * A decision with a reason (3–300 characters): the result kept, voided (asked once more: the winner loses its
+ * experience, prestige and badge) or the challenge stopped. Decided, ended or stopped meanwhile: the app's sentence,
+ * and the list reads again.
+ */
+function ChallengeDecision({ kind, c, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const names = `${c.from.name || 'Aile'} – ${c.to.name || 'Aile'}`;
+  const s = challengeScore(c);
+  const p = disputeOf(c);
+  const w = DECISIONS[kind];
+  const winner = s?.winner ? c[s.winner].name || 'Aile' : '';
+  const save = async () => {
+    const body = kind === 'cancel' ? stopBody(c.id, reason) : resolveBody(c.id, kind, reason);
+    if (body.error) return fail(body.error);
+    if (kind === 'void' && !confirm(`${names} mücadelesi geçersiz sayılsın mı? Kazananın deneyimi, prestiji ve rozeti geri alınır.`)) return;
+    setBusy(true);
+    try {
+      await post(kind === 'cancel' ? '/api/app/families/challenges/cancel' : '/api/app/families/challenges/resolve', body);
+      onDone(kind);
+    } catch (e) {
+      showError(e);
+      // 404 Bu mücadele yok, 409 (decided, ended or stopped meanwhile): what the list shows is old.
+      if (e?.status === 404 || e?.status === 409) onDone(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<${Modal} title=${`${names}: ${w.title}`} onClose=${onClose}>
+    <div class="note">
+      <strong>${challengeStatusOf(c.status)[1]}</strong> · ${daysText(c)} · ${challengeDates(c)}${s ? ` · ${s.text}${s.note ? ` (${s.note})` : ''}` : ''}
+      ${p && html`<div style="margin-top:4px"><strong>İtiraz</strong> · ${p.by} · ${p.at}<div style="white-space:pre-wrap">${p.text}</div></div>`}
+    </div>
+    <label class="field"><span>${w.reason}</span><textarea rows="3" maxLength="300" value=${reason} onInput=${(e) => setReason(e.target.value)} placeholder=${w.placeholder}></textarea></label>
+    ${kind === 'keep' && html`<p class="muted">Sonuç olduğu gibi kalır${winner ? `: ${winner} ödüllerini korur` : ''}. İki ailenin sohbetine “Yönetim itirazı inceledi; mücadelenin sonucu geçerli.” yazılır; gerekçe ailelere gösterilmez. İtiraz süresi dolmadıysa aileler yeniden itiraz edebilir. Karar uygulamanın denetim kaydına yazılır.</p>`}
+    ${kind === 'void' && html`<p class="muted">Mücadele geçersiz sayılır: iki aileye yazılan mücadele deneyimi (kazanma ve katılım) geri alınır, sıfırın altına inmez${winner ? `; ${winner} ailesinin prestiji düşer ve “Mücadele galibi” rozeti kalkar` : ''}. İki ailenin sohbetine “Yönetim Aile Mücadelesini geçersiz saydı: …” ve gerekçe yazılır. Karar uygulamanın denetim kaydına yazılır.</p>`}
+    ${kind === 'cancel' && html`<p class="muted">Mücadele durur, kimseye ödül yazılmaz${c.status === 'live' ? '; şimdiye kadarki puanlar sayılmaz' : ''}. İki ailenin sohbetine “Yönetim Aile Mücadelesini durdurdu: …” ve gerekçe yazılır; aileler yeni bir mücadele açabilir. Uygulamanın denetim kaydına yazılır.</p>`}
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind=${kind === 'keep' ? 'primary' : 'danger'} disabled=${busy} onClick=${save}>${busy ? 'Kaydediliyor…' : w.button}</${Button}></div>
   </${Modal}>`;
 }
