@@ -7,6 +7,8 @@
 // watch (each board as the app shows it, with every couple's parts), the closed weeks and months with their awards, and
 // closing a finished period by hand (it closes once; the server's own minute does the same). Faz 4: the written
 // memories (Anılarımız) to look over, and removing one with its reason (audited on both sides); today's shared tasks.
+// Faz 6: Şüpheli hareketler, the couples the app server's watch marks (it never takes points itself: a correction is
+// İDP düzelt, with its reason).
 import { Badge, Button, Card, Kpi, Loading, Modal, Page, Table, act, dateTimeTr, html, num, post, useApi, useApp, useState } from '../lib.js';
 
 const STATUS = [
@@ -101,6 +103,7 @@ export function AppRelationships() {
     </${Card}>
     <${Ranks} canClose=${can('app.users')} />
     <${Memories} canDelete=${can('app.users')} />
+    <${Suspicious} />
     ${fix && html`<${XpFix} rel=${fix} onClose=${() => setFix(null)} onDone=${() => (setFix(null), list.reload(), stats.reload())} />`}
   </${Page}>`;
 }
@@ -167,6 +170,30 @@ function Ranks({ canClose }) {
   </${Card}>`;
 }
 const r0 = (d) => d.rows?.[0] && 'level' in d.rows[0];
+
+const WATCH = {
+  same_device: (r) => 'İki partner aynı telefondan giriş yapmış (tek kişi iki hesap olabilir)',
+  churn: (r) => `Partnerlerden biri 30 günde ${r.relationships} ilişki başlatmış (ilişki değiştirerek ödül toplama olabilir)`,
+  gift_heavy: (r) => `Son 7 günde ${num(r.weekXp)} İDP'nin ${num(r.giftXp)}'i hediyeden (${num(r.giftCoins)} jeton)`,
+  capped: (r) => `Son 7 günün ${r.days} gününde günlük İDP tavanına ulaşmış`,
+};
+/** Şüpheli hareketler (spec §28, §33): the app server's list; read only, points move only with İDP düzelt. */
+function Suspicious() {
+  const list = useApi('/api/app/relationships/suspicious');
+  return html`<${Card} title="Şüpheli hareketler">
+    <p class="muted" style="margin-top:0">Uygulamanın sunucusu bu çiftleri incelemeniz için işaretler; kendiliğinden puan silmez. Özel mesaj ya da ses okunmaz, yalnız sayılara bakılır. Gerekirse yukarıdaki listede "İDP düzelt" ile gerekçe yazarak puan düşürün. Eşikler Canlı ayarlar › İlişki'de.</p>
+    <${Loading} state=${list}>${(d) => html`<${Table}
+      rows=${d.couples}
+      dense
+      empty="Şüpheli hareket yok"
+      columns=${[
+        { key: 'a', label: 'Çift', render: (x) => html`${who(x.a)}<br />${who(x.b)}` },
+        { key: 'level', label: 'Kalp', render: (x) => html`Lv${x.level}<br /><small class="muted">${num(x.xp)} İDP</small>` },
+        { key: 'reasons', label: 'Neden', render: (x) => html`${x.reasons.map((r) => html`<div>• ${(WATCH[r.reason] ?? (() => r.reason))(r)}</div>`)}` },
+      ]}
+    />`}</${Loading}>
+  </${Card}>`;
+}
 
 /** Anılarımız: the memories couples wrote (the server's own cards aren't listed), newest first; removal with a reason. */
 function Memories({ canDelete }) {

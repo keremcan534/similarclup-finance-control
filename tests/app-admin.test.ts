@@ -774,6 +774,10 @@ test('İlişkiler: Kullanıcılar yetkisiyle okunur; arama ve sayfa uygulamaya a
   assert.deepEqual(JSON.parse(seen.at(-1)!.body), gone);
   assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.relationships.memories.delete'"));
   assert.equal((await call('GET', '/api/app/relationships/memories', undefined, fin)).status, 403);
+  // Faz 6: Şüpheli hareketler, read only.
+  assert.deepEqual(APP_ROUTES.find(([m, p]) => m === 'GET' && p === '/api/admin/relationships/suspicious')?.[2], 'app.users');
+  assert.equal((await call('GET', '/api/app/relationships/suspicious', undefined, ops)).status, 200);
+  assert.equal((await call('GET', '/api/app/relationships/suspicious', undefined, fin)).status, 403);
 });
 
 test('Ses tanıtımı: Kullanıcılar yetkisiyle dinlenir ve kaldırılır; kaldırma denetim kaydına yazılır; ret cümlesi aynen', async () => {
