@@ -3,8 +3,9 @@
 // leader's 12-digit ID; by status; only the ones with a problem), 100 at a time. A family's window: its profile,
 // members with rank and last seen, its history (who sees each row in the app), a handover waiting for an answer, its
 // reports; staff change its status or rewrite what it wrote (Şikâyetler's staff, app.complaints) and name its leader
-// (app.users). A family founded by staff for a person, free (no founding fee): the founder leads it. The words and the
-// checks are web/family-view.js's. People by their 12-digit ID, never the account's internal id.
+// (app.users). A family founded by staff for a person, free (no founding fee): the founder leads it. Aile Faz 2: the
+// window's Sohbet tab (app.complaints) reads the family's chat with its deleted lines and deletes a line with a reason.
+// The words and the checks are web/family-view.js's. People by their 12-digit ID, never the account's internal id.
 import { Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, Form, accountOf, act, get, html, num, post, showError, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import {
   EDITABLE,
@@ -16,6 +17,10 @@ import {
   accessText,
   agoText,
   appendRows,
+  chatAuthor,
+  chatDeleteBody,
+  chatLine,
+  chatQuery,
   closedText,
   conditionsText,
   daysSince,
@@ -26,6 +31,8 @@ import {
   leaderBody,
   listQuery,
   logDetail,
+  mayDeleteLine,
+  oldestLine,
   overviewCards,
   personText,
   rankText,
@@ -186,6 +193,8 @@ function FamilyDetail({ id, onClose, onChanged }) {
   const { can } = useApp();
   const d = useApi(`/api/app/families/detail?id=${encodeURIComponent(id)}`);
   const [form, setForm] = useState(null);
+  // Aile: profile, members, history. Sohbet (Şikâyetler's staff): the family's chat, deleted lines too.
+  const [view, setView] = useState('family');
   const done = (message) => (setForm(null), toast(message), d.reload(), onChanged());
   const f = d.data?.family;
   const live = f && !f.closedAt;
@@ -199,44 +208,54 @@ function FamilyDetail({ id, onClose, onChanged }) {
         ${can('app.complaints') && html`<${Button} onClick=${() => setForm({ kind: 'edit' })}>İçerik düzelt</${Button}>`}
         ${can('app.users') && html`<${Button} onClick=${() => setForm({ kind: 'leader', no: '' })}>Reis ata</${Button}>`}
       </div>`}
-      <${Profile} f=${x.family} />
-      <${Card} title=${`Üyeler (${num(x.members.length)})`}>
-        <${Table}
-          dense
-          empty="Üye yok"
-          rows=${x.members}
-          columns=${[
-            { key: 'name', label: 'Kişi', render: (m) => html`<${Who} p=${m} />` },
-            { key: 'rank', label: 'Rütbe', render: (m) => (m.rank === 'reis' ? html`<strong>${rankText(m.rank)}</strong>` : rankText(m.rank)) },
-            { key: 'joinedAt', label: 'Katılma', render: (m) => when(m.joinedAt) },
-            { key: 'seenAt', label: 'Son görülme', render: (m) => html`<span title=${when(m.seenAt)}>${agoText(m.seenAt)}</span>${(daysSince(m.seenAt) ?? 0) >= UNSEEN_DAYS ? html` <span class="badge warn">${UNSEEN_DAYS}+ gün</span>` : ''}` },
-            ...(live && can('app.users') ? [{ key: 'act', label: '', render: (m) => (m.rank !== 'reis' && m.no ? html`<${Button} kind="ghost" onClick=${() => setForm({ kind: 'leader', no: m.no })}>Reis yap</${Button}>` : '') }] : []),
-          ]}
-        />
-      </${Card}>
-      <${Card} title="Geçmiş">
-        <p class="muted" style="margin-top:0">Son 100 kayıt, yeniden eskiye. “Kimler görür”: uygulamada ailenin geçmişini kimin okuduğu.</p>
-        <${Table}
-          dense
-          empty="Kayıt yok"
-          rows=${x.log}
-          columns=${[
-            { key: 'at', label: 'Zaman', render: (e) => when(e.at) },
-            { key: 'kind', label: 'Olay', render: (e) => kindText(e.kind) },
-            { key: 'actor', label: 'Yapan', render: (e) => html`<${Who} p=${e.actor} />` },
-            { key: 'target', label: 'Kime', render: (e) => html`<${Who} p=${e.target} />` },
-            { key: 'detail', label: 'Ayrıntı', render: (e) => logDetail(e) || html`<span class="muted">—</span>` },
-            { key: 'scope', label: 'Kimler görür', render: (e) => {
-              const [label, tone] = scopeOf(e.scope);
-              return html`<span class=${`badge ${tone}`}>${label}</span>`;
-            } },
-          ]}
-        />
-      </${Card}>`}</${Loading}>
+      ${can('app.complaints') && html`<${Tabs} tabs=${[['family', 'Aile'], ['chat', 'Sohbet']]} value=${view} onChange=${setView} />`}
+      ${view === 'chat' && can('app.complaints')
+        ? html`<${FamilyChat} family=${x.family} onDeleted=${d.reload} />`
+        : html`<${FamilyInfo} x=${x} live=${live} setForm=${setForm} />`}`}</${Loading}>
     ${form?.kind === 'status' && f && html`<${StatusForm} family=${f} onClose=${() => setForm(null)} onDone=${done} />`}
     ${form?.kind === 'edit' && f && html`<${EditForm} family=${f} onClose=${() => setForm(null)} onDone=${done} />`}
     ${form?.kind === 'leader' && f && html`<${LeaderForm} family=${f} no=${form.no} onClose=${() => setForm(null)} onDone=${done} />`}
   </${Modal}>`;
+}
+
+/** The family's profile, members and history. */
+function FamilyInfo({ x, live, setForm }) {
+  const { can } = useApp();
+  return html`
+    <${Profile} f=${x.family} />
+    <${Card} title=${`Üyeler (${num(x.members.length)})`}>
+      <${Table}
+        dense
+        empty="Üye yok"
+        rows=${x.members}
+        columns=${[
+          { key: 'name', label: 'Kişi', render: (m) => html`<${Who} p=${m} />` },
+          { key: 'rank', label: 'Rütbe', render: (m) => (m.rank === 'reis' ? html`<strong>${rankText(m.rank)}</strong>` : rankText(m.rank)) },
+          { key: 'joinedAt', label: 'Katılma', render: (m) => when(m.joinedAt) },
+          { key: 'seenAt', label: 'Son görülme', render: (m) => html`<span title=${when(m.seenAt)}>${agoText(m.seenAt)}</span>${(daysSince(m.seenAt) ?? 0) >= UNSEEN_DAYS ? html` <span class="badge warn">${UNSEEN_DAYS}+ gün</span>` : ''}` },
+          ...(live && can('app.users') ? [{ key: 'act', label: '', render: (m) => (m.rank !== 'reis' && m.no ? html`<${Button} kind="ghost" onClick=${() => setForm({ kind: 'leader', no: m.no })}>Reis yap</${Button}>` : '') }] : []),
+        ]}
+      />
+    </${Card}>
+    <${Card} title="Geçmiş">
+      <p class="muted" style="margin-top:0">Son 100 kayıt, yeniden eskiye. “Kimler görür”: uygulamada ailenin geçmişini kimin okuduğu.</p>
+      <${Table}
+        dense
+        empty="Kayıt yok"
+        rows=${x.log}
+        columns=${[
+          { key: 'at', label: 'Zaman', render: (e) => when(e.at) },
+          { key: 'kind', label: 'Olay', render: (e) => kindText(e.kind) },
+          { key: 'actor', label: 'Yapan', render: (e) => html`<${Who} p=${e.actor} />` },
+          { key: 'target', label: 'Kime', render: (e) => html`<${Who} p=${e.target} />` },
+          { key: 'detail', label: 'Ayrıntı', render: (e) => logDetail(e) || html`<span class="muted">—</span>` },
+          { key: 'scope', label: 'Kimler görür', render: (e) => {
+            const [label, tone] = scopeOf(e.scope);
+            return html`<span class=${`badge ${tone}`}>${label}</span>`;
+          } },
+        ]}
+      />
+    </${Card}>`;
 }
 
 /** The family's numbers and what needs attention: closed, a leadership issue, a disband, a handover, reports. */
@@ -282,6 +301,127 @@ function Profile({ f }) {
       <dt>Katılım</dt><dd>${accessText(f.access)} · ${conditionsText(f.conditions)}</dd>
     </dl>
   </${Card}>`;
+}
+
+// ---- Sohbet (Aile Faz 2) ------------------------------------------------------------------------------------------
+/** The chat's pages from the newest until the line `until` is there again (or none is left older). */
+async function chatPages(id, until) {
+  let messages = [];
+  let more = false;
+  let before = null;
+  do {
+    const d = await get(chatQuery(id, before));
+    messages = appendRows(messages, d.messages);
+    more = d.more;
+    before = oldestLine(messages);
+  } while (more && until && before && Number(before) > Number(until));
+  return { messages, more };
+}
+
+/**
+ * The family's chat as Şikâyetler's staff read it: newest first (as Geçmiş), deleted lines greyed with when and by
+ * whom; a line deleted here with a reason. After a delete it reads again as far back as was shown.
+ */
+function FamilyChat({ family, onDeleted }) {
+  const { can } = useApp();
+  const may = can('app.complaints');
+  const [chat, setChat] = useState({ data: null, error: null, loading: true });
+  const [tick, setTick] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [line, setLine] = useState(null);
+  // The oldest line shown: reading again keeps the older pages loaded.
+  const oldest = useRef(null);
+  useEffect(() => {
+    let alive = true;
+    setChat((s) => ({ ...s, loading: true, error: null }));
+    chatPages(family.id, oldest.current).then(
+      (data) => alive && ((oldest.current = oldestLine(data.messages)), setChat({ data, error: null, loading: false })),
+      (error) => alive && setChat({ data: null, error, loading: false }),
+    );
+    return () => (alive = false);
+  }, [family.id, tick]);
+  const older = async () => {
+    setBusy(true);
+    try {
+      const d = chat.data;
+      const page = await get(chatQuery(family.id, oldestLine(d.messages)));
+      const messages = appendRows(d.messages, page.messages);
+      oldest.current = oldestLine(messages);
+      setChat({ data: { messages, more: page.more }, error: null, loading: false });
+    } catch (e) {
+      showError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const deleted = (ok) => {
+    setLine(null);
+    if (ok) toast('Mesaj silindi');
+    setTick((t) => t + 1);
+    onDeleted();
+  };
+  return html`<${Card} title="Sohbet">
+    <p class="muted" style="margin-top:0">Ailenin sohbeti, yeniden eskiye, 100’er satır; silinen satırlar da (gri: ne zaman, kim sildi). Ailede silinen satırın yerinde “Bu mesaj silindi” görünür.</p>
+    <${Loading} state=${chat}>${(d) => html`
+      <${Table}
+        dense
+        empty="Sohbette mesaj yok"
+        rows=${d.messages}
+        rowProps=${(m) => (m.deleted ? { class: 'muted' } : {})}
+        columns=${[
+          { key: 'at', label: 'Zaman', render: (m) => when(m.at) },
+          { key: 'author', label: 'Yazan', render: (m) => (m.author ? html`<${Who} p=${m.author} />` : html`<em>${chatAuthor(m)}</em>`) },
+          { key: 'kind', label: 'Tür', render: (m) => {
+            const l = chatLine(m);
+            return l.kind || l.pinned ? html`${l.kind && html`<span class="badge">${l.kind}</span>`}${l.pinned ? html` <span title="Sabitlenmiş">📌</span>` : ''}` : html`<span class="muted">—</span>`;
+          } },
+          { key: 'text', label: 'Mesaj', render: (m) => {
+            const l = chatLine(m);
+            return html`<div style="white-space:pre-wrap;max-width:420px">${l.text}</div>
+              ${l.image && html`<a href=${l.image} target="_blank" rel="noopener"><img src=${l.image} alt="Sohbetteki fotoğraf" style=${`max-width:160px;max-height:120px;border-radius:6px;border:1px solid var(--border);margin-top:4px${m.deleted ? ';opacity:.6' : ''}`} /></a>`}
+              ${l.voice && html`<div>${l.voice.label}${l.voice.src && html` · <a href=${l.voice.src} target="_blank" rel="noopener">aç</a>`}</div>
+                ${l.voice.src && html`<audio controls preload="none" src=${l.voice.src} style="max-width:260px;display:block;margin-top:4px"></audio>`}`}
+              ${l.deleted && html`<small>${l.deleted}</small>`}`;
+          } },
+          ...(may ? [{ key: 'act', label: '', render: (m) => (mayDeleteLine(m, may) ? html`<${Button} kind="ghost" onClick=${() => setLine(m)}>Sil</${Button}>` : '') }] : []),
+        ]}
+      />
+      ${d.more && html`<div class="row gap end"><${Button} onClick=${older} disabled=${busy}>${busy ? 'Yükleniyor…' : 'Daha eski'}</${Button}></div>`}`}</${Loading}>
+    ${line && html`<${ChatDelete} family=${family} line=${line} onClose=${() => setLine(null)} onDone=${deleted} />`}
+  </${Card}>`;
+}
+
+/** Deletes a line with a reason (3–300 characters). A line gone or deleted meanwhile: the app's sentence, and the list reads again. */
+function ChatDelete({ family, line, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const l = chatLine(line);
+  const save = async () => {
+    const body = chatDeleteBody(family.id, line.id, reason);
+    if (body.error) return fail(body.error);
+    setBusy(true);
+    try {
+      await post('/api/app/families/chat/delete', body);
+      onDone(true);
+    } catch (e) {
+      showError(e);
+      // 404 Bu mesaj yok, 409 Bu mesaj zaten silinmiş: what the list shows is old.
+      if (e?.status === 404 || e?.status === 409) onDone(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<${Modal} title=${`${family.name}: mesajı sil`} onClose=${onClose}>
+    <div class="note">
+      <strong>${l.author}</strong> · ${l.time}${l.kind ? ` · ${l.kind}` : ''}
+      ${l.text && html`<div style="white-space:pre-wrap;margin-top:4px">${l.text}</div>`}
+      ${l.voice && html`<div style="margin-top:4px">${l.voice.label}</div>`}
+      ${l.image && html`<img src=${l.image} alt="Silinecek fotoğraf" style="display:block;max-width:100%;max-height:160px;border-radius:6px;margin-top:6px" />`}
+    </div>
+    <label class="field"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${reason} onInput=${(e) => setReason(e.target.value)} placeholder="Ör. Hakaret"></textarea></label>
+    <p class="muted">Ailede mesajın yerinde “Bu mesaj silindi” görünür; sabitlenmişse sabitten kalkar. Burada gri olarak kalır. Silme ailenin geçmişine (yalnız yönetim görür) ve denetim kaydına yazılır.</p>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="danger" disabled=${busy} onClick=${save}>${busy ? 'Siliniyor…' : 'Mesajı sil'}</${Button}></div>
+  </${Modal}>`;
 }
 
 // ---- Yönetimin işlemleri ------------------------------------------------------------------------------------------

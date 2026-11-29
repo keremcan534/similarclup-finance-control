@@ -114,6 +114,17 @@ const fakeApp = createServer(async (req, res) => {
       hours: 24,
     });
   }
+  // A family's chat (the app's family-admin.mjs, Aile Faz 2): a photo at the app's own address, a line a manager deleted.
+  if (req.method === 'GET' && url.pathname === '/api/admin/families/chat') {
+    return json(200, {
+      messages: [
+        { id: '41', kind: 'image', text: '📷 Fotoğraf', media: { url: `${appBase}/api/media/f/familychat/u1/foto.jpg`, ms: null }, at: '2026-11-29T14:05:00.000Z', author: { name: 'Ayşe', no: '104829301457' }, pinned: false, deleted: null },
+        { id: '40', kind: 'text', text: 'Küfürlü söz', media: null, at: '2026-11-29T14:00:00.000Z', author: { name: 'Ayşe', no: '104829301457' }, pinned: false, deleted: { at: '2026-11-29T14:01:00.000Z', by: { name: 'Mehmet', no: '100579259012' } } },
+      ],
+      more: true,
+      path: url.pathname + url.search,
+    });
+  }
   // The other admin routes (Para çekme, Ajans ödemeleri, İadeler, Şanslı, Canlı ayarlar, raporlar): an echo.
   if (url.pathname.startsWith('/api/admin/')) return json(200, { ok: true, path: url.pathname + url.search });
   json(404, { error: 'Bulunamadı' });
@@ -754,6 +765,59 @@ test('Aileler: liste, genel bakış, ayrıntı, reis atama ve sayım Kullanıcı
   refuse = null;
   assert.equal(no.status, 404);
   assert.equal(no.json.error, 'Ayşe bu ailede değil');
+});
+
+// Aile Faz 2: a family's chat (deleted lines too) and a line deleted with a reason are moderation: Şikâyetler's staff,
+// not Kullanıcılar' who see the family's window.
+test('Aile sohbeti: okuma ve gerekçeli silme Şikâyetler yetkisiyle; fotoğraf bu sunucudan açılır; silme denetim kaydına yazılır; ret cümlesi aynen', async () => {
+  for (const [method, path] of [['GET', '/api/admin/families/chat'], ['POST', '/api/admin/families/chat/delete']]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.complaints', `${method} ${path}`);
+  }
+  env.as('operations_manager', 'ops@test.local');
+  env.as('finance_manager', 'fin@test.local');
+  env.as('read_only', 'ro@test.local');
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('aile_ekibi', 'Aile ekibi', 'platform', '[\"app.users\"]') ON CONFLICT (key) DO NOTHING");
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('sikayet_ekibi', 'Şikâyet ekibi', 'platform', '[\"app.complaints\"]') ON CONFLICT (key) DO NOTHING");
+  env.as('aile_ekibi', 'aile@test.local');
+  env.as('sikayet_ekibi', 'sikayet@test.local');
+  const [ops, fin, ro, users, complaints] = await Promise.all(['ops@test.local', 'fin@test.local', 'ro@test.local', 'aile@test.local', 'sikayet@test.local'].map(loginAs));
+
+  for (const p of ['/api/app/families/chat?id=12', '/api/app/families/chat?id=12&before=4051']) {
+    for (const h of [ops, complaints]) {
+      const r = await call('GET', p, undefined, h);
+      assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
+      assert.equal(r.json.path, `/api/admin${p.slice('/api/app'.length)}`, 'sorgu uygulamaya olduğu gibi gider');
+      assert.equal(r.json.more, true);
+      // The photo at this server's address; the deleted line with who deleted it, by 12-digit ID.
+      assert.equal(r.json.messages[0].media.url, '/api/app/media/f/familychat/u1/foto.jpg');
+      assert.deepEqual(r.json.messages[1].deleted, { at: '2026-11-29T14:01:00.000Z', by: { name: 'Mehmet', no: '100579259012' } });
+    }
+    for (const h of [fin, ro, users]) assert.equal((await call('GET', p, undefined, h)).status, 403, p);
+  }
+  // Şikâyetler's staff open the chat's photo through this server.
+  assert.equal((await call('GET', '/api/app/media/f/familychat/u1/foto.jpg', undefined, complaints)).status, 200);
+
+  const body = { id: '12', message: '41', reason: 'Uygunsuz fotoğraf' };
+  for (const [h, who] of [[ops, 'ops@test.local'], [complaints, 'sikayet@test.local']] as const) {
+    const r = await call('POST', '/api/app/families/chat/delete', body, h);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(seen.at(-1)!.path, '/api/admin/families/chat/delete');
+    assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+    assert.equal(seen.at(-1)!.user.email, who);
+    const log = env.db.get('SELECT actor, after FROM audit_logs WHERE action = ? ORDER BY id DESC LIMIT 1', 'app.families.chat.delete')!;
+    assert.ok(log.actor.includes(who));
+    assert.deepEqual(JSON.parse(log.after).body, body);
+  }
+  for (const h of [fin, ro, users]) assert.equal((await call('POST', '/api/app/families/chat/delete', body, h)).status, 403);
+
+  // The app's refusals come back with its own sentence.
+  for (const [status, error] of [[404, 'Bu mesaj yok'], [409, 'Bu mesaj zaten silinmiş']] as const) {
+    refuse = { status, error };
+    const no = await call('POST', '/api/app/families/chat/delete', body, complaints);
+    refuse = null;
+    assert.equal(no.status, status);
+    assert.equal(no.json.error, error);
+  }
 });
 
 test('Özel albüm: Kullanıcılar yetkisiyle görülür ve fotoğraf kaldırılır; kaldırma denetim kaydına yazılır; ret cümlesi aynen', async () => {

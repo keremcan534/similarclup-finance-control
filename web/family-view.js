@@ -3,6 +3,7 @@
 // handover waiting for an answer); staff change a family's status, rewrite or clear what it wrote, take its cover off,
 // or name its leader. The checks here are the app's (its STATUSES, EDITABLE and text()), so a change the page lets
 // through isn't refused there for a reason the page could have said, and the body sent is what the app reads.
+// Aile Faz 2: the family's chat as staff read it (deleted lines too) and a line deleted with a reason.
 // People are shown by their 12-digit ID, never by the account's internal id.
 
 /** The five ranks, highest first (the app's family-rules.mjs FAMILY_RANKS). */
@@ -53,7 +54,19 @@ export const LOG_KINDS = {
   created: 'kuruldu',
   link: 'davet bağlantısı',
   request_declined: 'başvuru reddedildi',
+  // The chat (Aile Faz 2): a manager's delete and mute in the app, a delete by staff here.
+  chat_deleted: 'sohbetten mesaj silindi',
+  staff_chat_deleted: 'yönetim sohbetten sildi',
+  muted: 'sohbette susturuldu',
+  unmuted: 'susturma kalktı',
+  // A member's room linked to the family or taken out of it (the app's family-rooms.mjs).
+  room_linked: 'oda bağlandı',
+  room_unlinked: 'oda çıkarıldı',
 };
+/** How a room is linked (the app's family-rooms.mjs KIND_NAME), as the history's sentence says it. */
+const ROOM_AS = { genel: 'aile odası', uyeler: 'yalnız üyelere açık oda', etkinlik: 'etkinlik odası' };
+/** "“Gece Sohbeti” odasını" / "bir odayı" (older rows have no title); never the room's internal id. */
+const roomName = (title) => (title ? `“${title}” odasını` : 'bir odayı');
 export const kindText = (k) => LOG_KINDS[k] ?? k;
 
 /** A family's fields as the history and the edit form name them. */
@@ -146,7 +159,14 @@ export function logDetail(e) {
     case 'leader':
       return d.staff ? 'yönetim atadı' : 'devirle';
     case 'kicked':
+    case 'staff_chat_deleted':
       return d.reason ? `Gerekçe: ${d.reason}` : '';
+    case 'room_linked':
+      return `${e.actor?.name ?? 'Bir üye'}, ${roomName(d.title)} ${ROOM_AS[d.kind] ?? ROOM_AS.genel} olarak bağladı`;
+    case 'room_unlinked':
+      return `${e.actor?.name ?? 'Bir üye'}, ${roomName(d.title)} aileden çıkardı`;
+    case 'muted':
+      return [Number.isFinite(d.hours) ? `${d.hours} saat` : '', d.reason ? `Gerekçe: ${d.reason}` : ''].filter(Boolean).join(' · ');
     case 'closed':
       return [closedText(d.reason), Number.isFinite(d.members) ? `${d.members} üye` : ''].filter(Boolean).join(' · ');
     case 'disband_started':
@@ -253,4 +273,63 @@ export function leaderBody(id, text) {
   const no = String(text ?? '').trim().replace(/^ID\s*:?\s*/i, '').replace(/[\s.-]/g, '');
   if (!/^\d{1,12}$/.test(no)) return { error: 'Yeni reisin profilindeki ID’yi yazın (yalnızca rakamlar)' };
   return { id, user: no };
+}
+
+// ---- Sohbet (the app's family-admin.mjs GET /api/admin/families/chat, POST …/chat/delete; Aile Faz 2) ----------------
+/** A page of the chat, newest first, 100 at a time; `before`: the oldest line shown, for the older ones. */
+export function chatQuery(id, before) {
+  const p = new URLSearchParams({ id: String(id) });
+  if (before) p.set('before', String(before));
+  return `/api/app/families/chat?${p}`;
+}
+/** The oldest line's id (ids are numbers in strings), null for none: the next page's `before`. */
+export const oldestLine = (lines) => lines.reduce((min, m) => (min === null || Number(m.id) < Number(min) ? m.id : min), null);
+
+/** A line's kind as a label; words (and Aile Asistanı's or the system's lines, named as their author) have none. */
+export const CHAT_KINDS = { announcement: 'Duyuru', image: 'Fotoğraf', voice: 'Sesli mesaj', room: 'Oda', gift: 'Hediye' };
+export const chatKindText = (k) => CHAT_KINDS[k] ?? (!k || ['text', 'assistant', 'system'].includes(k) ? '' : k);
+/** Who wrote a line: name and 12-digit ID; a line with no author is Aile Asistanı's or the system's (the app's rule). */
+export const chatAuthor = (m) => (m?.author ? personText(m.author) : m?.kind === 'assistant' ? 'Aile Asistanı' : 'Sistem');
+/** "🎤 Sesli mesaj (12 sn)". */
+export const voiceText = (ms) => `🎤 Sesli mesaj${Number.isFinite(ms) && ms > 0 ? ` (${Math.max(1, Math.round(ms / 1000))} sn)` : ''}`;
+/** The words the app writes for a photo or a voice note sent without any (family-chat.mjs PLACEHOLDER): not repeated. */
+const PLACEHOLDER = { image: '📷 Fotoğraf', voice: '🎤 Sesli mesaj' };
+/**
+ * An app file as this panel opens it: server/app-admin.ts localFiles turns the app's full addresses into
+ * /api/app/media/f/…; a bare /api/media/f/… path goes the same way. Anything else but an http(s) address: none.
+ */
+export function mediaSrc(url) {
+  if (typeof url !== 'string') return null;
+  if (url.startsWith('/api/media/f/')) return `/api/app${url.slice('/api'.length)}`;
+  return url.startsWith('/api/app/') || /^https?:\/\//.test(url) ? url : null;
+}
+/** "Silindi · 29.11.2026 17:05 · Ayşe (ID 104829301457)"; deleted by who wrote it: "kendisi". '' for a line still there. */
+export function deletedText(m) {
+  const d = m?.deleted;
+  if (!d) return '';
+  const by = !d.by ? '' : m.author?.no && d.by.no === m.author.no ? 'kendisi' : personText(d.by);
+  return ['Silindi', when(d.at), by].filter(Boolean).join(' · ');
+}
+/** A line as staff read it: its time, author, kind, words, pin, whether and by whom it was deleted, its photo or voice note. */
+export function chatLine(m) {
+  const src = mediaSrc(m?.media?.url);
+  return {
+    time: when(m?.at),
+    author: chatAuthor(m),
+    kind: chatKindText(m?.kind),
+    text: m?.text && m.text !== PLACEHOLDER[m.kind] ? String(m.text) : '',
+    pinned: !!m?.pinned,
+    deleted: deletedText(m),
+    image: m?.kind === 'image' ? src : null,
+    voice: m?.kind === 'voice' ? { src, label: voiceText(m.media?.ms) } : null,
+  };
+}
+/** "Sil" shows to Şikâyetler's staff (`may`) on a line not deleted yet. */
+export const mayDeleteLine = (m, may) => !!may && !!m && !m.deleted;
+/** POST /api/app/families/chat/delete's body: { id, message, reason } (3–300 characters, as the app checks); or { error }. */
+export function chatDeleteBody(id, message, reason) {
+  const r = String(reason ?? '').trim();
+  const bad = tooLong(r, 3, 300, 'Gerekçe');
+  if (bad) return { error: bad };
+  return { id, message, reason: r };
 }
