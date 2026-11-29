@@ -12,6 +12,9 @@
 // for how long, whether a member keeps it), a piece given to a family or to one of its members (by their 12-digit ID)
 // or taken back with a reason, the pieces its members hold, and a family's Birlik Anıtı months (its points and the
 // stages reached, when).
+// Aile Faz 6 (the app's family-guard.mjs): the hourly scan's flags (one device, family hopping, a gift ring, task
+// rewards in several families) and staff's decisions on them with a reason: hold the person's points in that family,
+// release them, take back their recent points, or clear the flag; the person's appeal beside it.
 // People are shown by their 12-digit ID, never by the account's internal id.
 
 /** The five ranks, highest first (the app's family-rules.mjs FAMILY_RANKS). */
@@ -225,6 +228,11 @@ export function overviewCards(o) {
     ['Bekleyen dağıtma', n(o.disbanding), 'reisi dağıtmaya karar veren', o.disbanding ? 'warn' : '', { issue: true }],
     ['Liderlik sorunu', n(o.leaderIssues), 'vekil reisle yönetilen', o.leaderIssues ? 'warn' : '', { issue: true }],
     ['Açık aile odası', n(o.openRooms), 'reislerin şu an açık odası', '', null],
+    // Aile Faz 6: the scan's flags to look at and the people whose points are held; the card opens the Şüpheli tab (an
+    // older app that doesn't count them: no card).
+    ...(o.suspicious && typeof o.suspicious === 'object'
+      ? [['Şüpheli: bakılacak / bekletilen', `${n(o.suspicious.open)} / ${n(o.suspicious.held)}`, 'hile taraması · Şüpheli sekmesi', o.suspicious.open || o.suspicious.held ? 'warn' : '', { suspicions: o.suspicious.open || !o.suspicious.held ? 'open' : 'held' }]]
+      : []),
   ];
 }
 
@@ -1042,5 +1050,135 @@ export const memberOptions = (members) => (members ?? []).filter((m) => /^\d{12}
 /** The pieces "Parça ver" offers a member (`no`): members' pieces, switched on, that they don't hold now. */
 export const memberGrantOptions = (items, memberOwned, no, now = Date.now()) =>
   (items ?? []).filter((x) => x.scope === 'member' && x.active !== false && !(memberOwned ?? []).some((o) => o.person?.id === no && o.item?.id === x.id && memberHolds(o, now)));
+/** The line under the members' pieces when the app has more than the 300 it sent ('' when not). */
+export const memberOwnedMoreText = (d) => (d?.memberOwnedMore ? 'Yalnız en yeni 300 parça gösteriliyor; üyelerin daha eski parçaları var.' : '');
 /** The note over the tab when the ecosystem is off in the app ('' when on, or an app that doesn't say). */
 export const ecoOffText = (f) => (f?.eco === false ? 'Aile ekosistemi kapalı — Canlı ayarlar › Aile ekosistemi' : '');
+
+// ---- Şüpheli (the app's family-guard.mjs GET /api/admin/families/suspicions, POST …/suspicions/decide,
+// …/suspicions/scan; Aile Faz 6) ----------------------------------------------------------------------------------
+/** What the scan flags (the app's KIND_NAME, in its order): [kind, name, when (its defaults: Canlı ayarlar › Aile güvenliği)]. */
+export const SUSPICION_KINDS = [
+  ['shared_device', 'Aynı cihazdan birden çok üye', 'Ailenin birkaç üyesi son 30 günde aynı telefonu kullandı (aynı evden aile de olabilir: inceleyin).'],
+  ['join_hop', 'Sık aile değiştirme', 'Son 7 günde birçok kez aileye katıldı (ödül için ya da bir aileyi şişirmek için).'],
+  ['gift_ring', 'Karşılıklı büyük hediye', 'Aynı ailenin iki üyesi son 7 günde birbirine her yönde büyük hediye gönderdi (puan için ayarlanmış hediye).'],
+  ['reward_hop', 'Birçok ailede görev ödülü', 'Son 30 günde birkaç farklı ailede görev ödülü aldı.'],
+];
+/** A flag's kind in words: the app's `kindName`, the page's list, or the code. */
+export const suspicionKindText = (s) => s?.kindName ?? SUSPICION_KINDS.find(([k]) => k === s?.kind)?.[1] ?? s?.kind ?? '—';
+/** A flag's states (the app's family_suspicions.status): [status, name, badge tone, what it means]. */
+export const SUSPICION_STATUSES = [
+  ['open', 'Bakılacak', 'warn', 'Tarama buldu; yönetim henüz karar vermedi. Hiçbir şey alınmadı.'],
+  ['held', 'Bekletilen', 'bad', 'Kişinin bu ailedeki yeni puanları yazılıyor ama eklenmiyor, bekliyor; kişi uygulamada görür ve itiraz yazabilir. Tarama kaydı güncellemeye devam eder.'],
+  ['cleared', 'Temizlenen', 'ok', 'Sorun yok sayıldı; bekletme yok. 30 gün kapalı; tarama sonra aynı durumu hâlâ görürse yeniden açılır.'],
+  ['reversed', 'Geri alınan', '', 'Kişinin son günlerdeki puanları geri alındı, bekleyenler iptal oldu. 30 gün kapalı; tarama sonra aynı durumu hâlâ görürse yeniden açılır.'],
+];
+/** Days a decision (cleared, points taken back) stands before the scan may open the same flag again (the app's REOPEN_DAYS). */
+export const SUSPICION_REOPEN_DAYS = 30;
+export const suspicionStatusOf = (status) => SUSPICION_STATUSES.find(([k]) => k === status) ?? [status, status ?? '—', '', ''];
+/** The list's filter: every state, or one. */
+export const SUSPICION_FILTERS = [['', 'Tümü'], ...SUSPICION_STATUSES.map(([k, name]) => [k, name])];
+/**
+ * GET /api/app/families/suspicions, by state and kind (the app's newest 200: held ones with an appeal first, then the
+ * latest seen; `more` past them).
+ */
+export function suspicionQuery(status = '', kind = '') {
+  const q = new URLSearchParams();
+  if (SUSPICION_STATUSES.some(([k]) => k === status)) q.set('status', status);
+  if (SUSPICION_KINDS.some(([k]) => k === kind)) q.set('kind', kind);
+  const t = q.toString();
+  return `/api/app/families/suspicions${t ? `?${t}` : ''}`;
+}
+/** The line under the list when the app has more than it sent ('' when not). */
+export const suspicionsMoreText = (d) => (d?.more ? 'Yalnız en yeni 200 kayıt gösteriliyor; daha fazlası var: durum ya da tür süzgeciyle daraltın.' : '');
+
+const coins = (v) => `${Number(v ?? 0).toLocaleString('tr-TR')} jeton`;
+/**
+ * What the scan saw, in words (the app's `detail`, per kind): "3 hesap aynı telefonda", "Son 7 günde 4 kez aileye
+ * katıldı", "ID 1048… ile karşılıklı: gönderdiği 25.000 jeton, aldığı 22.400 jeton", "Son 30 günde 3 ailede görev
+ * ödülü aldı". A kind the page doesn't know: its fields as they are.
+ */
+export function suspicionDetail(s) {
+  const d = s?.detail && typeof s.detail === 'object' ? s.detail : {};
+  switch (s?.kind) {
+    case 'shared_device':
+      return `Bu ailenin ${Number(d.accounts ?? 0).toLocaleString('tr-TR')} üyesi son 30 günde aynı telefonu kullandı`;
+    case 'join_hop':
+      return `Son 7 günde ${Number(d.joins ?? 0).toLocaleString('tr-TR')} kez aileye katıldı`;
+    case 'gift_ring':
+      return `${d.with ? `ID ${d.with}` : 'Bir üye'} ile son 7 günde karşılıklı: gönderdiği ${coins(d.sent)}, aldığı ${coins(d.received)}`;
+    case 'reward_hop':
+      return `Son 30 günde ${Number(d.families ?? 0).toLocaleString('tr-TR')} farklı ailede görev ödülü aldı`;
+    default: {
+      const parts = Object.entries(d).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`);
+      return parts.length ? parts.join(', ') : '—';
+    }
+  }
+}
+
+/** A family as the list shows it: "Gece Kuşları [GK] · Aile ID 12" (no tag: the app sends null for a family without one). */
+export const suspicionFamilyText = (f) => `${f?.name || 'Aile'}${f?.tag ? ` [${f.tag}]` : ''} · Aile ID ${f?.id ?? '—'}`;
+/** Staff's decision in words: "Finance Control · Önder · 30.11.2026 14:05"; null when none yet. */
+export const suspicionDecidedText = (s) => (s?.decided ? [s.decided.by ? personText(s.decided.by) : '', when(s.decided.at)].filter(Boolean).join(' · ') : null);
+
+/**
+ * The decisions (the app's ACTIONS: the state each leads to) with the page's words: [action, button, the state after].
+ * Release only for held points; once reversed, only clear (the app's 409 otherwise).
+ */
+export const SUSPICION_ACTIONS = [
+  ['hold', 'Beklet', 'held'],
+  ['release', 'Serbest bırak', 'open'],
+  ['reverse', 'Puanları geri al', 'reversed'],
+  ['clear', 'Temizle', 'cleared'],
+];
+/** What staff may decide on a flag in its state: what the app allows and changes something (holding held points again doesn't, nor clearing a cleared flag). */
+const ALLOWED = { open: ['hold', 'reverse', 'clear'], held: ['release', 'reverse', 'clear'], cleared: ['hold', 'reverse'], reversed: ['clear'] };
+export const suspicionActions = (s, may) => (may ? (ALLOWED[s?.status] ?? []) : []);
+/** The days "Puanları geri al" starts with (the app's own when none is sent). */
+export const REVERSE_DAYS = '7';
+/**
+ * POST /api/app/families/suspicions/decide's body: { id, action, reason } (3–300 characters), and `days` (1–30) to take
+ * back the points of; or { error } when the app would refuse it.
+ */
+export function decideBody(id, action, reason, days) {
+  if (!SUSPICION_ACTIONS.some(([k]) => k === action)) return { error: 'Karar: beklet, serbest bırak, temizle ya da puanları geri al' };
+  const r = String(reason ?? '').trim();
+  const bad = tooLong(r, 3, 300, 'Gerekçe');
+  if (bad) return { error: bad };
+  if (action !== 'reverse') return { id: String(id), action, reason: r };
+  const d = intOf(days);
+  if (!Number.isSafeInteger(d) || d < 1 || d > 30) return { error: 'Geri alınacak gün sayısı 1–30 olmalı' };
+  return { id: String(id), action, reason: r, days: d };
+}
+/**
+ * The toast after a decision: how many movements a reverse took back or cancelled (`reversed`), how many waiting ones
+ * a release or a clear added (`released`; none while another flag still holds the person there).
+ */
+export function decideDone(action, r) {
+  const n = (v) => Number(v ?? 0).toLocaleString('tr-TR');
+  const added = Number(r?.released ?? 0) ? `; bekleyen ${n(r.released)} puan hareketi eklendi` : '';
+  if (action === 'hold') return 'Puanlar bekletiliyor';
+  if (action === 'release') return `Serbest bırakıldı${added}; kayıt yeniden bakılacaklarda`;
+  if (action === 'reverse') return Number(r?.reversed ?? 0) ? `${n(r.reversed)} puan hareketi geri alındı (bekleyenler iptal)` : 'Geri alınacak ya da bekleyen puan hareketi yoktu; kayıt Geri alınan oldu';
+  if (action === 'clear') return `Kayıt temizlendi${added}`;
+  return 'Kaydedildi';
+}
+/** The counts over the list: "Bakılacak 3 · Bekletilen 1". */
+export const suspicionCountsText = (c) => `Bakılacak ${Number(c?.open ?? 0).toLocaleString('tr-TR')} · Bekletilen ${Number(c?.held ?? 0).toLocaleString('tr-TR')}`;
+/**
+ * The toast after "Şimdi tara" (the app's { found, fresh, off, counts }): the scan switched off (nothing ran), or how
+ * many are new (or opened again) and how many it saw in all (the open and held ones seen again too).
+ */
+export function scanDone(r) {
+  if (r?.off) return 'Tarama kapalı: hiçbir şey taranmadı (Canlı ayarlar › Aile güvenliği › Şüpheli etkinlik taraması)';
+  const n = (v) => Number(v ?? 0).toLocaleString('tr-TR');
+  const found = Number(r?.found ?? 0);
+  if (!found) return `Tarama bir şey bulmadı · ${suspicionCountsText(r?.counts)}`;
+  return `${n(r.fresh)} yeni · bu taramada ${n(found)} kayıt görüldü · ${suspicionCountsText(r.counts)}`;
+}
+
+// ---- Points that wait (Faz 6, the Puanlar tab: GET …/families/score's `held`) ------------------------------------
+/** A movement written while the person's points are held: not in the totals yet. */
+export const heldEvent = (e) => !!e?.held && !e?.reversed;
+/** What "bekliyor" means, on the badge and in "Geri al". */
+export const HELD_TEXT = 'Kişinin puanları Şüpheli sekmesinde bekletilirken yazıldı: toplamlara henüz eklenmedi. Serbest bırakılınca ya da kayıt temizlenince eklenir; puanları geri alınırsa iptal olur.';

@@ -131,7 +131,7 @@ const fakeApp = createServer(async (req, res) => {
     return json(200, {
       family: { id: '12', name: 'Güçlenen Aile', xp: 16_250, abp: 90, seededAt: '2026-11-29T09:00:00.000Z', level: 3, capacity: 50, from: 15_000, next: 35_000, nextName: 'Köklü Aile', on: true },
       events: [
-        { id: '902', metric: 'chat', label: 'Geçerli sohbet mesajı', person: { name: 'Ayşe', no: '104829301457' }, akp: 5, axp: 5, abp: 0, at: '2026-11-29T14:05:00.000Z', actor: null, reason: null, reversed: null },
+        { id: '902', metric: 'chat', label: 'Geçerli sohbet mesajı', person: { name: 'Ayşe', no: '104829301457' }, akp: 5, axp: 5, abp: 0, at: '2026-11-29T14:05:00.000Z', actor: null, reason: null, reversed: null, held: true },
         { id: '901', metric: 'staff', label: 'Yönetim düzeltmesi', person: null, akp: 0, axp: -500, abp: 0, at: '2026-11-29T14:00:00.000Z', actor: { name: 'Finance Control', no: '100000000001' }, reason: 'Hileli sohbet', reversed: { at: '2026-11-29T14:30:00.000Z', reason: 'Yanlış aile' } },
       ],
       more: true,
@@ -181,9 +181,29 @@ const fakeApp = createServer(async (req, res) => {
         { item: { id: 'unvan-sadik', kind: 'title', kindName: 'Unvan', scope: 'member', name: 'Sadık Üye', art: 'heart', colors: ['#FF5FA2', '#7C5CFF'], source: 'member_level', requirement: 3, days: null, keeps: true, active: true, sort: 200 }, person: { name: 'Ayşe', id: '100579259012' }, here: true, since: '2026-11-20T10:00:00.000Z', until: null, revoked: null, source: 'member_level', equipped: true },
         { item: { id: 'unvan-sadik', kind: 'title', kindName: 'Unvan', scope: 'member', name: 'Sadık Üye', art: 'heart', colors: ['#FF5FA2', '#7C5CFF'], source: 'member_level', requirement: 3, days: null, keeps: true, active: true, sort: 200 }, person: { name: 'Can', id: '100579259013' }, here: false, since: '2026-10-02T10:00:00.000Z', until: null, revoked: null, source: 'staff', equipped: false },
       ],
+      memberOwnedMore: true,
       path: url.pathname + url.search,
     });
   }
+  // Aile güvenliği (the app's family-guard.mjs, Aile Faz 6): a held flag with an appeal and an open one; a decision
+  // answers how many movements it took back, the scan how many it found and the counts.
+  if (req.method === 'GET' && url.pathname === '/api/admin/families/suspicions') {
+    return json(200, {
+      suspicions: [
+        { id: '2', family: { id: '12', name: 'Gece Kuşları', tag: 'GK' }, person: { name: 'Ece', no: '104829301459' }, kind: 'gift_ring', kindName: 'Karşılıklı büyük hediye', detail: { with: '104829301458', sent: 25_000, received: 22_400 }, firstAt: '2026-11-26T10:00:00.000Z', lastAt: '2026-11-29T10:00:00.000Z', status: 'held', reason: 'Hediyeler inceleniyor', decided: { at: '2026-11-29T11:00:00.000Z', by: { name: 'Finance Control · Ops', no: null } }, appeal: { text: 'Kardeşimle birbirimize doğum günü hediyesi gönderdik.', at: '2026-11-29T20:00:00.000Z' } },
+        { id: '1', family: { id: '12', name: 'Gece Kuşları', tag: 'GK' }, person: { name: 'Can', no: '104829301458' }, kind: 'shared_device', kindName: 'Aynı cihazdan birden çok üye', detail: { accounts: 3 }, firstAt: '2026-11-28T10:00:00.000Z', lastAt: '2026-11-30T09:00:00.000Z', status: 'open', reason: null, decided: null, appeal: null },
+      ],
+      more: true,
+      counts: { open: 1, held: 1 },
+      kinds: { shared_device: 'Aynı cihazdan birden çok üye', join_hop: 'Sık aile değiştirme', gift_ring: 'Karşılıklı büyük hediye', reward_hop: 'Birçok ailede görev ödülü' },
+      path: url.pathname + url.search,
+    });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/families/suspicions/decide') {
+    const action = JSON.parse(body.toString('utf8') || '{}').action;
+    return json(200, { ok: true, reversed: action === 'reverse' ? 4 : 0, released: action === 'release' ? 6 : 0 });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/families/suspicions/scan') return json(200, { found: 2, fresh: 1, off: false, counts: { open: 3, held: 1 } });
   // The other admin routes (Para çekme, Ajans ödemeleri, İadeler, Şanslı, Canlı ayarlar, raporlar): an echo.
   if (url.pathname.startsWith('/api/admin/')) return json(200, { ok: true, path: url.pathname + url.search });
   json(404, { error: 'Bulunamadı' });
@@ -909,6 +929,7 @@ test('Aile puanları ve görevler: okuma, düzeltme, geri alma, görev ekleme ve
       assert.deepEqual([r.json.family.level, r.json.family.name, r.json.family.xp], [3, 'Güçlenen Aile', 16_250]);
       // People by their 12-digit ID; a movement taken back with when and why.
       assert.deepEqual(r.json.events[0].person, { name: 'Ayşe', no: '104829301457' });
+      assert.equal(r.json.events[0].held, true, 'bekletilirken yazılan hareket (Faz 6)');
       assert.deepEqual(r.json.events[1].reversed, { at: '2026-11-29T14:30:00.000Z', reason: 'Yanlış aile' });
     }
     for (const h of [fin, ro, complaints]) assert.equal((await call('GET', p, undefined, h)).status, 403, p);
@@ -1066,6 +1087,7 @@ test('Aile koleksiyonu ve Birlik Anıtı: parçalar, ekleme ve değiştirme, ail
       assert.deepEqual([r.json.owned[0].item.id, r.json.owned[0].source, r.json.owned[1].revoked], ['anit-kule', '2026-11-01:4', '2026-11-02T10:00:00.000Z']);
       // The members' pieces as the app gives them: the person by name and 12-digit ID, here or kept from another family.
       assert.deepEqual(r.json.memberOwned.map((o: any) => [o.item.id, o.person.name, o.person.id, o.here, o.equipped]), [['unvan-sadik', 'Ayşe', '100579259012', true, true], ['unvan-sadik', 'Can', '100579259013', false, false]]);
+      assert.equal(r.json.memberOwnedMore, true, 'üyelerin 300’den fazla parçası');
     }
   }
   for (const p of ['/api/app/families/items', '/api/app/families/monument?id=12']) {
@@ -1120,6 +1142,80 @@ test('Aile koleksiyonu ve Birlik Anıtı: parçalar, ekleme ve değiştirme, ail
     refuse = null;
     assert.equal(no.status, status, p);
     assert.equal(no.json.error, error, p);
+  }
+});
+
+// Aile Faz 6: the scan's flags and staff's decisions on them are the family programme's running as its points and
+// collection: the page's staff (Kullanıcılar), not Şikâyetler' alone.
+test('Aile güvenliği: şüpheli kayıtlar, karar (beklet, serbest bırak, puanları geri al, temizle) ve şimdi tara Kullanıcılar yetkisiyle; kararlar ve tarama denetim kaydında; ret cümlesi aynen', async () => {
+  for (const [method, path] of [
+    ['GET', '/api/admin/families/suspicions'],
+    ['POST', '/api/admin/families/suspicions/decide'],
+    ['POST', '/api/admin/families/suspicions/scan'],
+  ]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
+  }
+  env.as('operations_manager', 'ops@test.local');
+  env.as('finance_manager', 'fin@test.local');
+  env.as('read_only', 'ro@test.local');
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('aile_ekibi', 'Aile ekibi', 'platform', '[\"app.users\"]') ON CONFLICT (key) DO NOTHING");
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('sikayet_ekibi', 'Şikâyet ekibi', 'platform', '[\"app.complaints\"]') ON CONFLICT (key) DO NOTHING");
+  env.as('aile_ekibi', 'aile@test.local');
+  env.as('sikayet_ekibi', 'sikayet@test.local');
+  const [ops, fin, ro, users, complaints] = await Promise.all(['ops@test.local', 'fin@test.local', 'ro@test.local', 'aile@test.local', 'sikayet@test.local'].map(loginAs));
+
+  // The list, by state, as the app gives it: a person by name and 12-digit ID, the family, the appeal, the decision.
+  for (const p of ['/api/app/families/suspicions', '/api/app/families/suspicions?status=held']) {
+    for (const h of [ops, users]) {
+      const r = await call('GET', p, undefined, h);
+      assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
+      assert.equal(r.json.path, p.replace('/api/app/', '/api/admin/'), 'durum uygulamaya olduğu gibi gider');
+      const [held, open] = r.json.suspicions;
+      assert.deepEqual([held.status, held.person.no, held.family.id, held.family.tag, held.detail.with, held.appeal.text, held.decided.by.name], ['held', '104829301459', '12', 'GK', '104829301458', 'Kardeşimle birbirimize doğum günü hediyesi gönderdik.', 'Finance Control · Ops']);
+      assert.equal(r.json.more, true, 'daha fazlası var');
+      assert.deepEqual([open.kind, open.detail.accounts, open.decided, open.appeal], ['shared_device', 3, null, null]);
+      assert.deepEqual(r.json.counts, { open: 1, held: 1 });
+    }
+    for (const h of [fin, ro, complaints]) assert.equal((await call('GET', p, undefined, h)).status, 403, p);
+  }
+
+  // The decisions and the scan: the body as the page sends it, the panel user named, a row in the audit log.
+  const writes = [
+    ['/api/app/families/suspicions/decide', { id: '1', action: 'hold', reason: 'Aynı telefondan üç hesap: inceleniyor' }, { ok: true, reversed: 0, released: 0 }],
+    ['/api/app/families/suspicions/decide', { id: '2', action: 'release', reason: 'İtiraz inandırıcı: kardeşler' }, { ok: true, reversed: 0, released: 6 }],
+    ['/api/app/families/suspicions/decide', { id: '2', action: 'reverse', reason: 'Ayarlanmış hediyeler', days: 14 }, { ok: true, reversed: 4, released: 0 }],
+    ['/api/app/families/suspicions/decide', { id: '1', action: 'clear', reason: 'Aynı evden aile üyeleri' }, { ok: true, reversed: 0, released: 0 }],
+    ['/api/app/families/suspicions/scan', {}, { found: 2, fresh: 1, off: false, counts: { open: 3, held: 1 } }],
+  ] as const;
+  for (const [p, body, answer] of writes) {
+    for (const [h, who] of [[ops, 'ops@test.local'], [users, 'aile@test.local']] as const) {
+      const r = await call('POST', p, body, h);
+      assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
+      assert.deepEqual(r.json, answer, p);
+      assert.equal(seen.at(-1)!.path, `/api/admin${p.slice('/api/app'.length)}`);
+      assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+      assert.equal(seen.at(-1)!.user.email, who);
+      const log = env.db.get('SELECT actor, after FROM audit_logs WHERE action = ? ORDER BY id DESC LIMIT 1', `app${p.slice('/api/app'.length).replace(/\//g, '.')}`)!;
+      assert.ok(log.actor.includes(who), p);
+      assert.deepEqual(JSON.parse(log.after).body, body);
+    }
+    for (const h of [fin, ro, complaints]) assert.equal((await call('POST', p, body, h)).status, 403, p);
+  }
+  for (const action of ['app.families.suspicions.decide', 'app.families.suspicions.scan']) assert.ok(env.db.get('SELECT 1 FROM audit_logs WHERE action = ?', action), action);
+
+  // The app's refusals come back with its own sentence.
+  for (const [body, status, error] of [
+    [{ id: '1', action: 'release', reason: 'Serbest' }, 409, 'Yalnız bekletilen puanlar serbest bırakılır'],
+    [{ id: '4', action: 'hold', reason: 'Yeniden bak' }, 409, 'Bu kişinin puanları zaten geri alındı'],
+    [{ id: '99', action: 'clear', reason: 'Sorun yok' }, 404, 'Bu kayıt yok'],
+    [{ id: '1', action: 'reverse', reason: 'Hile', days: 45 }, 400, 'Geri alınacak gün sayısı 1–30 olmalı'],
+    [{ id: '1', action: 'hold', reason: 'ab' }, 400, 'Gerekçe 3–300 harf olmalı'],
+  ] as const) {
+    refuse = { status, error };
+    const no = await call('POST', '/api/app/families/suspicions/decide', body, users);
+    refuse = null;
+    assert.equal(no.status, status, error);
+    assert.equal(no.json.error, error);
   }
 });
 

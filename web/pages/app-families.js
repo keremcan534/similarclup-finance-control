@@ -15,6 +15,9 @@
 // pieces, the family's and the members': added, changed, on or off) and the window's Koleksiyon ve Anıt tab (the pieces
 // the family and its members hold or held, one given or taken back with a reason, a member's by their 12-digit ID; its
 // Birlik Anıtı months and when each stage came).
+// Aile Faz 6 (the app's family-guard.mjs), with the page's permission too: the page's Şüpheli tab (the hourly scan's
+// flags: what was seen, who, which family, the person's appeal; held, released, points taken back or cleared, each
+// with a reason; the scan run now) and the overview's count of them.
 // The words and the checks are web/family-view.js's. People by their 12-digit ID, never the account's internal id.
 import { Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, Form, accountOf, act, get, html, num, post, showError, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import {
@@ -26,8 +29,14 @@ import {
   ICON_ART,
   ITEM_SCOPES,
   RANKS,
+  HELD_TEXT,
+  REVERSE_DAYS,
   STAGES,
   STATUSES,
+  SUSPICION_ACTIONS,
+  SUSPICION_FILTERS,
+  SUSPICION_KINDS,
+  SUSPICION_REOPEN_DAYS,
   TASK_SCOPES,
   UNSEEN_DAYS,
   accessText,
@@ -54,6 +63,8 @@ import {
   datesText,
   daysSince,
   daysText,
+  decideBody,
+  decideDone,
   decisionText,
   disputeOf,
   disputeWindowText,
@@ -64,6 +75,7 @@ import {
   goalText,
   grantOptions,
   hasRequirement,
+  heldEvent,
   holds,
   intOf,
   itemBody,
@@ -83,6 +95,7 @@ import {
   mayRevokePiece,
   memberGrantOptions,
   memberHolds,
+  memberOwnedMoreText,
   memberOptions,
   memberState,
   memberWho,
@@ -107,6 +120,7 @@ import {
   scoreNote,
   scoreQuery,
   scoreSummary,
+  scanDone,
   scoreWho,
   sideText,
   signed,
@@ -116,6 +130,15 @@ import {
   statusBody,
   statusOf,
   statusText,
+  suspicionActions,
+  suspicionCountsText,
+  suspicionDecidedText,
+  suspicionDetail,
+  suspicionFamilyText,
+  suspicionKindText,
+  suspicionQuery,
+  suspicionsMoreText,
+  suspicionStatusOf,
   stopBody,
   taskBody,
   taskForm,
@@ -154,21 +177,24 @@ export function AppFamilies() {
   const [filter, setFilter] = useState(NO_FILTER);
   const [open, setOpen] = useState(null);
   const [create, setCreate] = useState(false);
+  // Şüpheli's state filter: the overview's card opens the tab on it.
+  const [suspicion, setSuspicion] = useState('');
   // After a change (a status, a leader, a new family, the count) the overview and the list read again.
   const [tick, setTick] = useState(0);
   const changed = () => setTick((t) => t + 1);
-  const show = (f) => (setFilter({ ...NO_FILTER, ...f }), setTab('list'));
+  const show = (f) => (Object.hasOwn(f, 'suspicions') ? (setSuspicion(f.suspicions), setTab('suspicions')) : (setFilter({ ...NO_FILTER, ...f }), setTab('list')));
   return html`<${Page}
     title="Aileler"
-    subtitle="Uygulamadaki aileler: genel bakış, liste, her ailenin üyeleri, geçmişi, puanları, koleksiyonu ve Birlik Anıtı; ailelerin görevleri, mücadeleleri ve koleksiyon parçaları. Yönetim ailenin durumunu değiştirebilir (kısıtlı, askıda), yazdıklarını düzeltebilir, reis atayabilir, puanını düzeltebilir, mücadele itirazına karar verebilir, aileye parça verip geri alabilir ve bir kişi için ücretsiz aile kurabilir."
+    subtitle="Uygulamadaki aileler: genel bakış, liste, her ailenin üyeleri, geçmişi, puanları, koleksiyonu ve Birlik Anıtı; ailelerin görevleri, mücadeleleri, koleksiyon parçaları ve hile taramasının şüpheli kayıtları. Yönetim ailenin durumunu değiştirebilir (kısıtlı, askıda), yazdıklarını düzeltebilir, reis atayabilir, puanını düzeltebilir, mücadele itirazına karar verebilir, aileye ve üyesine parça verip geri alabilir, hile taramasının bulduklarına karar verebilir ve bir kişi için ücretsiz aile kurabilir."
     actions=${can('app.users') && html`<${Button} kind="primary" onClick=${() => setCreate(true)}>+ Aile oluştur</${Button}>`}
   >
-    <${Tabs} tabs=${[['overview', 'Genel bakış'], ['list', 'Aileler'], ['tasks', 'Görevler'], ['challenges', 'Mücadeleler'], ['collection', 'Koleksiyon']]} value=${tab} onChange=${setTab} />
+    <${Tabs} tabs=${[['overview', 'Genel bakış'], ['list', 'Aileler'], ['tasks', 'Görevler'], ['challenges', 'Mücadeleler'], ['collection', 'Koleksiyon'], ['suspicions', 'Şüpheli']]} value=${tab} onChange=${setTab} />
     ${tab === 'overview' && html`<${Overview} tick=${tick} onShow=${show} onCounted=${changed} />`}
     ${tab === 'list' && html`<${FamilyList} tick=${tick} filter=${filter} setFilter=${setFilter} onOpen=${(f) => setOpen(f.id)} />`}
     ${tab === 'tasks' && html`<${FamilyTasks} />`}
     ${tab === 'challenges' && html`<${FamilyChallenges} onOpenFamily=${setOpen} />`}
     ${tab === 'collection' && html`<${FamilyItems} />`}
+    ${tab === 'suspicions' && html`<${FamilySuspicions} status=${suspicion} setStatus=${setSuspicion} onOpenFamily=${setOpen} />`}
     ${open && html`<${FamilyDetail} id=${open} onClose=${() => setOpen(null)} onChanged=${changed} />`}
     ${create && html`<${CreateFamily} onClose=${() => setCreate(false)} onSaved=${(f) => (setCreate(false), toast(`${f.name} kuruldu`), changed())} />`}
   </${Page}>`;
@@ -187,7 +213,7 @@ function Overview({ tick, onShow, onCounted }) {
   };
   return html`<${Loading} state=${o}>${(d) => html`
     <div class="row gap wrap" style="align-items:center;margin-bottom:10px">
-      <p class="muted" style="margin:0;flex:1">Üye, bu haftanın hediyesi, 7 günde görünen ve 7 günde katılan sayıları uygulamanın sunucusunda her dakika sayılır; diğerleri o anın sayısıdır. Bir karta tıklamak listeyi o süzgeçle açar.</p>
+      <p class="muted" style="margin:0;flex:1">Üye, bu haftanın hediyesi, 7 günde görünen ve 7 günde katılan sayıları uygulamanın sunucusunda her dakika sayılır; diğerleri o anın sayısıdır. Bir karta tıklamak listeyi o süzgeçle açar; Şüpheli kartı Şüpheli sekmesini.</p>
       ${can('app.users') && html`<${Button} onClick=${recount} disabled=${busy}>${busy ? 'Sayılıyor…' : 'Şimdi say'}</${Button}>`}
     </div>
     <div class="kpis">
@@ -598,7 +624,7 @@ function FamilyScore({ family, members, live, onChanged }) {
       </div>
       ${s.seeded && html`<p class="muted" style="margin-top:0">${s.seeded} (bugünkü üyelerini alacak seviyenin alt sınırı).</p>`}
       <${Card} title="Puan hareketleri" actions=${may && html`<${Button} kind="primary" onClick=${() => setForm({ kind: 'correct' })}>Puan düzelt</${Button}>`}>
-        <p class="muted" style="margin-top:0">Yeniden eskiye, 100’er satır. AKP: üyenin katkısı; AXP: ailenin deneyimi; ABP: ailenin birlik puanı. Geri alınan hareketler gri kalır (ne zaman, neden).</p>
+        <p class="muted" style="margin-top:0">Yeniden eskiye, 100’er satır. AKP: üyenin katkısı; AXP: ailenin deneyimi; ABP: ailenin birlik puanı. Geri alınan hareketler gri kalır (ne zaman, neden). “bekliyor”: kişinin puanları Şüpheli sekmesinde bekletilirken yazıldı, toplamlara henüz eklenmedi.</p>
         <${Table}
           dense
           empty="Puan hareketi yok"
@@ -607,7 +633,7 @@ function FamilyScore({ family, members, live, onChanged }) {
           columns=${[
             { key: 'at', label: 'Zaman', render: (e) => when(e.at) },
             { key: 'person', label: 'Kim', render: (e) => (e.person ? html`<${Who} p=${e.person} />` : html`<em>${scoreWho(e)}</em>`) },
-            { key: 'label', label: 'Kaynak', render: (e) => html`<${Source} e=${e} />` },
+            { key: 'label', label: 'Kaynak', render: (e) => html`<${Source} e=${e} />${heldEvent(e) ? html` <span class="badge warn" title=${HELD_TEXT}>bekliyor</span>` : ''}` },
             { key: 'akp', label: 'AKP', align: 'right', render: (e) => signed(e.akp) },
             { key: 'axp', label: 'AXP', align: 'right', render: (e) => signed(e.axp) },
             { key: 'abp', label: 'ABP', align: 'right', render: (e) => signed(e.abp) },
@@ -681,9 +707,12 @@ function ScoreReverse({ family, event, onClose, onDone }) {
       <strong>${event.label}</strong> · ${when(event.at)} · ${scoreWho(event)}
       <div style="margin-top:4px">${points || '—'}</div>
       ${scoreNote(event) && html`<div style="margin-top:4px;white-space:pre-wrap">${scoreNote(event)}</div>`}
+      ${heldEvent(event) && html`<div style="margin-top:4px"><span class="badge warn">bekliyor</span></div>`}
     </div>
     <label class="field"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${reason} onInput=${(e) => setReason(e.target.value)} placeholder="Ör. Sohbette tekrar eden mesajlarla puan toplama"></textarea></label>
-    <p class="muted">Ailenin deneyimi, birlik puanı ve üyenin katkısı bu hareketin verdiği kadar geri gider (sıfırın altına inmez; eksi bir düzeltmeyi geri almak puanı geri verir).${event.metric === 'task' ? ' Görevin ödülü alınmış sayılmaya devam eder: bu dönem yeniden alınamaz.' : ''} Satır burada gri kalır. Geri alma uygulamanın denetim kaydına yazılır.</p>
+    ${heldEvent(event)
+      ? html`<p class="muted">Bu hareket bekliyor: kişinin puanları Şüpheli sekmesinde bekletilirken yazıldı, toplamlara hiç eklenmedi. Geri almak onu iptal eder (serbest bırakılınca eklenmez); ailenin deneyimi, birlik puanı ve üyenin katkısı değişmez.${event.metric === 'task' ? ' Görevin ödülü alınmış sayılmaya devam eder: bu dönem yeniden alınamaz.' : ''} Satır burada gri kalır. Geri alma uygulamanın denetim kaydına yazılır.</p>`
+      : html`<p class="muted">Ailenin deneyimi, birlik puanı ve üyenin katkısı bu hareketin verdiği kadar geri gider (sıfırın altına inmez; eksi bir düzeltmeyi geri almak puanı geri verir).${event.metric === 'task' ? ' Görevin ödülü alınmış sayılmaya devam eder: bu dönem yeniden alınamaz.' : ''} Satır burada gri kalır. Geri alma uygulamanın denetim kaydına yazılır.</p>`}
     <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="danger" disabled=${busy} onClick=${save}>${busy ? 'Geri alınıyor…' : 'Geri al'}</${Button}></div>
   </${Modal}>`;
 }
@@ -1038,6 +1067,140 @@ function ChallengeDecision({ kind, c, onClose, onDone }) {
   </${Modal}>`;
 }
 
+// ---- Şüpheli (Aile Faz 6) ----------------------------------------------------------------------------------------
+const SuspicionBadge = ({ s }) => {
+  const [, label, tone, meaning] = suspicionStatusOf(s.status);
+  return html`<span class=${`badge ${tone}`} title=${meaning}>${label}</span>`;
+};
+
+/**
+ * The app's hourly scan's flags as Kullanıcılar' staff see them (its newest 200: held ones with an appeal first), by
+ * state: what was seen, who (name and 12-digit ID), in which family, when, the person's appeal, staff's decision. A
+ * decision with a reason on each, only the ones the app allows in its state; "Şimdi tara" runs the scan now. A family
+ * opens in its window.
+ */
+function FamilySuspicions({ status, setStatus, onOpenFamily }) {
+  const { can } = useApp();
+  const may = can('app.users');
+  // The kind filter (the list's own; the overview's card sets only the state).
+  const [kind, setKind] = useState('');
+  const list = useApi(suspicionQuery(status, kind));
+  // The decision asked: { action, s }.
+  const [form, setForm] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const scan = async () => {
+    setScanning(true);
+    const r = await act(() => post('/api/app/families/suspicions/scan'), scanDone);
+    setScanning(false);
+    if (r) list.reload();
+  };
+  const done = (message) => {
+    setForm(null);
+    if (message) toast(message);
+    list.reload();
+  };
+  return html`
+    <div class="row gap wrap" style="align-items:center;margin-bottom:10px">
+      <p class="muted" style="margin:0;flex:1">Uygulamanın hile taraması (saatte bir; açık/kapalı, sıklık ve eşikler Canlı ayarlar › Aile güvenliği): ${SUSPICION_KINDS.map(([, name]) => name.toLocaleLowerCase('tr-TR')).join(', ')}. Tarama yalnız işaretler, hiçbir şeyi kendisi almaz: karar yönetimin, gerekçeyle; her karar uygulamanın denetim kaydına yazılır. Son 200 kayıt, itiraz yazılmış bekletilenler önce.</p>
+      <select value=${status} aria-label="Durum" onChange=${(e) => setStatus(e.target.value)}>
+        ${SUSPICION_FILTERS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
+      </select>
+      <select value=${kind} aria-label="Tür" onChange=${(e) => setKind(e.target.value)}>
+        <option value="">Bütün türler</option>
+        ${SUSPICION_KINDS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
+      </select>
+      <${Button} onClick=${list.reload} disabled=${list.loading}>Yenile</${Button}>
+      ${may && html`<${Button} kind="primary" onClick=${scan} disabled=${scanning}>${scanning ? 'Taranıyor…' : 'Şimdi tara'}</${Button}>`}
+    </div>
+    <${Loading} state=${list}>${(d) => html`
+      <p class="muted">${suspicionCountsText(d.counts)}${d.suspicions.length ? ` · ${num(d.suspicions.length)} gösteriliyor` : ''}</p>
+      <${Table}
+        empty=${status || kind ? 'Bu süzgeçle kayıt yok' : 'Şüpheli kayıt yok'}
+        rows=${d.suspicions}
+        columns=${[
+          { key: 'kind', label: 'Ne görüldü', render: (s) => html`<strong title=${SUSPICION_KINDS.find(([k]) => k === s.kind)?.[2] ?? ''}>${suspicionKindText(s)}</strong><br /><small class="muted">${suspicionDetail(s)}</small>` },
+          { key: 'person', label: 'Kişi', render: (s) => html`<${Who} p=${s.person} />` },
+          { key: 'family', label: 'Aile', render: (s) => html`<strong>${s.family?.name || 'Aile'}</strong>${s.family?.tag ? html` <span class="badge">${s.family.tag}</span>` : ''}<br /><small class="muted num">Aile ID ${s.family?.id ?? '—'}</small>${s.family?.id ? html` <${Button} kind="ghost" onClick=${() => onOpenFamily(s.family.id)}>Aileyi aç</${Button}>` : ''}` },
+          { key: 'seen', label: 'İlk / son görülme', render: (s) => html`${when(s.firstAt)}<br /><small class="muted">${when(s.lastAt)}</small>` },
+          { key: 'status', label: 'Durum', render: (s) => html`<${SuspicionBadge} s=${s} />` },
+          { key: 'appeal', label: 'İtiraz / karar', render: (s) => {
+            const decided = suspicionDecidedText(s);
+            if (!s.appeal && !decided) return html`<span class="muted">—</span>`;
+            return html`${s.appeal && html`<div style="white-space:pre-wrap;max-width:320px"><strong>İtiraz:</strong> ${s.appeal.text}</div><small class="muted">${when(s.appeal.at)}</small>`}${s.appeal && decided ? html`<br />` : ''}${decided && html`<div style="white-space:pre-wrap;max-width:320px">${s.reason || ''}</div><small class="muted">${decided}</small>`}`;
+          } },
+          ...(may
+            ? [{ key: 'act', label: '', render: (s) => html`<span class="row gap" style="gap:4px;flex-wrap:nowrap">${suspicionActions(s, may).map((a) => html`<${Button} kind=${a === 'reverse' ? 'danger' : 'ghost'} onClick=${() => setForm({ action: a, s })}>${SUSPICION_ACTIONS.find(([k]) => k === a)[1]}</${Button}>`)}</span>` }]
+            : []),
+        ]}
+      />
+      ${suspicionsMoreText(d) && html`<p class="muted">${suspicionsMoreText(d)}</p>`}
+      ${form && html`<${SuspicionDecision} action=${form.action} s=${form.s} onClose=${() => setForm(null)} onDone=${done} />`}`}</${Loading}>`;
+}
+
+/** What each decision says: the dialog's title word, the reason's hint, what happens (as the app's decide route does it). */
+const SUSPICION_WORDS = {
+  hold: {
+    title: 'puanları beklet',
+    placeholder: 'Ör. Aynı telefondan üç hesap: inceleniyor',
+    note: 'Kişinin bu ailedeki yeni puanları (katkısı AKP, aileye gelen AXP ve ABP) yazılır ama aileye ve kişiye eklenmez, bekler (ailenin Puanlar sekmesinde “bekliyor”); o sürede etkinliği ailenin haftalık prestijine ve Birlik Anıtı’na da sayılmaz. Serbest bırakılınca ya da kayıt temizlenince bekleyenler eklenir; puanları geri alınırsa iptal olur. Kendi görev ödülleri “Al” yerine bekler (boşa gitmez). Önceki puanları kalır. Kişi Görev Merkezi’nde bekletildiğini görür ve itiraz yazabilir (itirazı burada görünür). Tarama kaydı güncellemeye devam eder.',
+  },
+  release: {
+    title: 'serbest bırak',
+    placeholder: 'Ör. İtirazı inandırıcı: aynı evden kardeşler',
+    note: 'Bekletme biter: bekletilirken yazılan puanlar o an aileye ve kişiye eklenir, bundan sonrakiler hemen eklenir; bekleyen görev ödüllerini alabilir. Aynı ailede bekletilen başka kaydı varsa bekletme o kayıtla sürer, bekleyenler eklenmez. Kayıt yeniden “Bakılacak” olur.',
+  },
+  reverse: {
+    title: 'puanları geri al',
+    placeholder: 'Ör. Puanlar ayarlanmış hediyelerle toplandı',
+    note: `Kişinin bu ailedeki son günlerin puan hareketleri geri alınır (ailenin Puanlar sekmesinde gri, bu gerekçeyle): ailenin deneyimi (AXP) ve birlik puanı (ABP), kişinin katkısı (AKP, bu haftaki de) düşer, sıfırın altına inmez. Bekleyen puanların hepsi (kaç gün önce olursa olsun) iptal olur, hiç eklenmez. Bekletme biter. Kayıt “Geri alınan” olur (sonra yalnız Temizle) ve ${SUSPICION_REOPEN_DAYS} gün kapalı kalır; tarama ${SUSPICION_REOPEN_DAYS} gün sonra aynı durumu hâlâ görürse kayıt yeniden “Bakılacak” olur (karar ve itiraz silinir).`,
+  },
+  clear: {
+    title: 'temizle',
+    placeholder: 'Ör. Aynı evden aile üyeleri, hile yok',
+    note: `Sorun yok sayılır: kayıt “Temizlenen” olur, bekletme varsa biter ve bekleyen puanlar o an eklenir (aynı ailede bekletilen başka kaydı yoksa; geri alınmış puanlar geri gelmez). Kayıt ${SUSPICION_REOPEN_DAYS} gün kapalı kalır; tarama ${SUSPICION_REOPEN_DAYS} gün sonra aynı durumu hâlâ görürse kayıt yeniden “Bakılacak” olur (karar ve itiraz silinir).`,
+  },
+};
+
+/**
+ * A decision on a flag with a reason (3–300 characters): hold, release, take back the last 1–30 days' points (asked
+ * once more) or clear. Decided meanwhile: the app's sentence, and the list reads again.
+ */
+function SuspicionDecision({ action, s, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [days, setDays] = useState(REVERSE_DAYS);
+  const [busy, setBusy] = useState(false);
+  const button = SUSPICION_ACTIONS.find(([k]) => k === action)?.[1] ?? 'Kaydet';
+  const w = SUSPICION_WORDS[action];
+  const who = personText(s.person);
+  const save = async () => {
+    const body = decideBody(s.id, action, reason, days);
+    if (body.error) return fail(body.error);
+    if (action === 'reverse' && !confirm(`${who}: ${s.family?.name || 'bu aile'} ailesindeki son ${body.days} günün puan hareketleri geri alınsın mı? Ailenin deneyimi ve birlik puanı, kişinin katkısı düşer; bekleyen puanları iptal olur.`)) return;
+    setBusy(true);
+    try {
+      const r = await post('/api/app/families/suspicions/decide', body);
+      onDone(decideDone(action, r));
+    } catch (e) {
+      showError(e);
+      // 404 Bu kayıt yok, 409 (released or reversed meanwhile): what the list shows is old.
+      if (e?.status === 404 || e?.status === 409) onDone(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<${Modal} title=${`${who}: ${w.title}`} onClose=${onClose}>
+    <div class="note">
+      <strong>${suspicionKindText(s)}</strong> · <${SuspicionBadge} s=${s} /><br />${suspicionDetail(s)}<br />
+      <small>${suspicionFamilyText(s.family)} · ilk ${when(s.firstAt)}, son ${when(s.lastAt)}</small>
+      ${s.appeal && html`<div style="margin-top:4px"><strong>İtiraz</strong> · ${when(s.appeal.at)}<div style="white-space:pre-wrap">${s.appeal.text}</div></div>`}
+    </div>
+    ${action === 'reverse' && html`<label class="field"><span>Kaç günün puanı * (1–30; bugünden geriye)</span><input type="number" min="1" max="30" step="1" value=${days} onInput=${(e) => setDays(e.target.value)} /></label>`}
+    <label class="field"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${reason} onInput=${(e) => setReason(e.target.value)} placeholder=${w.placeholder}></textarea></label>
+    <p class="muted">${w.note} Kişiye bildirim gitmez. Karar uygulamanın denetim kaydına yazılır.</p>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind=${action === 'reverse' ? 'danger' : 'primary'} disabled=${busy} onClick=${save}>${busy ? 'Kaydediliyor…' : button}</${Button}></div>
+  </${Modal}>`;
+}
+
 // ---- Koleksiyon (Aile Faz 5) --------------------------------------------------------------------------------------
 /** A piece's picture: its 3D icon (the app's own PNG) or emoji on its two colours, as the phones draw it. */
 const Piece = ({ x, size = 36 }) => {
@@ -1237,6 +1400,7 @@ function FamilyCollection({ family, members, live, onChanged }) {
           ...(may ? [{ key: 'act', label: '', render: (o) => (mayRevokePiece(o, may) ? html`<${Button} kind="ghost" onClick=${() => setForm({ kind: 'revoke', owned: o })}>Geri al</${Button}>` : '') }] : []),
         ]}
       />
+      ${memberOwnedMoreText(d) && html`<p class="muted">${memberOwnedMoreText(d)}</p>`}
     </${Card}>
     <${Card} title="Birlik Anıtı">
       <p class="muted" style="margin-top:0">Ayın beş aşaması üyelerin birlikte yaptıklarından (oda dakikası, sohbet, farklı üyelerle konuşma, Aile Merkezi ziyareti, görevler, o gün etkin üye), jetondan değil; ay Türkiye saatiyle başlar. Her aşama ayda bir kez deneyim, birlik puanı ve varsa Anıt parçası verir (hedefleri ve ödülleri Canlı ayarlar › Aile ekosistemi). Son 12 ay.</p>
