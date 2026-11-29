@@ -185,6 +185,9 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Çift Sıralaması (Faz 3): every board and closed period, and closing a finished one by hand (audited there).
   ['GET', '/api/admin/relationships/rankings', 'app.users'],
   ['POST', '/api/admin/relationships/rankings/close', 'app.users'],
+  // Anılarımız (Faz 4): the written memories, and removing one with its reason (audited there too).
+  ['GET', '/api/admin/relationships/memories', 'app.users'],
+  ['POST', '/api/admin/relationships/memories/delete', 'app.users'],
   // Oda sıralaması (the app's room-rank.mjs): its numbers are Canlı ayarlar's, so the same staff.
   ['GET', '/api/admin/room-rank', 'app.settings'],
   ['POST', '/api/admin/room-rank/recompute', 'app.settings'],
