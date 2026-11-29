@@ -23,7 +23,14 @@ export const SHELVES = Object.freeze([
   ['family', 'Aile ve Dost'],
   ['gameplay', 'Muzip'],
   ['privilege', 'Özel'],
+  // Rütbe Hediyeleri (the owners' Rütbe şartnamesi §15): an admin's own gift that only a Rütbe of its tier and above
+  // sends, still for its coins (the app's own gifts can't go here).
+  ['rank', 'Rütbe'],
 ]);
+/** The Rütbe tiers' names until the app's server says them (GET /api/admin/gifts `rankTiers`). */
+export const RANK_TIERS = Object.freeze(['Şövalye', 'Vikont', 'Kont', 'Markiz', 'Dük']);
+/** A tier's name from the server's list (`tiers`: [{ level, name }]), else the compiled one. */
+export const rankName = (level, tiers) => tiers?.find((t) => t.level === Number(level))?.name ?? RANK_TIERS[Number(level) - 1] ?? `Rütbe ${level}`;
 
 export const KIND = /^[a-z][a-z0-9-]{0,23}$/;
 export const HOURS = Object.freeze({ min: 1, max: 168 });

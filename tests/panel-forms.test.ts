@@ -179,7 +179,11 @@ test('Profil izi alanları: yok / bırakır (tür, süre dakika ya da saat) / te
 });
 
 test('raflar: Kutlama artık Muzip, İkili artık Çift; kimlikler aynı', () => {
-  assert.deepEqual(gift.SHELVES.map(([id]: [string, string]) => id), ['hot', 'couple', 'family', 'gameplay', 'privilege']);
+  assert.deepEqual(gift.SHELVES.map(([id]: [string, string]) => id), ['hot', 'couple', 'family', 'gameplay', 'privilege', 'rank']);
+  // Rütbe shelf (the app's custom-gifts.mjs): the tiers' names as the server says them, else the compiled ones.
+  assert.equal(gift.rankName(3), 'Kont');
+  assert.equal(gift.rankName(3, [{ level: 3, name: 'Paşa' }]), 'Paşa');
+  assert.equal(gift.rankName(9), 'Rütbe 9');
   const name = Object.fromEntries(gift.SHELVES);
   assert.equal(name.gameplay, 'Muzip');
   assert.equal(name.couple, 'Çift');
@@ -490,5 +494,5 @@ test('Hediyeler sayfası: Yakında seçimi ve bağ hediyesinin rafı', async () 
   assert.match(page, /if \(gift\.soon !== undefined && !!v\.soon !== \(gift\.soon === true\)\) patch\.soon = !!v\.soon;/);
   assert.match(page, /<b>Yakında<\/b> \(rafta soluk görünür, üstünde "Yakında" yazar, gönderilemez/);
   assert.match(page, /\$\{g\.soon \? html` <\$\{Badge\} s="passive" label="Yakında" \/>` : ''\}/);
-  assert.match(page, /isBondGift\(gift\) \? CATS\.filter\(\(\[k\]\) => k === 'family' \|\| k === 'couple'\) : CATS/);
+  assert.match(page, /isBondGift\(gift\) \? CATS\.filter\(\(\[k\]\) => k === 'family' \|\| k === 'couple'\) : app \? CATS\.filter\(\(\[k\]\) => k !== 'rank'\) : CATS/);
 });
