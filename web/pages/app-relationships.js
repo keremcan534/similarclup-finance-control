@@ -1,8 +1,10 @@
 // İlişkiler (the owners' "Master Relationship System v1.0", 29 Nov 2026; cix docs/ILISKI_SISTEMI_PLAN.md): the app's
 // relationships (a Çift bond with its two partners, cix server/api/relationships.mjs) to look into. People by their
 // 12-digit ID, never the server's ids. The numbers (proposal hours, ages, …) are Canlı ayarlar › İlişki; the proposal
-// gifts are marked in Hediyeler ("İlişki teklifinde kullanılır").
-import { Badge, Button, Card, Kpi, Loading, Page, Table, dateTimeTr, html, num, useApi, useState } from '../lib.js';
+// gifts are marked in Hediyeler ("İlişki teklifinde kullanılır"). Faz 2: each relationship's Kalp Seviyesi and İlişki
+// Deneyimi (İDP), the level distribution, and a correction of a couple's İDP with its reason (spec §28: audited on both
+// sides). The hearts' pictures are designed in Hediyeler › Bağ işaretleri › Kalp Seviyesi.
+import { Badge, Button, Card, Kpi, Loading, Modal, Page, Table, act, dateTimeTr, html, num, post, useApi, useApp, useState } from '../lib.js';
 
 const STATUS = [
   ['active', 'Aktif ilişkiler'],
@@ -16,6 +18,8 @@ const WHY = { person: 'biri bitirdi', idle: 'hediyesiz kaldı (eski kural)', gon
 const who = (p) => html`${p.name} <small class="muted">ID ${p.publicNo ?? '—'}</small>`;
 
 export function AppRelationships() {
+  const { can } = useApp();
+  const [fix, setFix] = useState(null);
   const [status, setStatus] = useState('active');
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
@@ -44,7 +48,20 @@ export function AppRelationships() {
         tone=${d.stats.legacy ? 'warn' : ''}
         note=${d.stats.legacy ? 'Birden çok Çift bağı olanların diğer bağları: Bağlar sekmesinde Çift olarak durur, kalp ve sıralama almaz.' : ''}
       />
-    </div>`}</${Loading}>
+      ${d.stats.todayXp !== undefined && html`<${Kpi} label="Bugün kazanılan İDP" value=${num(d.stats.todayXp)} sub=${`${num(d.stats.todayCouples)} çift`} />`}
+    </div>
+    ${d.levels && html`<${Card} title="Kalp Seviyesi dağılımı" actions=${html`<a class="btn secondary" href="#/app-gifts">Kalp görselleri</a>`}>
+      <p class="muted" style="margin-top:0">Eşikler ve unvanlar Canlı ayarlar › İlişki'de. Kalp görselleri Hediyeler › Bağ işaretleri › Kalp Seviyesi'nde; yüklenmeyen seviyede uygulama kendi çizdiği kalbi gösterir.</p>
+      <${Table}
+        rows=${d.levels.map((l) => ({ ...l, id: l.level }))}
+        dense
+        columns=${[
+          { key: 'level', label: 'Seviye', render: (l) => html`<strong>Lv${l.level}</strong> ${l.title}` },
+          { key: 'xp', label: 'Eşik', align: 'right', render: (l) => `${num(l.xp)} İDP` },
+          { key: 'count', label: 'Aktif ilişki', align: 'right', render: (l) => num(l.count) },
+        ]}
+      />
+    </${Card}>`}`}</${Loading}>
 
     <${Card}
       title="Kayıt inceleme"
@@ -56,7 +73,7 @@ export function AppRelationships() {
       </form>`}
     >
       <${Loading} state=${list}>${(d) => html`
-        <p class="muted" style="margin-top:0">${num(d.total)} kayıt${q ? ` · "${q}"` : ''}. Teklifi gönderen solda. Puan, Kalp Seviyesi gelene kadar eski bağ puanıdır (birbirine gönderilen jeton / 100 + sohbet).</p>
+        <p class="muted" style="margin-top:0">${num(d.total)} kayıt${q ? ` · "${q}"` : ''}. Teklifi gönderen solda. Kalp: ilişkinin seviyesi ve İlişki Deneyimi; eski puan, bağın eski hesabıdır (eski APK'lar onu gösterir).</p>
         <${Table}
           rows=${d.relationships}
           empty=${q ? 'Bu ID ya da adla kayıt yok' : 'Kayıt yok'}
@@ -67,7 +84,9 @@ export function AppRelationships() {
             { key: 'gift', label: 'Teklif', render: (r) => html`${r.proposalGift.name}${r.price > 0 ? html` <small class="muted">${num(r.price)} jeton</small>` : ''}` },
             { key: 'since', label: 'Başlangıç', render: (r) => (r.since ? html`${dateTimeTr(r.since)}${r.days ? html`<br /><small class="muted">${num(r.days)}. gün</small>` : ''}` : html`<small class="muted">teklif ${dateTimeTr(r.proposedAt)}</small>`) },
             { key: 'end', label: 'Bitiş', render: (r) => (r.endedAt ? html`${dateTimeTr(r.endedAt)}<br /><small class="muted">${r.endReason === 'person' ? (r.endedBy === 'a' ? 'teklif eden bitirdi' : 'partner bitirdi') : (WHY[r.endReason] ?? r.endReason ?? '')}</small>` : html`<span class="muted">—</span>`) },
-            { key: 'score', label: 'Puan', align: 'right', render: (r) => num(r.score) },
+            { key: 'heart', label: 'Kalp', align: 'right', render: (r) => (r.level ? html`<strong>Lv${r.level}</strong><br /><small class="muted">${num(r.xp)} İDP</small>` : html`<span class="muted">—</span>`) },
+            { key: 'score', label: 'Eski puan', align: 'right', render: (r) => num(r.score) },
+            ...(can('app.users') ? [{ key: 'fix', label: '', render: (r) => (r.level && r.status === 'active' ? html`<${Button} onClick=${() => setFix(r)}>İDP düzelt</${Button}>` : '') }] : []),
           ]}
         />
         ${(offset > 0 || d.next !== null) && html`<div class="row gap" style="margin-top:10px">
@@ -76,5 +95,32 @@ export function AppRelationships() {
         </div>`}
       `}</${Loading}>
     </${Card}>
+    ${fix && html`<${XpFix} rel=${fix} onClose=${() => setFix(null)} onDone=${() => (setFix(null), list.reload(), stats.reload())} />`}
   </${Page}>`;
+}
+
+/** A correction of one relationship's İDP: an amount (+ or −) and the reason, recorded on both sides. */
+function XpFix({ rel, onClose, onDone }) {
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const n = Number(amount);
+  const valid = Number.isInteger(n) && n !== 0 && Math.abs(n) <= 10_000_000 && reason.trim().length >= 5;
+  const save = async () => {
+    setBusy(true);
+    const ok = await act(() => post('/api/app/relationships/xp', { id: rel.id, amount: n, reason: reason.trim() }), 'Düzeltme kaydedildi; birkaç saniye içinde işlenir');
+    setBusy(false);
+    if (ok) onDone();
+  };
+  return html`<${Modal} title=${`İDP düzelt: ${rel.a.name} & ${rel.b.name}`} onClose=${onClose}>
+    <p class="muted" style="margin-top:0">Şu an Lv${rel.level}, ${num(rel.xp)} İDP. Düzeltme günlük sınırlara takılmaz; İDP sıfırın altına inmez. Seviye yeni İDP'ye göre değişir; yükselirse ikisine bildirilir. Sahte ya da iptal edilen etkinlik için kullanın.</p>
+    <div class="form">
+      <label class="field"><span>İDP (+ ekler, − düşer)</span><input inputmode="numeric" value=${amount} onInput=${(e) => setAmount(e.target.value.replace(/[^\d-]/g, ''))} placeholder="Ör. -250" /></label>
+      <label class="field"><span>Gerekçe (en az 5 karakter)</span><input value=${reason} maxlength="300" onInput=${(e) => setReason(e.target.value)} placeholder="Ör. İptal edilen hediyenin puanı" /></label>
+    </div>
+    <div class="row gap" style="justify-content:flex-end;margin-top:12px">
+      <${Button} onClick=${onClose}>Vazgeç</${Button}>
+      <${Button} kind="primary" disabled=${!valid || busy} onClick=${save}>${busy ? 'Kaydediliyor…' : 'Kaydet'}</${Button}>
+    </div>
+  </${Modal}>`;
 }
