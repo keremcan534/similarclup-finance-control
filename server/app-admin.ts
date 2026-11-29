@@ -178,6 +178,15 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // line deleted with a reason (the app's audit log keeps the words).
   ['GET', '/api/admin/families/chat', 'app.complaints'],
   ['POST', '/api/admin/families/chat/delete', 'app.complaints'],
+  // A family's points and Görev merkezi's tasks (the app's family-score.mjs, Aile Faz 3) are the family programme's own
+  // running, not moderation: the page's staff, as naming a leader or founding a family (and Kullanıcılar' room level).
+  // The score movements (newest first), a correction with a reason, a movement taken back with a reason; the task
+  // definitions, a task added or changed (switched on or off too).
+  ['GET', '/api/admin/families/score', 'app.users'],
+  ['POST', '/api/admin/families/score', 'app.users'],
+  ['POST', '/api/admin/families/score/reverse', 'app.users'],
+  ['GET', '/api/admin/families/tasks', 'app.users'],
+  ['POST', '/api/admin/families/tasks', 'app.users'],
   ['POST', '/api/admin/agency/room', 'app.agencies'],
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],
