@@ -201,6 +201,13 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/families/items/grant', 'app.users'],
   ['POST', '/api/admin/families/items/revoke', 'app.users'],
   ['GET', '/api/admin/families/monument', 'app.users'],
+  // Aile güvenliği (the app's family-guard.mjs, Aile Faz 6) is the family programme's running too, as its points: the
+  // hourly scan's flags (one device, family hopping, a gift ring, task rewards in several families) with the person's
+  // appeal, a decision on one with a reason (hold their points in that family, release them, take back their recent
+  // points, clear it), the scan run now.
+  ['GET', '/api/admin/families/suspicions', 'app.users'],
+  ['POST', '/api/admin/families/suspicions/decide', 'app.users'],
+  ['POST', '/api/admin/families/suspicions/scan', 'app.users'],
   ['POST', '/api/admin/agency/room', 'app.agencies'],
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],

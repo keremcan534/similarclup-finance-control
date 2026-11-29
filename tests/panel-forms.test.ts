@@ -625,7 +625,7 @@ test('Aileler: durum, içerik düzeltme ve reis atama gövdeleri; uygulamanın r
 test('Aileler sayfası: sekmeler, uçlar ve yetkiler; kişiler 12 haneli ID ile', async () => {
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
-  assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\], \['tasks', 'Görevler'\], \['challenges', 'Mücadeleler'\], \['collection', 'Koleksiyon'\]\]\}/);
+  assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\], \['tasks', 'Görevler'\], \['challenges', 'Mücadeleler'\], \['collection', 'Koleksiyon'\], \['suspicions', 'Şüpheli'\]\]\}/);
   for (const route of ['/api/app/families/overview', '/api/app/families/detail?id=', '/api/app/families/recount', '/api/app/families/status', '/api/app/families/edit', '/api/app/families/leader', '/api/app/families/create']) assert.ok(page.includes(route), route);
   assert.ok(page.includes('get(listQuery(filter'), 'liste sunucuda aranır, sayfa sayfa');
   // Moderation (status, content) with Şikâyetler's permission; the leader and the count with Kullanıcılar'.
@@ -1297,4 +1297,135 @@ test('Aileler › Koleksiyon sayfası: sekmeler, uçlar, parça formu (kod ve sa
   for (const label of ['Koleksiyon ve Anıt', '+ Parça ekle', 'Parça ver', 'parçayı geri al', 'Aileden ayrılınca', 'Birlik Anıtı', 'Aşamanın tamamlandığı an', 'Ailenin parçası yok', 'Parça yok', 'takılmaz']) assert.ok(page.includes(label), label);
   // A person is their name and 12-digit ID: no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event|leader|disputeBy)\.id\}/);
+});
+
+// Aile Faz 6 (the app's family-guard.mjs): the hourly scan's flags as staff see them (kind, what was seen, state), the
+// decisions each state allows, their bodies with the app's checks, the scan's answer, the overview's card.
+test('Aileler › Şüpheli: türler, ne görüldü, durumlar ve süzgeç, hangi durumda hangi karar, gövdeler, tarama, genel bakış kartı', () => {
+  assert.deepEqual(family.SUSPICION_KINDS.map(([k]: [string]) => k), ['shared_device', 'join_hop', 'gift_ring', 'reward_hop']);
+  assert.equal(family.suspicionKindText({ kind: 'gift_ring' }), 'Karşılıklı büyük hediye');
+  assert.equal(family.suspicionKindText({ kind: 'sahte_ses', kindName: 'Sahte ses' }), 'Sahte ses', 'uygulamanın yeni türü adıyla');
+  assert.equal(family.suspicionKindText({ kind: 'sahte_ses' }), 'sahte_ses');
+
+  // What the scan saw, from the app's detail per kind; another person by their 12-digit ID.
+  assert.equal(family.suspicionDetail({ kind: 'shared_device', detail: { accounts: 3 } }), 'Bu ailenin 3 üyesi son 30 günde aynı telefonu kullandı');
+  assert.equal(family.suspicionDetail({ kind: 'join_hop', detail: { joins: 4 } }), 'Son 7 günde 4 kez aileye katıldı');
+  assert.equal(family.suspicionDetail({ kind: 'gift_ring', detail: { with: '104829301458', sent: 25_000, received: 22_400 } }), 'ID 104829301458 ile son 7 günde karşılıklı: gönderdiği 25.000 jeton, aldığı 22.400 jeton');
+  assert.equal(family.suspicionDetail({ kind: 'gift_ring', detail: { with: null, sent: 30_000, received: 21_000 } }), 'Bir üye ile son 7 günde karşılıklı: gönderdiği 30.000 jeton, aldığı 21.000 jeton', 'hesabı silinen öbür kişi');
+  assert.equal(family.suspicionDetail({ kind: 'reward_hop', detail: { families: 3 } }), 'Son 30 günde 3 farklı ailede görev ödülü aldı');
+  assert.equal(family.suspicionDetail({ kind: 'sahte_ses', detail: { minutes: 90 } }), 'minutes: 90', 'bilinmeyen tür: alanları olduğu gibi');
+  assert.equal(family.suspicionDetail({ kind: 'sahte_ses', detail: null }), '—');
+
+  // The states, the filter and the list's query.
+  assert.deepEqual(family.SUSPICION_FILTERS, [['', 'Tümü'], ['open', 'Bakılacak'], ['held', 'Bekletilen'], ['cleared', 'Temizlenen'], ['reversed', 'Geri alınan']]);
+  assert.equal(family.suspicionQuery(''), '/api/app/families/suspicions');
+  assert.equal(family.suspicionQuery('held'), '/api/app/families/suspicions?status=held');
+  assert.equal(family.suspicionQuery('held&kind=x'), '/api/app/families/suspicions', 'bilinmeyen durum gönderilmez');
+  assert.deepEqual(['open', 'held', 'cleared', 'reversed'].map((s) => family.suspicionStatusOf(s).slice(1, 3)), [['Bakılacak', 'warn'], ['Bekletilen', 'bad'], ['Temizlenen', 'ok'], ['Geri alınan', '']]);
+  assert.deepEqual(family.suspicionStatusOf('yeni').slice(0, 2), ['yeni', 'yeni']);
+
+  // Which decision in which state (the app's decide route): release only held points; once reversed, only clear;
+  // nothing that changes nothing (holding held points again, clearing a cleared flag).
+  const actions = (status: string) => family.suspicionActions({ status }, true);
+  assert.deepEqual(['open', 'held', 'cleared', 'reversed', 'yeni'].map(actions), [['hold', 'reverse', 'clear'], ['release', 'reverse', 'clear'], ['hold', 'reverse'], ['clear'], []]);
+  assert.deepEqual(family.suspicionActions({ status: 'open' }, false), [], 'yetkisiz: karar yok');
+  assert.deepEqual(family.SUSPICION_ACTIONS.map(([k, b]: [string, string]) => [k, b]), [['hold', 'Beklet'], ['release', 'Serbest bırak'], ['reverse', 'Puanları geri al'], ['clear', 'Temizle']]);
+
+  // The bodies: the reason (3–300) always, the days (1–30) only to take points back.
+  assert.deepEqual(family.decideBody('7', 'hold', '  Aynı telefondan üç hesap  '), { id: '7', action: 'hold', reason: 'Aynı telefondan üç hesap' });
+  assert.deepEqual(family.decideBody(7, 'reverse', 'Ayarlanmış hediyeler', ' 14 '), { id: '7', action: 'reverse', reason: 'Ayarlanmış hediyeler', days: 14 });
+  assert.deepEqual(Object.keys(family.decideBody(7, 'clear', 'Sorun yok', '14')), ['id', 'action', 'reason'], 'gün yalnız geri almada');
+  for (const action of ['release', 'clear']) assert.deepEqual(family.decideBody(7, action, 'İtiraz inandırıcı'), { id: '7', action, reason: 'İtiraz inandırıcı' });
+  for (const days of ['', '0', '31', '2,5', 'yedi']) assert.equal(family.decideBody(7, 'reverse', 'Hile', days).error, 'Geri alınacak gün sayısı 1–30 olmalı', days);
+  for (const reason of [undefined, 'ab', 'x'.repeat(301)]) assert.equal(family.decideBody(7, 'hold', reason).error, 'Gerekçe 3–300 karakter olmalı', String(reason));
+  assert.equal(family.decideBody(7, 'delete', 'Hile').error, 'Karar: beklet, serbest bırak, temizle ya da puanları geri al');
+  assert.equal(family.REVERSE_DAYS, '7', 'uygulamanın gün göndermeyene saydığı');
+
+  // What the toasts say: how many movements a reverse took back; what the scan found (or that it found nothing).
+  assert.deepEqual(['hold', 'release', 'clear'].map((a) => family.decideDone(a, { ok: true, reversed: 0 })), ['Puanlar bekletiliyor', 'Serbest bırakıldı: kayıt yeniden bakılacaklarda', 'Kayıt temizlendi']);
+  assert.equal(family.decideDone('reverse', { ok: true, reversed: 12 }), '12 puan hareketi geri alındı');
+  assert.equal(family.decideDone('reverse', { ok: true, reversed: 0 }), 'Bu günlerde geri alınacak puan hareketi yoktu; kayıt Geri alınan oldu');
+  assert.equal(family.suspicionCountsText({ open: 1234, held: 1 }), 'Bakılacak 1.234 · Bekletilen 1');
+  assert.equal(family.scanDone({ found: 3, counts: { open: 5, held: 1 } }), '3 kayıt bulundu ya da güncellendi · Bakılacak 5 · Bekletilen 1');
+  assert.match(family.scanDone({ found: 0, counts: { open: 5, held: 1 } }), /^Yeni şüpheli kayıt yok \(tarama Canlı ayarlar › Aile güvenliği’nde kapalıysa hiç taramaz\)$/);
+
+  // A family by name, tag and Aile ID; staff's decision by who (the app names a panel user "Finance Control · …") and when.
+  assert.equal(family.suspicionFamilyText({ id: '12', name: 'Gece Kuşları', tag: 'GK' }), 'Gece Kuşları [GK] · Aile ID 12');
+  assert.equal(family.suspicionFamilyText({ id: '14', name: 'Yıldız Ailesi' }), 'Yıldız Ailesi · Aile ID 14', 'uygulama etiketi göndermezse');
+  assert.equal(family.suspicionDecidedText({ decided: { at: '2026-11-30T11:05:00.000Z', by: { name: 'Finance Control · Önder', no: null } } }), 'Finance Control · Önder · 30.11.2026 14:05');
+  assert.equal(family.suspicionDecidedText({ decided: { at: '2026-11-30T11:05:00.000Z', by: { name: 'Ayşe', no: '104829301457' } } }), 'Ayşe (ID 104829301457) · 30.11.2026 14:05');
+  assert.equal(family.suspicionDecidedText({ decided: null }), null);
+
+  // Genel bakış: the open and held flags in one card that opens Şüpheli on them; an older app without them: no card.
+  const base = { total: 1, active: 1, newWeek: 0, members: 3, averageSize: 3, seenDay: 1, seenWeek: 2, leftWeek: 0, leaveRate: 0, restricted: 0, suspended: 0, disbanding: 0, leaderIssues: 0, openRooms: 0 };
+  const card = (suspicious: any) => family.overviewCards({ ...base, suspicious }).at(-1);
+  assert.deepEqual(card({ open: 3, held: 1 }), ['Şüpheli: bakılacak / bekletilen', '3 / 1', 'hile taraması · Şüpheli sekmesi', 'warn', { suspicions: 'open' }]);
+  assert.deepEqual(card({ open: 0, held: 2 }).slice(3), ['warn', { suspicions: 'held' }], 'yalnız bekletilen varsa Bekletilen süzgeciyle');
+  assert.deepEqual(card({ open: 0, held: 0 }).slice(1), ['0 / 0', 'hile taraması · Şüpheli sekmesi', '', { suspicions: 'open' }]);
+  assert.equal(family.overviewCards(base).length, 10, 'eski uygulama: kart yok');
+  assert.equal(family.overviewCards(base).at(-1)[0], 'Açık aile odası');
+});
+
+test('Aileler › Şüpheli: türler, durumlar, kararlar, cümleler ve alanlar uygulamanınkiyle aynı (uygulamanın deposu yanındaysa)', async (t) => {
+  const { existsSync, readFileSync } = await import('node:fs');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const repo = process.env.FC_APP_REPO ?? resolve(root, '..', 'cix');
+  const file = join(repo, 'server', 'api', 'family-guard.mjs');
+  if (!existsSync(file)) return t.skip(`uygulamanın aile güvenliği yok: ${file}`);
+  const src = readFileSync(file, 'utf8');
+  // KIND_NAME and ACTIONS (each decision and the state it leads to) as the app has them; the states its table allows.
+  const kinds = /export const KIND_NAME = \{([^}]+)\}/.exec(src)![1];
+  assert.deepEqual([...kinds.matchAll(/(\w+): '([^']+)'/g)].map((m) => [m[1], m[2]]), family.SUSPICION_KINDS.map(([k, name]: [string, string]) => [k, name]));
+  const actions = /const ACTIONS = \{([^}]+)\}/.exec(src)![1];
+  // (The page lists them in the app's doc's order: Beklet, Serbest bırak, Puanları geri al, Temizle.)
+  assert.deepEqual([...actions.matchAll(/(\w+): '(\w+)'/g)].map((m) => [m[1], m[2]]).sort(), family.SUSPICION_ACTIONS.map(([k, , to]: [string, string, string]) => [k, to]).sort());
+  const migration = readFileSync(join(repo, 'server', 'api', 'migrations', '171_family_guard.sql'), 'utf8');
+  const states = /status\s+text NOT NULL DEFAULT 'open' CHECK \(status IN \(([^)]+)\)\)/.exec(migration)![1];
+  assert.deepEqual([...states.matchAll(/'(\w+)'/g)].map((m) => m[1]), family.SUSPICION_STATUSES.map(([k]: [string]) => k));
+  // What each state allows (the decide route): release only held points; once reversed, only clear.
+  assert.ok(src.includes("if (b.action === 'release' && s.status !== 'held') throw new HttpError(409, 'Yalnız bekletilen puanlar serbest bırakılır');"));
+  assert.ok(src.includes("if (s.status === 'reversed' && b.action !== 'clear') throw new HttpError(409, 'Bu kişinin puanları zaten geri alındı');"));
+  // The app's own sentences the page says first; the days it counts when none is sent.
+  for (const sentence of ['Karar: beklet, serbest bırak, temizle ya da puanları geri al', 'Gerekçe 3–300 harf olmalı', 'Geri alınacak gün sayısı 1–30 olmalı']) assert.ok(src.includes(sentence), sentence);
+  assert.match(src, /int\(Number\(b\.days \?\? 7\), 1, 30\)/, 'REVERSE_DAYS');
+  // The fields the page reads: a person by name and 12-digit ID, a family by its id and name, the appeal, the decision.
+  for (const field of [
+    'family: { id: String(x.family_id), name: x.family_name }',
+    'person: { name: x.name, no: no(x.public_no) }',
+    'kindName: KIND_NAME[x.kind]',
+    'firstAt: x.first_at',
+    'lastAt: x.last_at',
+    'reason: x.reason',
+    'decided: x.decided_at ? { at: x.decided_at, by: x.by_name ? { name: x.by_name, no: no(x.by_no) } : null } : null',
+    'appeal: x.appeal ? { text: x.appeal, at: x.appeal_at } : null',
+    'counts: await suspicionCounts()',
+    'return { ok: true, reversed };',
+    'return { found, counts: await suspicionCounts() };',
+    'return { open: r.open, held: r.held };',
+  ]) assert.ok(src.includes(field), field);
+  // What the scan writes in `detail`, per kind (suspicionDetail reads these).
+  for (const detail of ["jsonb_build_object('accounts', x.n)", "jsonb_build_object('joins', j.n)", "jsonb_build_object('with', (SELECT public_no::text FROM users WHERE id = r.v), 'sent', r.sent, 'received', r.got)", "jsonb_build_object('families', x.n)"]) assert.ok(src.includes(detail), detail);
+  // The overview's counts.
+  assert.ok(readFileSync(join(repo, 'server', 'api', 'family-admin.mjs'), 'utf8').includes('suspicious: await suspicionCounts(),'));
+});
+
+test('Aileler › Şüpheli sayfası: sekme, süzgeç, uçlar, durumuna göre kararlar, gün ve onay, Şimdi tara, Aileyi aç, genel bakış kartı; kişiler ID ile', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
+  assert.ok(page.includes("${tab === 'suspicions' && html`<${FamilySuspicions} status=${suspicion} setStatus=${setSuspicion} onOpenFamily=${setOpen} />`}"));
+  assert.ok(page.includes("Object.hasOwn(f, 'suspicions') ? (setSuspicion(f.suspicions), setTab('suspicions'))"), 'genel bakış kartı Şüpheli sekmesini o süzgeçle açar');
+  assert.match(page, /function FamilySuspicions\(\{ status, setStatus, onOpenFamily \}\) \{\r?\n  const \{ can \} = useApp\(\);\r?\n  const may = can\('app\.users'\);\r?\n  const list = useApi\(suspicionQuery\(status\)\);/);
+  assert.ok(page.includes('${SUSPICION_FILTERS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}'));
+  assert.ok(page.includes("act(() => post('/api/app/families/suspicions/scan'), scanDone)") && page.includes('${scanning ? \'Taranıyor…\' : \'Şimdi tara\'}'), 'Şimdi tara, kaç kayıt bulunduğu');
+  assert.ok(page.includes('suspicionActions(s, may).map((a) =>'), 'yalnız o durumda izin verilen kararlar');
+  assert.ok(page.includes('const body = decideBody(s.id, action, reason, days);') && page.includes("post('/api/app/families/suspicions/decide', body)"), 'gerekçe ve gün gönderilmeden önce sayfada denetlenir');
+  assert.ok(page.includes("if (action === 'reverse' && !confirm("), 'puanları geri almadan önce onay');
+  assert.ok(page.includes('<input type="number" min="1" max="30" step="1" value=${days}'), 'gün 1–30');
+  assert.ok(page.includes('onOpenFamily(s.family.id)'), 'Aileyi aç ailenin penceresini açar');
+  assert.ok(page.includes('<${Who} p=${s.person} />'), 'kişi adı ve 12 haneli ID’siyle');
+  for (const label of ['Şimdi tara', 'Aileyi aç', 'Ne görüldü', 'İlk / son görülme', 'İtiraz / karar', 'Şüpheli kayıt yok', 'Bu durumda kayıt yok', 'Kaç günün puanı', 'Canlı ayarlar › Aile güvenliği']) assert.ok(page.includes(label), label);
+  // A person is their name and 12-digit ID: no account id is printed.
+  assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event|leader|disputeBy|decided\.by|by)\.id\}/);
 });
