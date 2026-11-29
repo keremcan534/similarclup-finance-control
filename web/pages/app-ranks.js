@@ -30,8 +30,9 @@ export function AppRanks() {
     title="Rütbe ayrıcalıkları"
     subtitle="Her rütbe kademesinin hangi ayrıcalığı, hangi kotayla aldığı. Kontrolleri uygulamanın sunucusu yapar; bitmemiş bir ayrıcalık burada açık olsa da uygulamada Yakında kalır."
   >
-    <${Tabs} tabs=${[['matrix', 'Ayrıcalık matrisi'], ['person', 'Kişinin rütbesi'], ['versions', 'Sürümler']]} value=${tab} onChange=${setTab} />
+    <${Tabs} tabs=${[['matrix', 'Ayrıcalık matrisi'], ['items', 'Kademe eşyaları'], ['person', 'Kişinin rütbesi'], ['versions', 'Sürümler']]} value=${tab} onChange=${setTab} />
     ${tab === 'matrix' && html`<${Matrix} edit=${can('app.ranks')} />`}
+    ${tab === 'items' && html`<${Items} edit=${can('app.ranks')} />`}
     ${tab === 'person' && html`<${Person} edit=${can('app.ranks')} />`}
     ${tab === 'versions' && html`<${Versions} />`}
   </${Page}>`;
@@ -269,6 +270,50 @@ function Person({ edit }) {
 }
 
 // --- Versions -----------------------------------------------------------------------------------------------------
+/**
+ * Kademe eşyaları: which Mağaza item (a frame, a mic effect, an entry effect; uploaded in Mağaza) each Rütbe tier
+ * wears. A right stays "Yakında" in the app until one tier has an item; a tier without its own wears the nearest lower
+ * tier's. The person wears it where they wear nothing of their own, and can turn it off in Rütbe Ayrıcalıklarım.
+ */
+const ITEM_KIND = { frame: 'çerçeve', micfx: 'mikrofon efekti', entry: 'giriş efekti' };
+function Items({ edit }) {
+  const data = useApi('/api/app/ranks/items');
+  const [busy, setBusy] = useState(false);
+  const save = async (key, tier, sku) => {
+    setBusy(true);
+    try {
+      if (await act(() => post('/api/app/ranks/items/save', { key, tier, sku: sku || null }), 'Kaydedildi')) data.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<${Loading} state=${data}>${(d) => html`
+    <p class="muted" style="margin-top:0">Eşyaları önce Mağaza'ya yükle; sonra burada kademeye bağla. Bağlanana kadar ayrıcalık uygulamada "Yakında" görünür. Kendi kademesine eşya bağlanmamış kademe, bir alttakinin eşyasını giyer. Kişi kendi eşyasını taktıysa o görünür.</p>
+    ${d.rights.map(
+      (r) => html`<${Card} title=${html`${r.name} ${pill(r.ready ? ['Açık', 'ok'] : ['Yakında', 'muted'])}`}>
+        <${Table}
+          rows=${r.tiers}
+          dense
+          columns=${[
+            { key: 'tierName', label: 'Kademe' },
+            {
+              key: 'sku',
+              label: `Bağlı ${ITEM_KIND[r.kind]}`,
+              render: (t) =>
+                edit
+                  ? html`<select disabled=${busy} value=${t.sku ?? ''} onChange=${(e) => save(r.key, t.tier, e.target.value)}>
+                      <option value="">— Yok —</option>
+                      ${d.choices.filter((c) => c.kind === r.kind).map((c) => html`<option value=${c.sku}>${c.name}</option>`)}
+                    </select>`
+                  : (t.name ?? '—'),
+            },
+            { key: 'worn', label: 'Giyilen', render: (t) => (t.worn ? (t.sku ? t.wornName : html`${t.wornName} <small class="muted">(alt kademeden)</small>`) : '—') },
+          ]}
+        />
+      </${Card}>`,
+    )}`}</${Loading}>`;
+}
+
 function Versions() {
   const data = useApi('/api/app/ranks/privileges/versions?limit=50');
   const defs = useApi('/api/app/ranks/privileges');
