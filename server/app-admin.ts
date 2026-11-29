@@ -176,6 +176,11 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/banners/order', 'app.notices'],
   ['POST', '/api/admin/banners/remove', 'app.notices'],
   ['GET', '/api/admin/banners/stats', 'app.notices'],
+  // Oda sıralaması (the app's room-rank.mjs): its numbers are Canlı ayarlar's, so the same staff.
+  ['GET', '/api/admin/room-rank', 'app.settings'],
+  ['POST', '/api/admin/room-rank/recompute', 'app.settings'],
+  ['POST', '/api/admin/room-rank/pin', 'app.settings'],
+  ['POST', '/api/admin/room-rank/unpin', 'app.settings'],
   // Etkinlikler
   ['GET', '/api/admin/events', 'app.events'],
   ['POST', '/api/admin/events/review', 'app.events'],
