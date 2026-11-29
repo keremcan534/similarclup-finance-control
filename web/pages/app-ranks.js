@@ -168,6 +168,15 @@ function Person({ edit }) {
     if (!v) return;
     if (await act(() => post(`/api/app/ranks/${on ? 'suspend' : 'unsuspend'}`, { userId: view.user.id, reason: v.reason }), on ? 'Askıya alındı' : 'Askı kaldırıldı')) load(view.user.id);
   };
+  // Özel oda karşılama mesajı (the app's rank-room-welcome.mjs): one they wrote, taken down with why.
+  const removeWelcome = async (w) => {
+    const v = await ask('Karşılama mesajını kaldır', {
+      text: `"${w.text}" — ${w.owner.name} odası. Mesaj hemen kalkar; yazan kişi yenisini yazabilir.`,
+      ok: 'Kaldır',
+    });
+    if (!v) return;
+    if (await act(() => post('/api/app/ranks/welcome/remove', { owner: w.owner.id, reason: v.reason }), 'Karşılama mesajı kaldırıldı')) load(view.user.id);
+  };
   const m = view?.membership;
   return html`
     <${Card} title="Kişinin rütbesi">
@@ -211,6 +220,20 @@ function Person({ edit }) {
             { key: 'source', label: 'Nereden', render: (t) => html`${SOURCE[t.source] ?? t.source}${t.actor ? html` <small class="muted">${t.actor}</small>` : ''}` },
             { key: 'price', label: 'Ödenen', align: 'right', render: (t) => `${num(t.price)} jeton` },
             { key: 'revokedAt', label: 'Geri alındı', render: (t) => (t.revokedAt ? `${dateTimeTr(t.revokedAt)} (${t.revokedWhy})` : '—') },
+          ]}
+        />
+      </${Card}>
+      <${Card} title="Oda karşılama mesajları">
+        <${Table}
+          rows=${view.welcomes ?? []}
+          empty="Yazdığı karşılama mesajı yok"
+          dense
+          columns=${[
+            { key: 'owner', label: 'Oda', render: (w) => html`${w.owner.name} <small class="muted">${w.owner.publicNo ? `ID ${w.owner.publicNo}` : ''}</small>` },
+            { key: 'text', label: 'Metin' },
+            { key: 'enabled', label: 'Durum', render: (w) => pill(w.enabled ? ['Açık', 'ok'] : ['Kapalı', 'muted']) },
+            { key: 'updatedAt', label: 'Son değişiklik', render: (w) => dateTimeTr(w.updatedAt) },
+            ...(edit ? [{ key: 'act', label: '', render: (w) => html`<${Button} kind="danger" onClick=${() => removeWelcome(w)}>Kaldır</${Button}>` }] : []),
           ]}
         />
       </${Card}>
