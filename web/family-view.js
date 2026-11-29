@@ -59,7 +59,14 @@ export const LOG_KINDS = {
   staff_chat_deleted: 'yönetim sohbetten sildi',
   muted: 'sohbette susturuldu',
   unmuted: 'susturma kalktı',
+  // A member's room linked to the family or taken out of it (the app's family-rooms.mjs).
+  room_linked: 'oda bağlandı',
+  room_unlinked: 'oda çıkarıldı',
 };
+/** How a room is linked (the app's family-rooms.mjs KIND_NAME), as the history's sentence says it. */
+const ROOM_AS = { genel: 'aile odası', uyeler: 'yalnız üyelere açık oda', etkinlik: 'etkinlik odası' };
+/** "“Gece Sohbeti” odasını" / "bir odayı" (older rows have no title); never the room's internal id. */
+const roomName = (title) => (title ? `“${title}” odasını` : 'bir odayı');
 export const kindText = (k) => LOG_KINDS[k] ?? k;
 
 /** A family's fields as the history and the edit form name them. */
@@ -154,6 +161,10 @@ export function logDetail(e) {
     case 'kicked':
     case 'staff_chat_deleted':
       return d.reason ? `Gerekçe: ${d.reason}` : '';
+    case 'room_linked':
+      return `${e.actor?.name ?? 'Bir üye'}, ${roomName(d.title)} ${ROOM_AS[d.kind] ?? ROOM_AS.genel} olarak bağladı`;
+    case 'room_unlinked':
+      return `${e.actor?.name ?? 'Bir üye'}, ${roomName(d.title)} aileden çıkardı`;
     case 'muted':
       return [Number.isFinite(d.hours) ? `${d.hours} saat` : '', d.reason ? `Gerekçe: ${d.reason}` : ''].filter(Boolean).join(' · ');
     case 'closed':

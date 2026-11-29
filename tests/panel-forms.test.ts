@@ -699,6 +699,25 @@ test('Aileler › Sohbet: satır (zaman, yazan ID’siyle, tür, 📌, silinen: 
   assert.equal(family.kindText('unmuted'), 'susturma kalktı');
 });
 
+test('Aileler › Geçmiş: aile odası bağlama ve çıkarma (oda adıyla; odanın iç kimliği hiç yazılmaz)', () => {
+  const room = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+  const actor = { name: 'Ayşe', no: '104829301457' };
+  const rows: [any, string, string][] = [
+    [{ kind: 'room_linked', actor, detail: { room, title: 'Gece Sohbeti', kind: 'genel' } }, 'oda bağlandı', 'Ayşe, “Gece Sohbeti” odasını aile odası olarak bağladı'],
+    [{ kind: 'room_linked', actor, detail: { room, title: 'Gece Sohbeti', kind: 'uyeler' } }, 'oda bağlandı', 'Ayşe, “Gece Sohbeti” odasını yalnız üyelere açık oda olarak bağladı'],
+    [{ kind: 'room_linked', actor, detail: { room, title: 'Cuma PK', kind: 'etkinlik' } }, 'oda bağlandı', 'Ayşe, “Cuma PK” odasını etkinlik odası olarak bağladı'],
+    [{ kind: 'room_linked', actor, detail: { room, title: '' } }, 'oda bağlandı', 'Ayşe, bir odayı aile odası olarak bağladı'],
+    [{ kind: 'room_unlinked', actor, detail: { room, title: 'Gece Sohbeti' } }, 'oda çıkarıldı', 'Ayşe, “Gece Sohbeti” odasını aileden çıkardı'],
+    [{ kind: 'room_unlinked', actor, detail: { room } }, 'oda çıkarıldı', 'Ayşe, bir odayı aileden çıkardı'],
+    [{ kind: 'room_unlinked', actor: null, detail: { room } }, 'oda çıkarıldı', 'Bir üye, bir odayı aileden çıkardı'],
+  ];
+  for (const [e, kind, detail] of rows) {
+    assert.equal(family.kindText(e.kind), kind, e.kind);
+    assert.equal(family.logDetail(e), detail, e.kind);
+    assert.ok(!family.logDetail(e).includes(room), `${e.kind}: odanın iç kimliği yazılmaz`);
+  }
+});
+
 test('Aileler › Sohbet sayfası: Şikâyetler yetkisiyle sekme, okuma ve gerekçeli silme uçları, Daha eski', async () => {
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
