@@ -233,6 +233,20 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/banners/order', 'app.notices'],
   ['POST', '/api/admin/banners/remove', 'app.notices'],
   ['GET', '/api/admin/banners/stats', 'app.notices'],
+  // İlişki (the app's relationships.mjs): the relationships by the 12-digit ID and the numbers; people's data, so the
+  // staff who look into accounts.
+  ['GET', '/api/admin/relationships', 'app.users'],
+  ['GET', '/api/admin/relationships/stats', 'app.users'],
+  // A correction of a relationship's İDP, with its reason (the app audits it too).
+  ['POST', '/api/admin/relationships/xp', 'app.users'],
+  // Çift Sıralaması (Faz 3): every board and closed period, and closing a finished one by hand (audited there).
+  ['GET', '/api/admin/relationships/rankings', 'app.users'],
+  ['POST', '/api/admin/relationships/rankings/close', 'app.users'],
+  // Anılarımız (Faz 4): the written memories, and removing one with its reason (audited there too).
+  ['GET', '/api/admin/relationships/memories', 'app.users'],
+  ['POST', '/api/admin/relationships/memories/delete', 'app.users'],
+  // Şüpheli hareketler (Faz 6): read only.
+  ['GET', '/api/admin/relationships/suspicious', 'app.users'],
   // Oda sıralaması (the app's room-rank.mjs): its numbers are Canlı ayarlar's, so the same staff.
   ['GET', '/api/admin/room-rank', 'app.settings'],
   ['POST', '/api/admin/room-rank/recompute', 'app.settings'],

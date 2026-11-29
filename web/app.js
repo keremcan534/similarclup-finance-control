@@ -31,6 +31,7 @@ import { AppJetonLoad } from './pages/app-jeton-load.js';
 import { AppHostBonus } from './pages/app-host-bonus.js';
 import { AppBanners } from './pages/app-banners.js';
 import { AppRoomRank } from './pages/app-room-rank.js';
+import { AppRelationships } from './pages/app-relationships.js';
 import { AppFamilies } from './pages/app-families.js';
 import { AppAssistantDisputes } from './pages/app-assistant-disputes.js';
 
@@ -48,6 +49,7 @@ const NAV = [
     ['app-complaints', 'Şikâyetler', 'app.complaints', AppComplaints, 'şikayet rapor bildirim an yorum oda kapak aile'],
     ['app-support', 'Destek', 'app.support', AppSupport, 'destek talep yardım yanıt'],
     ['app-families', 'Aileler', 'app.users', AppFamilies, 'aile oluştur kur kurucu lider reis üye klan rütbe kısıtla askı dağıt devir geçmiş kapak duyuru sohbet mesaj sil puan seviye deneyim axp akp abp birlik katkı görev görevler mücadele mücadeleler itiraz rekabet koleksiyon parça rozet çerçeve sohbet teması madalya unvan anıt birlik anıtı hazine sandık şüpheli hile tarama güvenlik beklet bekletme serbest bırak itiraz cihaz telefon karşılıklı hediye'],
+    ['app-relationships', 'İlişkiler', 'app.users', AppRelationships, 'ilişki çift kalp teklif partner sevgili ayrılık bitirme kayıt inceleme yüzük'],
   ]],
   ['gifts', 'Hediye ve mağaza', '🎁', [
     ['app-gifts', 'Hediyeler', 'app.gifts', AppGifts, 'hediye video svga ikon animasyon raf fiyat global duyuru profil izi iz türü muzip kaka su kırık cam terlik'],

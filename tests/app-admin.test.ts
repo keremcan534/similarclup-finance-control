@@ -1248,6 +1248,61 @@ test('Özel albüm: Kullanıcılar yetkisiyle görülür ve fotoğraf kaldırıl
   assert.equal(no.json.error, 'Fotoğraf bulunamadı');
 });
 
+test('İlişkiler: Kullanıcılar yetkisiyle okunur; arama ve sayfa uygulamaya aynen gider; finans yöneticisi göremez', async () => {
+  for (const [method, path] of [['GET', '/api/admin/relationships'], ['GET', '/api/admin/relationships/stats']]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
+  }
+  env.as('operations_manager', 'ops-rel@test.local');
+  env.as('finance_manager', 'fin-rel@test.local');
+  const ops = await loginAs('ops-rel@test.local');
+  const fin = await loginAs('fin-rel@test.local');
+  const r = await call('GET', '/api/app/relationships?status=active&offset=50&q=384920175562', undefined, ops);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.path, '/api/admin/relationships?status=active&offset=50&q=384920175562');
+  assert.equal((await call('GET', '/api/app/relationships/stats', undefined, ops)).status, 200);
+  assert.equal((await call('GET', '/api/app/relationships', undefined, fin)).status, 403);
+  assert.equal((await call('GET', '/api/app/relationships/stats', undefined, fin)).status, 403);
+  // Faz 2: a correction of a couple's İDP goes on as it is and is written in this panel's audit log too.
+  assert.deepEqual(APP_ROUTES.find(([m, p]) => m === 'POST' && p === '/api/admin/relationships/xp')?.[2], 'app.users');
+  const body = { id: 7, amount: -250, reason: 'İptal edilen hediye' };
+  const fix = await call('POST', '/api/app/relationships/xp', body, ops);
+  assert.equal(fix.status, 200, JSON.stringify(fix.json));
+  assert.equal(seen.at(-1)!.path, '/api/admin/relationships/xp');
+  assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.relationships.xp'"));
+  assert.equal((await call('POST', '/api/app/relationships/xp', body, fin)).status, 403);
+  // Faz 3: Çift Sıralaması to watch, and closing a finished period by hand (audited here too).
+  for (const [method, path] of [['GET', '/api/admin/relationships/rankings'], ['POST', '/api/admin/relationships/rankings/close']]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
+  }
+  const board = await call('GET', '/api/app/relationships/rankings?board=week&period=2026-11-16', undefined, ops);
+  assert.equal(board.status, 200, JSON.stringify(board.json));
+  assert.equal(board.json.path, '/api/admin/relationships/rankings?board=week&period=2026-11-16');
+  const close = { board: 'week', period: '2026-11-16' };
+  assert.equal((await call('POST', '/api/app/relationships/rankings/close', close, ops)).status, 200);
+  assert.equal(seen.at(-1)!.path, '/api/admin/relationships/rankings/close');
+  assert.deepEqual(JSON.parse(seen.at(-1)!.body), close);
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.relationships.rankings.close'"));
+  assert.equal((await call('GET', '/api/app/relationships/rankings', undefined, fin)).status, 403);
+  assert.equal((await call('POST', '/api/app/relationships/rankings/close', close, fin)).status, 403);
+  // Faz 4: the written memories, and removing one (audited here too).
+  for (const [method, path] of [['GET', '/api/admin/relationships/memories'], ['POST', '/api/admin/relationships/memories/delete']]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
+  }
+  const mem = await call('GET', '/api/app/relationships/memories?offset=50', undefined, ops);
+  assert.equal(mem.status, 200, JSON.stringify(mem.json));
+  assert.equal(mem.json.path, '/api/admin/relationships/memories?offset=50');
+  const gone = { id: 12, reason: 'Hakaret içeriyor' };
+  assert.equal((await call('POST', '/api/app/relationships/memories/delete', gone, ops)).status, 200);
+  assert.deepEqual(JSON.parse(seen.at(-1)!.body), gone);
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.relationships.memories.delete'"));
+  assert.equal((await call('GET', '/api/app/relationships/memories', undefined, fin)).status, 403);
+  // Faz 6: Şüpheli hareketler, read only.
+  assert.deepEqual(APP_ROUTES.find(([m, p]) => m === 'GET' && p === '/api/admin/relationships/suspicious')?.[2], 'app.users');
+  assert.equal((await call('GET', '/api/app/relationships/suspicious', undefined, ops)).status, 200);
+  assert.equal((await call('GET', '/api/app/relationships/suspicious', undefined, fin)).status, 403);
+});
+
 test('Ses tanıtımı: Kullanıcılar yetkisiyle dinlenir ve kaldırılır; kaldırma denetim kaydına yazılır; ret cümlesi aynen', async () => {
   for (const [method, path] of [['GET', '/api/admin/voice'], ['POST', '/api/admin/voice/clear']]) {
     assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
