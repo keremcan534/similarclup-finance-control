@@ -174,6 +174,10 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/families/recount', 'app.users'],
   ['POST', '/api/admin/families/status', 'app.complaints'],
   ['POST', '/api/admin/families/edit', 'app.complaints'],
+  // A family's chat (Aile Faz 2) is moderation too: read with its deleted lines (who wrote and who deleted them), and a
+  // line deleted with a reason (the app's audit log keeps the words).
+  ['GET', '/api/admin/families/chat', 'app.complaints'],
+  ['POST', '/api/admin/families/chat/delete', 'app.complaints'],
   ['POST', '/api/admin/agency/room', 'app.agencies'],
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],

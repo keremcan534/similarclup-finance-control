@@ -638,3 +638,77 @@ test('Aileler sayfası: sekmeler, uçlar ve yetkiler; kişiler 12 haneli ID ile'
   assert.doesNotMatch(page, /\$\{[a-z.]*(leader|actor|target|m|p|to)\.id\}/);
   for (const label of ['Bu hafta aktif', 'Uyarılar', 'Katılım', 'Yalnız sorunlu', 'Daha fazla', 'Şimdi say', 'Kimler görür', 'Son görülme']) assert.ok(page.includes(label), label);
 });
+
+// Aile Faz 2: the family's chat as Şikâyetler's staff read it (the app's family-admin.mjs GET …/families/chat), deleted
+// lines too, and a line deleted with a reason (POST …/chat/delete).
+test('Aileler › Sohbet: satır (zaman, yazan ID’siyle, tür, 📌, silinen: ne zaman ve kim), sayfalar, Sil ve gerekçe', () => {
+  assert.equal(family.chatQuery('12'), '/api/app/families/chat?id=12');
+  assert.equal(family.chatQuery('12', '4051'), '/api/app/families/chat?id=12&before=4051');
+  assert.equal(family.oldestLine([{ id: '4100' }, { id: '999' }, { id: '4051' }]), '999', 'kimlikler sayı olarak karşılaştırılır');
+  assert.equal(family.oldestLine([]), null);
+  assert.deepEqual(family.appendRows([{ id: '5' }, { id: '4' }], [{ id: '4' }, { id: '3' }]).map((m: any) => m.id), ['5', '4', '3'], 'yeni mesaj sayfaları kaydırınca aynı satır iki kez görünmez');
+
+  const ayse = { name: 'Ayşe', no: '104829301457' };
+  const mehmet = { name: 'Mehmet', no: '100579259012' };
+  const at = '2026-11-29T14:05:00.000Z';
+  const text = family.chatLine({ id: '7', kind: 'text', text: 'Merhaba aile', media: null, at, author: ayse, pinned: false, deleted: null });
+  assert.deepEqual(text, { time: '29.11.2026 17:05', author: 'Ayşe (ID 104829301457)', kind: '', text: 'Merhaba aile', pinned: false, deleted: '', image: null, voice: null });
+  const pinned = family.chatLine({ id: '8', kind: 'announcement', text: 'Cuma PK var', media: null, at, author: ayse, pinned: true, deleted: null });
+  assert.deepEqual([pinned.kind, pinned.pinned], ['Duyuru', true]);
+  // A photo through this panel's file route (the app's full address is turned into it on the way; a bare path too).
+  const photo = family.chatLine({ id: '9', kind: 'image', text: '📷 Fotoğraf', media: { url: '/api/app/media/f/familychat/u1/a.jpg', ms: null }, at, author: ayse, pinned: false, deleted: null });
+  assert.equal(photo.kind, 'Fotoğraf');
+  assert.equal(photo.text, '', 'uygulamanın yer tutucusu tekrar yazılmaz');
+  assert.equal(photo.image, '/api/app/media/f/familychat/u1/a.jpg');
+  assert.equal(family.mediaSrc('/api/media/f/familychat/u1/a.jpg'), '/api/app/media/f/familychat/u1/a.jpg');
+  assert.equal(family.mediaSrc('https://cdn.test/familychat/u1/a.jpg'), 'https://cdn.test/familychat/u1/a.jpg');
+  assert.equal(family.mediaSrc('javascript:alert(1)'), null);
+  assert.equal(family.mediaSrc(null), null);
+  const voice = family.chatLine({ id: '10', kind: 'voice', text: '🎤 Sesli mesaj', media: { url: '/api/app/media/f/familyvoice/u1/v.m4a', ms: 12_400 }, at, author: mehmet, pinned: false, deleted: null });
+  assert.deepEqual([voice.kind, voice.text, voice.voice], ['Sesli mesaj', '', { src: '/api/app/media/f/familyvoice/u1/v.m4a', label: '🎤 Sesli mesaj (12 sn)' }]);
+  assert.equal(family.voiceText(300), '🎤 Sesli mesaj (1 sn)');
+  assert.equal(family.voiceText(null), '🎤 Sesli mesaj');
+  assert.deepEqual(['room', 'gift', 'text', 'assistant', 'system', 'yeni'].map(family.chatKindText), ['Oda', 'Hediye', '', '', '', 'yeni']);
+  // No author: Aile Asistanı's line or the system's.
+  assert.equal(family.chatAuthor({ kind: 'assistant', author: null }), 'Aile Asistanı');
+  assert.equal(family.chatAuthor({ kind: 'system', author: null }), 'Sistem');
+
+  // Deleted: greyed, with when and by whom (by the one who wrote it: "kendisi"); staff still read its words.
+  const gone = { at: '2026-11-29T15:00:00.000Z' };
+  const byManager = { id: '11', kind: 'text', text: 'Küfürlü söz', media: null, at, author: ayse, pinned: false, deleted: { ...gone, by: mehmet } };
+  assert.equal(family.chatLine(byManager).deleted, 'Silindi · 29.11.2026 18:00 · Mehmet (ID 100579259012)');
+  assert.equal(family.chatLine(byManager).text, 'Küfürlü söz');
+  assert.equal(family.deletedText({ ...byManager, deleted: { ...gone, by: ayse } }), 'Silindi · 29.11.2026 18:00 · kendisi');
+  assert.equal(family.deletedText({ ...byManager, deleted: { ...gone, by: null } }), 'Silindi · 29.11.2026 18:00');
+  assert.equal(family.deletedText({ ...byManager, author: null, kind: 'assistant', deleted: { ...gone, by: { name: 'Destek', no: null } } }), 'Silindi · 29.11.2026 18:00 · Destek', 'yazarı olmayan satırda "kendisi" denmez');
+
+  // Sil: Şikâyetler's staff, on a line still there; the reason as the app checks it.
+  assert.equal(family.mayDeleteLine({ deleted: null }, true), true);
+  assert.equal(family.mayDeleteLine(byManager, true), false, 'silinmiş satırda Sil yok');
+  assert.equal(family.mayDeleteLine({ deleted: null }, false), false, 'yetkisiz: Sil yok');
+  assert.deepEqual(family.chatDeleteBody('12', '11', '  Hakaret  '), { id: '12', message: '11', reason: 'Hakaret' });
+  assert.equal(family.chatDeleteBody('12', '11', ' ab ').error, 'Gerekçe 3–300 karakter olmalı');
+  assert.equal(family.chatDeleteBody('12', '11', 'x'.repeat(301)).error, 'Gerekçe 3–300 karakter olmalı');
+  assert.equal(family.chatDeleteBody('12', '11').error, 'Gerekçe 3–300 karakter olmalı', 'gerekçe zorunlu');
+
+  // The history names the chat's moderation.
+  assert.equal(family.kindText('staff_chat_deleted'), 'yönetim sohbetten sildi');
+  assert.equal(family.logDetail({ kind: 'staff_chat_deleted', detail: { message: '11', reason: 'Hakaret' } }), 'Gerekçe: Hakaret');
+  assert.equal(family.kindText('chat_deleted'), 'sohbetten mesaj silindi');
+  assert.equal(family.logDetail({ kind: 'muted', detail: { hours: 24, reason: 'Spam' } }), '24 saat · Gerekçe: Spam');
+  assert.equal(family.kindText('unmuted'), 'susturma kalktı');
+});
+
+test('Aileler › Sohbet sayfası: Şikâyetler yetkisiyle sekme, okuma ve gerekçeli silme uçları, Daha eski', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
+  assert.match(page, /can\('app\.complaints'\) && html`<\$\{Tabs\} tabs=\$\{\[\['family', 'Aile'\], \['chat', 'Sohbet'\]\]\}/);
+  assert.match(page, /view === 'chat' && can\('app\.complaints'\)/);
+  assert.ok(page.includes('get(chatQuery(id, before))') && page.includes('get(chatQuery(family.id, oldestLine(d.messages)))'), 'sohbet sayfa sayfa, before ile');
+  assert.ok(page.includes("post('/api/app/families/chat/delete', body)"));
+  assert.ok(page.includes('chatDeleteBody(family.id, line.id, reason)'), 'gerekçe gönderilmeden önce sayfada denetlenir');
+  assert.match(page, /mayDeleteLine\(m, may\) \? html`<\$\{Button\} kind="ghost" onClick=\$\{\(\) => setLine\(m\)\}>Sil</);
+  assert.match(page, /rowProps=\$\{\(m\) => \(m\.deleted \? \{ class: 'muted' \} : \{\}\)\}/, 'silinen satır gri');
+  assert.ok(page.includes('<audio controls preload="none" src=${l.voice.src}'), 'sesli mesaj dinlenir');
+  for (const label of ['Daha eski', 'Mesajı sil', 'Gerekçe *', 'Sohbette mesaj yok']) assert.ok(page.includes(label), label);
+});
