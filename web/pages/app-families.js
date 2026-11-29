@@ -5,6 +5,9 @@
 // reports; staff change its status or rewrite what it wrote (Şikâyetler's staff, app.complaints) and name its leader
 // (app.users). A family founded by staff for a person, free (no founding fee): the founder leads it. Aile Faz 2: the
 // window's Sohbet tab (app.complaints) reads the family's chat with its deleted lines and deletes a line with a reason.
+// Aile Faz 3 (the app's family-score.mjs), with the page's own permission (app.users): the window's Puanlar tab (the
+// family's level, experience and union points, every score movement with its source; a correction with a reason, a
+// movement taken back with a reason) and the page's Görevler tab (Görev merkezi's tasks: added, changed, on or off).
 // The words and the checks are web/family-view.js's. People by their 12-digit ID, never the account's internal id.
 import { Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, Form, accountOf, act, get, html, num, post, showError, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import {
@@ -13,8 +16,10 @@ import {
   COLORS,
   RANKS,
   STATUSES,
+  TASK_SCOPES,
   UNSEEN_DAYS,
   accessText,
+  afterCorrect,
   agoText,
   appendRows,
   chatAuthor,
@@ -23,25 +28,49 @@ import {
   chatQuery,
   closedText,
   conditionsText,
+  correctBody,
+  correctDone,
+  countsMembers,
+  datesText,
   daysSince,
   editBody,
   editDone,
   editValue,
+  goalText,
+  intOf,
   kindText,
   leaderBody,
   listQuery,
   logDetail,
   mayDeleteLine,
+  mayReverse,
+  metricOptions,
   oldestLine,
   overviewCards,
   personText,
   rankText,
+  reverseBody,
+  reversedText,
+  rewardText,
   scopeOf,
+  scoreNote,
+  scoreQuery,
+  scoreSummary,
+  scoreWho,
+  signed,
   statusBody,
   statusOf,
   statusText,
+  taskBody,
+  taskForm,
+  taskMetricText,
+  taskScopeText,
+  taskState,
+  toggleBody,
   warnings,
   when,
+  windowTabs,
+  withScope,
 } from '../family-view.js';
 
 const NO_FILTER = { q: '', status: '', issue: false };
@@ -71,12 +100,13 @@ export function AppFamilies() {
   const show = (f) => (setFilter({ ...NO_FILTER, ...f }), setTab('list'));
   return html`<${Page}
     title="Aileler"
-    subtitle="Uygulamadaki aileler: genel bakış, liste ve her ailenin üyeleri ve geçmişi. Yönetim ailenin durumunu değiştirebilir (kısıtlı, askıda), yazdıklarını düzeltebilir, reis atayabilir ve bir kişi için ücretsiz aile kurabilir."
+    subtitle="Uygulamadaki aileler: genel bakış, liste, her ailenin üyeleri, geçmişi ve puanları; ailelerin görevleri. Yönetim ailenin durumunu değiştirebilir (kısıtlı, askıda), yazdıklarını düzeltebilir, reis atayabilir, puanını düzeltebilir ve bir kişi için ücretsiz aile kurabilir."
     actions=${can('app.users') && html`<${Button} kind="primary" onClick=${() => setCreate(true)}>+ Aile oluştur</${Button}>`}
   >
-    <${Tabs} tabs=${[['overview', 'Genel bakış'], ['list', 'Aileler']]} value=${tab} onChange=${setTab} />
+    <${Tabs} tabs=${[['overview', 'Genel bakış'], ['list', 'Aileler'], ['tasks', 'Görevler']]} value=${tab} onChange=${setTab} />
     ${tab === 'overview' && html`<${Overview} tick=${tick} onShow=${show} onCounted=${changed} />`}
     ${tab === 'list' && html`<${FamilyList} tick=${tick} filter=${filter} setFilter=${setFilter} onOpen=${(f) => setOpen(f.id)} />`}
+    ${tab === 'tasks' && html`<${FamilyTasks} />`}
     ${open && html`<${FamilyDetail} id=${open} onClose=${() => setOpen(null)} onChanged=${changed} />`}
     ${create && html`<${CreateFamily} onClose=${() => setCreate(false)} onSaved=${(f) => (setCreate(false), toast(`${f.name} kuruldu`), changed())} />`}
   </${Page}>`;
@@ -193,8 +223,10 @@ function FamilyDetail({ id, onClose, onChanged }) {
   const { can } = useApp();
   const d = useApi(`/api/app/families/detail?id=${encodeURIComponent(id)}`);
   const [form, setForm] = useState(null);
-  // Aile: profile, members, history. Sohbet (Şikâyetler's staff): the family's chat, deleted lines too.
+  // Aile: profile, members, history. Sohbet (Şikâyetler's staff): the family's chat, deleted lines too. Puanlar
+  // (Kullanıcılar'): the family's level and score movements.
   const [view, setView] = useState('family');
+  const tabs = windowTabs(can);
   const done = (message) => (setForm(null), toast(message), d.reload(), onChanged());
   const f = d.data?.family;
   const live = f && !f.closedAt;
@@ -208,10 +240,12 @@ function FamilyDetail({ id, onClose, onChanged }) {
         ${can('app.complaints') && html`<${Button} onClick=${() => setForm({ kind: 'edit' })}>İçerik düzelt</${Button}>`}
         ${can('app.users') && html`<${Button} onClick=${() => setForm({ kind: 'leader', no: '' })}>Reis ata</${Button}>`}
       </div>`}
-      ${can('app.complaints') && html`<${Tabs} tabs=${[['family', 'Aile'], ['chat', 'Sohbet']]} value=${view} onChange=${setView} />`}
+      ${tabs.length > 1 && html`<${Tabs} tabs=${tabs} value=${view} onChange=${setView} />`}
       ${view === 'chat' && can('app.complaints')
         ? html`<${FamilyChat} family=${x.family} onDeleted=${d.reload} />`
-        : html`<${FamilyInfo} x=${x} live=${live} setForm=${setForm} />`}`}</${Loading}>
+        : view === 'score' && can('app.users')
+          ? html`<${FamilyScore} family=${x.family} members=${x.members} live=${live} onChanged=${d.reload} />`
+          : html`<${FamilyInfo} x=${x} live=${live} setForm=${setForm} />`}`}</${Loading}>
     ${form?.kind === 'status' && f && html`<${StatusForm} family=${f} onClose=${() => setForm(null)} onDone=${done} />`}
     ${form?.kind === 'edit' && f && html`<${EditForm} family=${f} onClose=${() => setForm(null)} onDone=${done} />`}
     ${form?.kind === 'leader' && f && html`<${LeaderForm} family=${f} no=${form.no} onClose=${() => setForm(null)} onDone=${done} />`}
@@ -424,6 +458,172 @@ function ChatDelete({ family, line, onClose, onDone }) {
   </${Modal}>`;
 }
 
+// ---- Puanlar (Aile Faz 3) -----------------------------------------------------------------------------------------
+/** The score's pages from the newest until the movement `until` is there again (or none is left older). */
+async function scorePages(id, until) {
+  let events = [];
+  let more = false;
+  let before = null;
+  let family = null;
+  do {
+    const d = await get(scoreQuery(id, before));
+    family ??= d.family;
+    events = appendRows(events, d.events);
+    more = d.more;
+    before = oldestLine(events);
+  } while (more && until && before && Number(before) > Number(until));
+  return { family, events, more };
+}
+
+/** A movement's source as the app names it; staff's corrections and the transition's starting experience stand out. */
+const Source = ({ e }) => (e.metric === 'staff' ? html`<span class="badge warn">${e.label}</span>` : e.metric === 'seed' ? html`<span class="badge info">${e.label}</span>` : e.label ?? e.metric);
+
+/**
+ * The family's points as Kullanıcılar' staff see them: its level (Lv.N and the level's name), experience (AXP) and the
+ * next step, union points (ABP); every movement newest first with its source, the ones taken back greyed with when
+ * and why. "Puan düzelt" and "Geri al" (a family still open), each with a reason; after either it reads again as far
+ * back as was shown, and the window's family too (its level and capacity).
+ */
+function FamilyScore({ family, members, live, onChanged }) {
+  const { can } = useApp();
+  const may = can('app.users') && live;
+  const [score, setScore] = useState({ data: null, error: null, loading: true });
+  const [tick, setTick] = useState(0);
+  const [busy, setBusy] = useState(false);
+  // { kind: 'correct' } or { kind: 'reverse', event }.
+  const [form, setForm] = useState(null);
+  // The oldest movement shown: reading again keeps the older pages loaded.
+  const oldest = useRef(null);
+  useEffect(() => {
+    let alive = true;
+    setScore((s) => ({ ...s, loading: true, error: null }));
+    scorePages(family.id, oldest.current).then(
+      (data) => alive && ((oldest.current = oldestLine(data.events)), setScore({ data, error: null, loading: false })),
+      (error) => alive && setScore({ data: null, error, loading: false }),
+    );
+    return () => (alive = false);
+  }, [family.id, tick]);
+  const older = async () => {
+    setBusy(true);
+    try {
+      const d = score.data;
+      const page = await get(scoreQuery(family.id, oldestLine(d.events)));
+      const events = appendRows(d.events, page.events);
+      oldest.current = oldestLine(events);
+      setScore({ data: { family: d.family, events, more: page.more }, error: null, loading: false });
+    } catch (e) {
+      showError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const done = (message) => {
+    setForm(null);
+    if (message) toast(message);
+    setTick((t) => t + 1);
+    onChanged();
+  };
+  return html`<${Loading} state=${score}>${(d) => {
+    const s = scoreSummary(d.family);
+    return html`
+      ${s.off && html`<div class="note warn">${s.off}. Uygulama şimdilik puan yazmıyor; ailenin uygulamadaki seviyesi bugünkü hediye gücünden geliyor. Aşağıdaki seviye deneyime (AXP) göre, açılınca geçerli olacak olan.</div>`}
+      <div class="kpis">
+        <${Kpi} label="Seviye" value=${s.level} sub=${s.levelName} />
+        <${Kpi} label="Deneyim (AXP)" value=${s.xp} sub=${s.nextStep} />
+        <${Kpi} label="Birlik puanı (ABP)" value=${s.abp} sub="görevlerden; ailenin ortak puanı" />
+      </div>
+      ${s.seeded && html`<p class="muted" style="margin-top:0">${s.seeded} (bugünkü üyelerini alacak seviyenin alt sınırı).</p>`}
+      <${Card} title="Puan hareketleri" actions=${may && html`<${Button} kind="primary" onClick=${() => setForm({ kind: 'correct' })}>Puan düzelt</${Button}>`}>
+        <p class="muted" style="margin-top:0">Yeniden eskiye, 100’er satır. AKP: üyenin katkısı; AXP: ailenin deneyimi; ABP: ailenin birlik puanı. Geri alınan hareketler gri kalır (ne zaman, neden).</p>
+        <${Table}
+          dense
+          empty="Puan hareketi yok"
+          rows=${d.events}
+          rowProps=${(e) => (e.reversed ? { class: 'muted' } : {})}
+          columns=${[
+            { key: 'at', label: 'Zaman', render: (e) => when(e.at) },
+            { key: 'person', label: 'Kim', render: (e) => (e.person ? html`<${Who} p=${e.person} />` : html`<em>${scoreWho(e)}</em>`) },
+            { key: 'label', label: 'Kaynak', render: (e) => html`<${Source} e=${e} />` },
+            { key: 'akp', label: 'AKP', align: 'right', render: (e) => signed(e.akp) },
+            { key: 'axp', label: 'AXP', align: 'right', render: (e) => signed(e.axp) },
+            { key: 'abp', label: 'ABP', align: 'right', render: (e) => signed(e.abp) },
+            { key: 'reason', label: 'Gerekçe / yapan', render: (e) => html`<span style="white-space:pre-wrap">${scoreNote(e) || html`<span class="muted">—</span>`}</span>${e.reversed ? html`<br /><small>${reversedText(e)}</small>` : ''}` },
+            ...(may ? [{ key: 'act', label: '', render: (e) => (mayReverse(e, may) ? html`<${Button} kind="ghost" onClick=${() => setForm({ kind: 'reverse', event: e })}>Geri al</${Button}>` : '') }] : []),
+          ]}
+        />
+        ${d.more && html`<div class="row gap end"><${Button} onClick=${older} disabled=${busy}>${busy ? 'Yükleniyor…' : 'Daha eski'}</${Button}></div>`}
+      </${Card}>
+      ${form?.kind === 'correct' && html`<${ScoreCorrect} family=${family} score=${d.family} members=${members} onClose=${() => setForm(null)} onDone=${done} />`}
+      ${form?.kind === 'reverse' && html`<${ScoreReverse} family=${family} event=${form.event} onClose=${() => setForm(null)} onDone=${done} />`}`;
+  }}</${Loading}>`;
+}
+
+/** Staff's correction: the family's AXP and ABP, a member's AKP (by their 12-digit ID), up or down, with a reason. */
+function ScoreCorrect({ family, score, members, onClose, onDone }) {
+  const [v, setV] = useState({ axp: '', abp: '', user: '', akp: '', reason: '' });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
+  const typed = String(v.user).replace(/\D/g, '');
+  const member = typed.length === 12 ? members.find((m) => m.no === typed) : null;
+  const after = afterCorrect(score, { axp: intOf(v.axp) || 0, abp: intOf(v.abp) || 0 });
+  const save = async () => {
+    const body = correctBody(family.id, v);
+    if (body.error) return fail(body.error);
+    setBusy(true);
+    const r = await act(() => post('/api/app/families/score', body));
+    setBusy(false);
+    if (r) onDone(`${family.name}: ${correctDone(body)}`);
+  };
+  return html`<${Modal} title=${`${family.name}: puan düzelt`} onClose=${onClose}>
+    <p class="muted" style="margin-top:0">Eksi sayı düşürür (ör. −500); boş bırakılan puan değişmez. Toplamlar sıfırın altına inmez. AKP üyenin katkısını değiştirir, ailenin deneyimini değil: gerekiyorsa AXP’yi de yazın.</p>
+    <div class="form"><div class="grid2">
+      <label class="field"><span>AXP: ailenin deneyimi (şimdi ${num(score.xp)})</span><input inputmode="numeric" value=${v.axp} onInput=${set('axp')} placeholder="ör. 500 ya da −500" /></label>
+      <label class="field"><span>ABP: birlik puanı (şimdi ${num(score.abp)})</span><input inputmode="numeric" value=${v.abp} onInput=${set('abp')} placeholder="ör. 50" /></label>
+      <label class="field"><span>Üyenin ID’si (AKP için; isteğe bağlı)</span><input list="family-score-members" value=${v.user} onInput=${set('user')} placeholder="1005 7925 9012" title=${ID_HINT} />
+        <datalist id="family-score-members">${members.filter((m) => m.no).map((m) => html`<option value=${m.no}>${m.name} · ${rankText(m.rank)}</option>`)}</datalist>
+        <small class=${typed.length === 12 && !member ? '' : 'muted'} style=${typed.length === 12 && !member ? 'color:var(--warn)' : ''}>${member ? `${member.name} · ${rankText(member.rank)}` : typed.length === 12 ? 'Bu ID ailenin üyeleri arasında yok' : '12 haneli ID; listeden de seçilir'}</small>
+      </label>
+      <label class="field"><span>AKP: üyenin katkısı</span><input inputmode="numeric" value=${v.akp} onInput=${set('akp')} placeholder="ör. 20 ya da −20" /></label>
+      <label class="field wide"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${v.reason} onInput=${set('reason')} placeholder="Ör. Etkinlik ödülü elle yazıldı"></textarea></label>
+    </div></div>
+    ${(after.xp !== Number(score.xp) || after.abp !== Number(score.abp)) && html`<div class="note">Sonra: AXP ${num(score.xp)} → ${num(after.xp)} · ABP ${num(score.abp)} → ${num(after.abp)}</div>`}
+    <p class="muted">Düzeltme puan hareketlerinde “Yönetim düzeltmesi” olarak görünür ve geri alınabilir; uygulamanın denetim kaydına yazılır.</p>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" disabled=${busy} onClick=${save}>${busy ? 'Kaydediliyor…' : 'Düzelt'}</${Button}></div>
+  </${Modal}>`;
+}
+
+/** Takes one movement back with a reason (3–300 characters). Gone or taken back meanwhile: the app's sentence, and the list reads again. */
+function ScoreReverse({ family, event, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const body = reverseBody(event.id, reason);
+    if (body.error) return fail(body.error);
+    setBusy(true);
+    try {
+      await post('/api/app/families/score/reverse', body);
+      onDone('Puan hareketi geri alındı');
+    } catch (e) {
+      showError(e);
+      // 404 Bu puan hareketi yok, 409 Bu puan hareketi zaten geri alınmış: what the list shows is old.
+      if (e?.status === 404 || e?.status === 409) onDone(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const points = [['AKP', event.akp], ['AXP', event.axp], ['ABP', event.abp]].filter(([, n]) => n).map(([k, n]) => `${k} ${signed(n)}`).join(' · ');
+  return html`<${Modal} title=${`${family.name}: puan hareketini geri al`} onClose=${onClose}>
+    <div class="note">
+      <strong>${event.label}</strong> · ${when(event.at)} · ${scoreWho(event)}
+      <div style="margin-top:4px">${points || '—'}</div>
+      ${scoreNote(event) && html`<div style="margin-top:4px;white-space:pre-wrap">${scoreNote(event)}</div>`}
+    </div>
+    <label class="field"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${reason} onInput=${(e) => setReason(e.target.value)} placeholder="Ör. Sohbette tekrar eden mesajlarla puan toplama"></textarea></label>
+    <p class="muted">Ailenin deneyimi, birlik puanı ve üyenin katkısı bu hareketin verdiği kadar geri gider (sıfırın altına inmez; eksi bir düzeltmeyi geri almak puanı geri verir).${event.metric === 'task' ? ' Görevin ödülü alınmış sayılmaya devam eder: bu dönem yeniden alınamaz.' : ''} Satır burada gri kalır. Geri alma uygulamanın denetim kaydına yazılır.</p>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="danger" disabled=${busy} onClick=${save}>${busy ? 'Geri alınıyor…' : 'Geri al'}</${Button}></div>
+  </${Modal}>`;
+}
+
 // ---- Yönetimin işlemleri ------------------------------------------------------------------------------------------
 function StatusForm({ family, onClose, onDone }) {
   const [v, setV] = useState({ status: family.status === 'active' ? 'restricted' : family.status, reason: family.status === 'active' ? '' : family.statusReason ?? '', until: toLocal(family.statusUntil) });
@@ -515,5 +715,99 @@ function CreateFamily({ onClose, onSaved }) {
         if (r) onSaved(r.family);
       }}
     />
+  </${Modal}>`;
+}
+
+// ---- Görevler (Aile Faz 3) ----------------------------------------------------------------------------------------
+/**
+ * Görev merkezi's tasks, every definition (switched off ones too), as the app orders them: added, changed and switched
+ * on or off by Kullanıcılar' staff. The app writes a task whole, so switching one sends it as it is, `active` flipped.
+ */
+function FamilyTasks() {
+  const { can } = useApp();
+  const may = can('app.users');
+  const t = useApi('/api/app/families/tasks');
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const toggle = async (task) => {
+    if (task.active && !confirm(`“${task.name}” kapatılsın mı? Üyeler Görev merkezinde görmez; alınmış ödüller kalır.`)) return;
+    setBusy(task.id);
+    const r = await act(() => post('/api/app/families/tasks', toggleBody(task)), `${task.name} ${task.active ? 'kapatıldı' : 'açıldı'}`);
+    setBusy(null);
+    if (r) t.reload();
+  };
+  return html`<${Loading} state=${t}>${(d) => html`
+    <div class="row gap wrap" style="align-items:center;margin-bottom:10px">
+      <p class="muted" style="margin:0;flex:1">Ailelerin Görev merkezindeki görevler; uygulamada Canlı ayarlar › Aile gelişimi açıkken görünür. Günlük, haftalık ve özel dönem görevi her üyenin kendisinin: ödülü katkı puanı (AKP; aileye deneyim olarak da yazılır, bir günde en çok Canlı ayarlar’daki “Günlük sınır: Görev tamamlama” kadar) ve isteğe bağlı birlik puanı (ABP). Ortak görev ailenin birlikte: ödülü yalnız birlik puanı, dönemde bir kez.</p>
+      ${may && html`<${Button} kind="primary" onClick=${() => setForm({ task: null })}>+ Görev ekle</${Button}>`}
+    </div>
+    <${Table}
+      empty="Görev yok"
+      rows=${d.tasks}
+      rowProps=${(x) => (x.active ? {} : { class: 'muted' })}
+      columns=${[
+        { key: 'name', label: 'Görev', render: (x) => html`<strong>${x.name}</strong> <small class="muted num">${x.id}</small>${x.description ? html`<br /><small class="muted">${x.description}</small>` : ''}` },
+        { key: 'scope', label: 'Tür', render: (x) => taskScopeText(x.scope) },
+        { key: 'metric', label: 'Ölçü', render: (x) => taskMetricText(x.metric) },
+        { key: 'goal', label: 'Hedef', render: (x) => goalText(x) },
+        { key: 'reward', label: 'Ödül', render: (x) => rewardText(x) },
+        { key: 'minMembers', label: 'En az üye', align: 'right', render: (x) => (x.minMembers ? num(x.minMembers) : '—') },
+        { key: 'dates', label: 'Tarihler', render: (x) => datesText(x) },
+        { key: 'active', label: 'Aktif', render: (x) => {
+          const [label, tone] = taskState(x);
+          return html`<span class=${`badge ${tone}`}>${label}</span>`;
+        } },
+        ...(may ? [{ key: 'act', label: '', render: (x) => html`<span class="row gap" style="gap:4px;flex-wrap:nowrap">
+          <${Button} kind="ghost" onClick=${() => setForm({ task: x })}>Düzenle</${Button}>
+          <${Button} kind="ghost" disabled=${busy === x.id} onClick=${() => toggle(x)}>${x.active ? 'Kapat' : 'Aç'}</${Button}>
+        </span>` }] : []),
+      ]}
+    />
+    ${form && html`<${TaskForm} task=${form.task} tasks=${d.tasks} metrics=${d.metrics} onClose=${() => setForm(null)} onSaved=${(task, added) => (setForm(null), toast(`${task.name} ${added ? 'eklendi' : 'kaydedildi'}`), t.reload())} />`}`}</${Loading}>`;
+}
+
+/** Adds a task or changes one; its code doesn't change (the task's key: the rewards taken hang on it). */
+function TaskForm({ task, tasks, metrics, onClose, onSaved }) {
+  // The dates as datetime-local values (the browser's time); taskBody sends them as ISO times.
+  const [v, setV] = useState(() => taskForm(task, toLocal));
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
+  const shared = v.scope === 'family';
+  const special = v.scope === 'special';
+  const scope = TASK_SCOPES.find(([k]) => k === v.scope);
+  const goal = intOf(v.goal);
+  const save = async () => {
+    const body = taskBody(v, { taken: task ? [] : tasks.map((x) => x.id) });
+    if (body.error) return fail(body.error);
+    setBusy(true);
+    const r = await act(() => post('/api/app/families/tasks', body));
+    setBusy(false);
+    if (r) onSaved(r.task ?? body, !task);
+  };
+  return html`<${Modal} title=${task ? `Görev: ${task.name}` : 'Görev ekle'} wide onClose=${onClose}>
+    <div class="form"><div class="grid2">
+      <label class="field"><span>Görev kodu * (2–32: küçük harf, rakam, - ya da _)</span><input value=${v.id} onInput=${set('id')} disabled=${!!task} placeholder="ör. gunluk-sohbet" />${task && html`<small class="muted">Kod değişmez: alınmış ödüller ona bağlı.</small>`}</label>
+      <label class="field"><span>Ad * (2–60 karakter)</span><input maxLength="60" value=${v.name} onInput=${set('name')} placeholder="ör. Ailene yaz" /></label>
+      <label class="field wide"><span>Açıklama (en çok 200 karakter; Görev merkezinde görünür)</span><input maxLength="200" value=${v.description} onInput=${set('description')} placeholder="ör. Aile sohbetinde 3 mesaj yaz" /></label>
+      <label class="field"><span>Tür</span>
+        <select value=${v.scope} onChange=${(e) => setV((x) => withScope(x, e.target.value, metrics))}>${TASK_SCOPES.map(([k, label]) => html`<option value=${k}>${label}</option>`)}</select>
+        <small class="muted">${scope?.[2]}</small>
+      </label>
+      <label class="field"><span>Ölçü</span>
+        <select value=${v.metric} onChange=${set('metric')}>${metricOptions(metrics, v.scope).map(([k, label]) => html`<option value=${k}>${label}</option>`)}</select>
+        ${shared && html`<small class="muted">Üye sayan ölçüler (… üye sayısı) bugün hedefe ulaşan üyeleri sayar; diğerleri üyelerin bugünkü toplamını.</small>`}
+      </label>
+      <label class="field"><span>Hedef * (1–1.000.000)</span><input type="number" min="1" max="1000000" step="1" value=${v.goal} onInput=${set('goal')} /><small class="muted">${goal > 0 ? goalText({ metric: v.metric, goal, each: intOf(v.each) }) : ''}</small></label>
+      ${countsMembers(v.metric) && html`<label class="field"><span>Kişi başı hedef (1–100.000: her üyenin o gün en az)</span><input type="number" min="1" max="100000" step="1" value=${v.each} onInput=${set('each')} />${v.metric === 'members_visit' && html`<small class="muted">Merkeze uğramak günde bir sayılır: 1 bırakın.</small>`}</label>`}
+      <label class="field"><span>Katkı puanı ödülü (AKP, 0–1.000)</span><input type="number" min="0" max="1000" step="1" value=${v.akp} onInput=${set('akp')} disabled=${shared} />${shared && html`<small class="muted">Ortak görev kişiye katkı puanı vermez.</small>`}</label>
+      <label class="field"><span>Birlik puanı ödülü (ABP, 0–100.000)</span><input type="number" min="0" max="100000" step="1" value=${v.abp} onInput=${set('abp')} /></label>
+      <label class="field"><span>En az üye (0–1.000; 0: sınır yok)</span><input type="number" min="0" max="1000" step="1" value=${v.minMembers} onInput=${set('minMembers')} /><small class="muted">Ailede bundan az üye varken ödül alınamaz.</small></label>
+      <label class="field"><span>Sıra (0–10.000; küçük önce)</span><input type="number" min="0" max="10000" step="1" value=${v.sort} onInput=${set('sort')} /></label>
+      <label class="field"><span>Başlangıç${special ? ' *' : ' (boş: hemen)'}</span><input type="datetime-local" value=${v.startsAt} onInput=${set('startsAt')} /></label>
+      <label class="field"><span>Bitiş${special ? ' *' : ' (boş: süresiz)'}</span><input type="datetime-local" value=${v.endsAt} onInput=${set('endsAt')} /></label>
+      <label class="field inline wide"><span>Aktif (Görev merkezinde görünür)</span><input type="checkbox" checked=${v.active} onChange=${(e) => setV((x) => ({ ...x, active: e.target.checked }))} /></label>
+    </div></div>
+    <p class="muted">Değişiklik hemen geçerli olur; alınmış ödüller kalır. Kayıt uygulamanın denetim kaydına yazılır.</p>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" disabled=${busy} onClick=${save}>${busy ? 'Kaydediliyor…' : task ? 'Kaydet' : 'Görevi ekle'}</${Button}></div>
   </${Modal}>`;
 }

@@ -4,6 +4,8 @@
 // or name its leader. The checks here are the app's (its STATUSES, EDITABLE and text()), so a change the page lets
 // through isn't refused there for a reason the page could have said, and the body sent is what the app reads.
 // Aile Faz 2: the family's chat as staff read it (deleted lines too) and a line deleted with a reason.
+// Aile Faz 3 (the app's family-score.mjs): a family's points (its level, experience and union points, every movement
+// with its source), a correction by staff and a movement taken back; the task definitions of Görev merkezi.
 // People are shown by their 12-digit ID, never by the account's internal id.
 
 /** The five ranks, highest first (the app's family-rules.mjs FAMILY_RANKS). */
@@ -332,4 +334,232 @@ export function chatDeleteBody(id, message, reason) {
   const bad = tooLong(r, 3, 300, 'Gerekçe');
   if (bad) return { error: bad };
   return { id, message, reason: r };
+}
+
+// ---- Puanlar (the app's family-score.mjs GET/POST /api/admin/families/score, …/score/reverse; Aile Faz 3) -----------
+/** The window's tabs: Aile always, Sohbet with Şikâyetler's permission, Puanlar with Kullanıcılar' (the page's own). */
+export function windowTabs(can) {
+  return [['family', 'Aile'], can('app.complaints') && ['chat', 'Sohbet'], can('app.users') && ['score', 'Puanlar']].filter(Boolean);
+}
+/** A page of the family's score movements, newest first, 100 at a time; `before`: the oldest shown, for the older ones. */
+export function scoreQuery(id, before) {
+  const p = new URLSearchParams({ id: String(id) });
+  if (before) p.set('before', String(before));
+  return `/api/app/families/score?${p}`;
+}
+/** "+1.000", "−500", "—" for none: a movement's points as the table shows them. */
+export function signed(n) {
+  const v = Number(n ?? 0);
+  if (!v) return '—';
+  return `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('tr-TR')}`;
+}
+/**
+ * The family's level as the score route answers it (levelOfXp spread over the family: its `name` is the level's
+ * name, the family's own name is the window's): "Lv.3", "Güçlenen Aile · 50 üye kapasite", the experience and the
+ * next step, the union points, the transition's starting experience and whether the new levels are on.
+ */
+export function scoreSummary(f) {
+  const n = (v) => Number(v ?? 0).toLocaleString('tr-TR');
+  const xp = Number(f?.xp ?? 0);
+  const next = f?.next === null || f?.next === undefined ? null : Number(f.next);
+  return {
+    level: `Lv.${f?.level ?? '—'}`,
+    levelName: [f?.name ?? '', f?.capacity ? `${n(f.capacity)} üye kapasite` : ''].filter(Boolean).join(' · '),
+    xp: n(xp),
+    nextStep: next === null ? 'En üst seviye' : `Lv.${Number(f.level) + 1}${f.nextName ? ` ${f.nextName}` : ''}: ${n(next)} AXP · ${n(Math.max(0, next - xp))} kaldı`,
+    abp: n(f?.abp),
+    seeded: f?.seededAt ? `Geçiş deneyimi yazıldı: ${when(f.seededAt)}` : '',
+    off: f?.on === false ? 'Yeni seviyeler kapalı — Canlı ayarlar › Aile gelişimi' : '',
+  };
+}
+/** Who a movement is for: the member (name and 12-digit ID), or the family itself (the transition, a shared task). */
+export const scoreWho = (e) => (e?.person ? personText(e.person) : 'Aile');
+/** Its reason and who did it (a shared task's reward: who took it). */
+export function scoreNote(e) {
+  const by = e?.actor ? (e.metric === 'task' && !e.person ? `ödülü alan: ${personText(e.actor)}` : `yapan: ${personText(e.actor)}`) : '';
+  return [e?.reason ? String(e.reason) : '', by].filter(Boolean).join(' · ');
+}
+/** "Geri alındı · 29.11.2026 18:00 · Hile"; '' for a movement still counted. */
+export const reversedText = (e) => (e?.reversed ? ['Geri alındı', when(e.reversed.at), e.reversed.reason].filter(Boolean).join(' · ') : '');
+/** "Geri al" shows to the page's staff (`may`) on a movement not taken back yet. */
+export const mayReverse = (e, may) => !!may && !!e && !e.reversed;
+/** POST /api/app/families/score/reverse's body: { event, reason } (3–300 characters, as the app checks); or { error }. */
+export function reverseBody(event, reason) {
+  const r = String(reason ?? '').trim();
+  const bad = tooLong(r, 3, 300, 'Gerekçe');
+  if (bad) return { error: bad };
+  return { event: String(event), reason: r };
+}
+
+/** A whole number as staff type it ("1.000", "−500", "+20"); null for nothing typed, NaN for anything else. */
+export function intOf(v) {
+  const s = String(v ?? '').trim().replace(/\s/g, '').replace(/^[−–]/, '-').replace(/^\+/, '');
+  if (!s) return null;
+  if (!/^-?(\d{1,10}|\d{1,3}(\.\d{3}){1,3})$/.test(s)) return NaN;
+  return Number(s.replace(/\./g, ''));
+}
+/** The app's bound for a correction (family-score.mjs): ±10.000.000. */
+export const CORRECT_MAX = 10_000_000;
+/** The 12-digit ID typed for a member ("1048 2930 1457", "ID: 104829301457"); '' for none, null when it isn't one. */
+function memberNo(text) {
+  const s = String(text ?? '').trim().replace(/^ID\s*:?\s*/i, '').replace(/[\s.-]/g, '');
+  if (!s) return '';
+  return /^\d{12}$/.test(s) ? s : null;
+}
+/**
+ * POST /api/app/families/score's body from the "Puan düzelt" form ({ axp, abp, user, akp, reason }, as typed): only
+ * the points written (a minus lowers), the member's 12-digit ID when given (AKP needs it), the reason; or { error }
+ * when the app would refuse it.
+ */
+export function correctBody(id, { axp = '', abp = '', user = '', akp = '', reason = '' } = {}) {
+  const body = { id: String(id) };
+  for (const [k, label, v] of [['axp', 'AXP', axp], ['abp', 'ABP', abp], ['akp', 'AKP', akp]]) {
+    const x = intOf(v);
+    if (x === null || x === 0) continue;
+    if (!Number.isSafeInteger(x) || Math.abs(x) > CORRECT_MAX) return { error: `${label} −10.000.000 ile 10.000.000 arasında tam sayı olmalı` };
+    body[k] = x;
+  }
+  if (!body.axp && !body.abp && !body.akp) return { error: 'Değiştirilecek bir puan yazın (AXP, ABP ya da üyenin AKP’si)' };
+  const no = memberNo(user);
+  if (no === null) return { error: 'Üyenin profilindeki 12 haneli ID’yi yazın (yalnızca rakamlar)' };
+  if (body.akp && !no) return { error: 'Katkı puanı (AKP) bir üyeye yazılır: üyenin 12 haneli ID’sini yazın' };
+  if (no) body.user = no;
+  const r = String(reason ?? '').trim();
+  const bad = tooLong(r, 3, 300, 'Gerekçe');
+  if (bad) return { error: bad };
+  body.reason = r;
+  return body;
+}
+/** The family's totals after a correction (they never go below 0, as the app keeps them). */
+export const afterCorrect = (f, body) => ({ xp: Math.max(0, Number(f?.xp ?? 0) + (body?.axp ?? 0)), abp: Math.max(0, Number(f?.abp ?? 0) + (body?.abp ?? 0)) });
+/** The toast after a correction: "Puan düzeltildi: AXP +500 · AKP −20". */
+export const correctDone = (b) => `Puan düzeltildi: ${[['AXP', b.axp], ['ABP', b.abp], ['AKP', b.akp]].filter(([, v]) => v).map(([k, v]) => `${k} ${signed(v)}`).join(' · ')}`;
+
+// ---- Görevler (the app's family-score.mjs GET/POST /api/admin/families/tasks; Aile Faz 3) ----------------------------
+/** [scope, name, what it means] (the app's family_task_defs scope). */
+export const TASK_SCOPES = [
+  ['daily', 'Günlük', 'Her üyenin kendi görevi, her gün (Türkiye saati) yeniden.'],
+  ['weekly', 'Haftalık', 'Her üyenin kendi görevi, her hafta (pazartesi) yeniden.'],
+  ['family', 'Ortak (aile)', 'Ailenin birlikte bugünkü görevi: üyelerin toplamı ya da kaç üyenin yaptığı. Ödül yalnız birlik puanı, aileye bir kez.'],
+  ['special', 'Özel dönem', 'Başlangıç ile bitiş arasında, her üyenin kendi görevi.'],
+];
+export const taskScopeText = (s) => TASK_SCOPES.find(([k]) => k === s)?.[1] ?? s ?? '—';
+/** [metric, name, the goal's unit] (the app's TASK_METRICS); the members' ones count members, only in a shared task. */
+export const TASK_METRICS = [
+  ['visit', 'Aile Merkezi ziyareti', 'ziyaret'],
+  ['chat', 'Geçerli sohbet mesajı', 'mesaj'],
+  ['room_min', 'Aile odasında dakika', 'dakika'],
+  ['peers', 'Farklı üyelerle konuşma', 'kişi'],
+  ['voice_sec', 'Aile üyeleriyle konuşma (saniye)', 'saniye'],
+  ['gift_coins', 'Hediye jetonu', 'jeton'],
+  ['members', 'Odada kalan üye sayısı', 'üye'],
+  ['members_chat', 'Sohbete yazan üye sayısı', 'üye'],
+  ['members_visit', 'Merkeze uğrayan üye sayısı', 'üye'],
+];
+/** What each counted member must reach that day, for the members' metrics. */
+const EACH_UNIT = { members: 'dakika', members_chat: 'mesaj', members_visit: 'ziyaret' };
+export const countsMembers = (m) => String(m ?? '').startsWith('members');
+export const taskMetricText = (m) => TASK_METRICS.find(([k]) => k === m)?.[1] ?? m ?? '—';
+/** The metrics the form offers for a scope: the app's list (unknown ones by their code), the members' only in a shared task. */
+export function metricOptions(metrics, scope) {
+  const list = Array.isArray(metrics) && metrics.length ? metrics : TASK_METRICS.map(([k]) => k);
+  return list.filter((m) => scope === 'family' || !countsMembers(m)).map((m) => [m, taskMetricText(m)]);
+}
+/**
+ * The form after its type changes: a shared task gives no AKP (0), and a members' metric is only a shared task's
+ * (another type takes the first metric it may count).
+ */
+export function withScope(v, scope, metrics) {
+  const options = metricOptions(metrics, scope);
+  return { ...v, scope, akp: scope === 'family' ? '0' : v.akp, metric: options.some(([k]) => k === v.metric) ? v.metric : options[0]?.[0] ?? '' };
+}
+/** "15 dakika", "10 üye (her biri en az 10 dakika)". */
+export function goalText(t) {
+  const unit = TASK_METRICS.find(([k]) => k === t?.metric)?.[2] ?? '';
+  const goal = `${Number(t?.goal ?? 0).toLocaleString('tr-TR')}${unit ? ` ${unit}` : ''}`;
+  return EACH_UNIT[t?.metric] && Number(t.each) > 1 ? `${goal} (her biri en az ${Number(t.each).toLocaleString('tr-TR')} ${EACH_UNIT[t.metric]})` : goal;
+}
+/** "20 AKP · 50 ABP"; "—" for none. */
+export const rewardText = (t) => [t?.akp ? `${Number(t.akp).toLocaleString('tr-TR')} AKP` : '', t?.abp ? `${Number(t.abp).toLocaleString('tr-TR')} ABP` : ''].filter(Boolean).join(' · ') || '—';
+/** "01.12.2026 10:00 – 08.12.2026 10:00", "… sonra", "… kadar", "süresiz". */
+export function datesText(t) {
+  if (t?.startsAt && t?.endsAt) return `${when(t.startsAt)} – ${when(t.endsAt)}`;
+  if (t?.startsAt) return `${when(t.startsAt)} sonra`;
+  if (t?.endsAt) return `${when(t.endsAt)} kadar`;
+  return 'süresiz';
+}
+/** [label, badge tone] now: switched off, not started yet, over, or open in Görev merkezi. */
+export function taskState(t, now = Date.now()) {
+  if (!t?.active) return ['Kapalı', ''];
+  if (t.startsAt && Date.parse(t.startsAt) > now) return ['Başlamadı', 'info'];
+  if (t.endsAt && Date.parse(t.endsAt) <= now) return ['Bitti', 'warn'];
+  return ['Açık', 'ok'];
+}
+
+/** The app's bounds for a task's numbers (family-score.mjs taskOf): [field, label, min, max, default]. */
+const TASK_NUMBERS = [
+  ['goal', 'Hedef', 1, 1_000_000, null],
+  ['each', 'Kişi başı hedef', 1, 100_000, 1],
+  ['akp', 'Katkı puanı ödülü (AKP)', 0, 1_000, 0],
+  ['abp', 'Birlik puanı ödülü (ABP)', 0, 100_000, 0],
+  ['minMembers', 'En az üye', 0, 1_000, 0],
+  ['sort', 'Sıra', 0, 10_000, 0],
+];
+/** A new task's form. */
+export const NEW_TASK = { id: '', name: '', description: '', scope: 'daily', metric: 'chat', goal: '', each: '1', akp: '20', abp: '0', minMembers: '0', startsAt: '', endsAt: '', active: true, sort: '0' };
+/** A task's form: its numbers as typed text, its dates through `local` (ISO → the datetime-local value). */
+export function taskForm(t, local = (iso) => iso ?? '') {
+  if (!t) return { ...NEW_TASK };
+  const s = (v) => (v === null || v === undefined ? '' : String(v));
+  return { id: t.id, name: t.name ?? '', description: t.description ?? '', scope: t.scope, metric: t.metric, goal: s(t.goal), each: s(t.each ?? 1), akp: s(t.akp), abp: s(t.abp), minMembers: s(t.minMembers), startsAt: local(t.startsAt), endsAt: local(t.endsAt), active: t.active !== false, sort: s(t.sort) };
+}
+/**
+ * POST /api/app/families/tasks's body from the form (its dates as datetime-local values, the browser's time, or ISO
+ * times): every field (the app writes the whole task), the dates as ISO times or null; or { error } when the app
+ * would refuse it. `taken`: the codes there already, when adding (the app would overwrite that task).
+ */
+export function taskBody(v, { taken = [] } = {}) {
+  const id = String(v?.id ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9_-]{2,32}$/.test(id)) return { error: 'Görev kodu 2–32 küçük harf, rakam, - ya da _ olmalı' };
+  if (taken.includes(id)) return { error: `“${id}” kodlu bir görev var: listeden düzenleyin ya da başka bir kod yazın` };
+  const name = String(v?.name ?? '').trim();
+  const bad = tooLong(name, 2, 60, 'Görev adı');
+  if (bad) return { error: bad };
+  const description = String(v?.description ?? '').trim();
+  if (description.length > 200) return { error: 'Açıklama en çok 200 karakter olmalı' };
+  if (!TASK_SCOPES.some(([k]) => k === v?.scope)) return { error: 'Görevin türünü seçin' };
+  const metric = String(v?.metric ?? '');
+  if (!/^[a-z_]{2,24}$/.test(metric)) return { error: 'Görevin ölçüsünü seçin' };
+  if (v.scope !== 'family' && countsMembers(metric)) return { error: 'Üye sayan ölçüler yalnız ortak görevde' };
+  const out = { id, name, description, scope: v.scope, metric };
+  for (const [k, label, min, max, d] of TASK_NUMBERS) {
+    const x = intOf(v?.[k]);
+    if (x === null) {
+      if (d === null) return { error: `${label} yazın` };
+      out[k] = d;
+    } else if (!Number.isSafeInteger(x) || x < min || x > max) return { error: `${label} ${min.toLocaleString('tr-TR')}–${max.toLocaleString('tr-TR')} arasında tam sayı olmalı` };
+    else out[k] = x;
+  }
+  // `each` counts only for the members' metrics.
+  if (!countsMembers(metric)) out.each = 1;
+  const iso = (x, label) => {
+    if (!x) return null;
+    const t = Date.parse(x);
+    return Number.isFinite(t) ? new Date(t).toISOString() : { error: `${label} geçersiz` };
+  };
+  const startsAt = iso(v?.startsAt, 'Başlangıç');
+  const endsAt = iso(v?.endsAt, 'Bitiş');
+  if (startsAt?.error) return startsAt;
+  if (endsAt?.error) return endsAt;
+  if (v.scope === 'special' && (!startsAt || !endsAt)) return { error: 'Özel dönem görevinin başlangıcı ve bitişi olmalı' };
+  if (startsAt && endsAt && endsAt <= startsAt) return { error: 'Bitiş başlangıçtan sonra olmalı' };
+  if (v.scope === 'family' && out.akp) return { error: 'Ortak görev kişiye katkı puanı vermez: AKP 0 olsun, birlik puanı (ABP) yazın' };
+  if (!out.akp && !out.abp) return { error: 'Görevin bir ödülü olmalı (katkı ya da birlik puanı)' };
+  const { sort, ...rest } = out;
+  return { ...rest, startsAt, endsAt, active: v.active !== false, sort };
+}
+/** The body that switches a task on or off: the task as it is (the app writes all of it), `active` flipped. */
+export function toggleBody(t) {
+  const { id, name, description, scope, metric, goal, each, akp, abp, minMembers, startsAt, endsAt, sort } = t;
+  return { id, name, description: description ?? '', scope, metric, goal, each, akp, abp, minMembers, startsAt: startsAt ?? null, endsAt: endsAt ?? null, active: !t.active, sort };
 }

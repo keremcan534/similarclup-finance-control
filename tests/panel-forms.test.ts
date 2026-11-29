@@ -625,7 +625,7 @@ test('Aileler: durum, içerik düzeltme ve reis atama gövdeleri; uygulamanın r
 test('Aileler sayfası: sekmeler, uçlar ve yetkiler; kişiler 12 haneli ID ile', async () => {
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
-  assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\]\]\}/);
+  assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\], \['tasks', 'Görevler'\]\]\}/);
   for (const route of ['/api/app/families/overview', '/api/app/families/detail?id=', '/api/app/families/recount', '/api/app/families/status', '/api/app/families/edit', '/api/app/families/leader', '/api/app/families/create']) assert.ok(page.includes(route), route);
   assert.ok(page.includes('get(listQuery(filter'), 'liste sunucuda aranır, sayfa sayfa');
   // Moderation (status, content) with Şikâyetler's permission; the leader and the count with Kullanıcılar'.
@@ -721,7 +721,8 @@ test('Aileler › Geçmiş: aile odası bağlama ve çıkarma (oda adıyla; odan
 test('Aileler › Sohbet sayfası: Şikâyetler yetkisiyle sekme, okuma ve gerekçeli silme uçları, Daha eski', async () => {
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
-  assert.match(page, /can\('app\.complaints'\) && html`<\$\{Tabs\} tabs=\$\{\[\['family', 'Aile'\], \['chat', 'Sohbet'\]\]\}/);
+  // The window's tabs from windowTabs(can): Sohbet only with Şikâyetler' permission (family-view's test below).
+  assert.ok(page.includes('const tabs = windowTabs(can);') && page.includes('${tabs.length > 1 && html`<${Tabs} tabs=${tabs} value=${view} onChange=${setView} />`}'));
   assert.match(page, /view === 'chat' && can\('app\.complaints'\)/);
   assert.ok(page.includes('get(chatQuery(id, before))') && page.includes('get(chatQuery(family.id, oldestLine(d.messages)))'), 'sohbet sayfa sayfa, before ile');
   assert.ok(page.includes("post('/api/app/families/chat/delete', body)"));
@@ -730,4 +731,159 @@ test('Aileler › Sohbet sayfası: Şikâyetler yetkisiyle sekme, okuma ve gerek
   assert.match(page, /rowProps=\$\{\(m\) => \(m\.deleted \? \{ class: 'muted' \} : \{\}\)\}/, 'silinen satır gri');
   assert.ok(page.includes('<audio controls preload="none" src=${l.voice.src}'), 'sesli mesaj dinlenir');
   for (const label of ['Daha eski', 'Mesajı sil', 'Gerekçe *', 'Sohbette mesaj yok']) assert.ok(page.includes(label), label);
+});
+
+// Aile Faz 3 (the app's family-score.mjs): a family's points as staff see them (its level, every movement with its
+// source, the ones taken back), a correction and a movement taken back with the app's checks; Görev merkezi's tasks.
+test('Aileler › Puanlar: sekmeler, seviye ve sonraki adım, hareketler (kim, kaynak, puanlar, geri alınan), Geri al ve gerekçe', () => {
+  const can = (...have: string[]) => (p: string) => have.includes(p);
+  assert.deepEqual(family.windowTabs(can('app.users')).map(([k]: [string]) => k), ['family', 'score']);
+  assert.deepEqual(family.windowTabs(can('app.users', 'app.complaints')).map(([, l]: [string, string]) => l), ['Aile', 'Sohbet', 'Puanlar']);
+  assert.deepEqual(family.windowTabs(can('app.complaints')).map(([k]: [string]) => k), ['family', 'chat'], 'Sohbet yalnız Şikâyetler yetkisiyle');
+  assert.equal(family.scoreQuery('12'), '/api/app/families/score?id=12');
+  assert.equal(family.scoreQuery('12', '901'), '/api/app/families/score?id=12&before=901');
+
+  // levelOfXp spread over the family: its `name` is the level's name (the family's own is the window's).
+  const f = { id: '12', name: 'Güçlenen Aile', xp: 16_250, abp: 90, seededAt: '2026-11-29T09:00:00.000Z', level: 3, capacity: 50, from: 15_000, next: 35_000, nextName: 'Köklü Aile', on: true };
+  assert.deepEqual(family.scoreSummary(f), {
+    level: 'Lv.3',
+    levelName: 'Güçlenen Aile · 50 üye kapasite',
+    xp: '16.250',
+    nextStep: 'Lv.4 Köklü Aile: 35.000 AXP · 18.750 kaldı',
+    abp: '90',
+    seeded: 'Geçiş deneyimi yazıldı: 29.11.2026 12:00',
+    off: '',
+  });
+  const top = family.scoreSummary({ ...f, level: 10, name: 'Similar Hanedanı', next: null, nextName: null, seededAt: null, on: false });
+  assert.equal(top.nextStep, 'En üst seviye');
+  assert.equal(top.seeded, '');
+  assert.equal(top.off, 'Yeni seviyeler kapalı — Canlı ayarlar › Aile gelişimi');
+
+  assert.deepEqual([5, -500, 0, null, 12_000].map(family.signed), ['+5', '−500', '—', '—', '+12.000']);
+  const ayse = { name: 'Ayşe', no: '104829301457' };
+  const staff = { name: 'Finance Control', no: '100000000001' };
+  const chat = { id: '902', metric: 'chat', label: 'Geçerli sohbet mesajı', person: ayse, akp: 5, axp: 5, abp: 0, at: '2026-11-29T14:05:00.000Z', actor: null, reason: null, reversed: null };
+  assert.equal(family.scoreWho(chat), 'Ayşe (ID 104829301457)');
+  assert.equal(family.scoreNote(chat), '');
+  const fix = { id: '901', metric: 'staff', label: 'Yönetim düzeltmesi', person: null, akp: 0, axp: -500, abp: 0, at: '2026-11-29T14:00:00.000Z', actor: staff, reason: 'Hileli sohbet', reversed: { at: '2026-11-29T15:00:00.000Z', reason: 'Yanlış aile' } };
+  assert.equal(family.scoreWho(fix), 'Aile', 'kişisi olmayan hareket ailenin');
+  assert.equal(family.scoreNote(fix), 'Hileli sohbet · yapan: Finance Control (ID 100000000001)');
+  assert.equal(family.reversedText(fix), 'Geri alındı · 29.11.2026 18:00 · Yanlış aile');
+  assert.equal(family.reversedText(chat), '');
+  const shared = { id: '903', metric: 'task', label: 'Görev tamamlama', person: null, akp: 0, axp: 0, abp: 50, actor: ayse, reason: null, reversed: null };
+  assert.equal(family.scoreNote(shared), 'ödülü alan: Ayşe (ID 104829301457)', 'ortak görevin ödülünü alan');
+  const seed = { id: '1', metric: 'seed', label: 'Geçiş: başlangıç deneyimi', person: null, akp: 0, axp: 15_000, abp: 0, actor: null, reason: 'Geçiş: 42 üye için başlangıç deneyimi', reversed: null };
+  assert.equal(family.scoreNote(seed), 'Geçiş: 42 üye için başlangıç deneyimi');
+
+  // Geri al: the page's staff, on a movement not taken back yet; the reason as the app checks it.
+  assert.equal(family.mayReverse(chat, true), true);
+  assert.equal(family.mayReverse(fix, true), false, 'geri alınmışta Geri al yok');
+  assert.equal(family.mayReverse(chat, false), false, 'yetkisiz ya da kapanmış aile: Geri al yok');
+  assert.deepEqual(family.reverseBody('902', '  Tekrar eden mesajlar  '), { event: '902', reason: 'Tekrar eden mesajlar' });
+  assert.equal(family.reverseBody('902', 'ab').error, 'Gerekçe 3–300 karakter olmalı');
+  assert.equal(family.reverseBody('902', 'x'.repeat(301)).error, 'Gerekçe 3–300 karakter olmalı');
+  assert.equal(family.reverseBody('902').error, 'Gerekçe 3–300 karakter olmalı', 'gerekçe zorunlu');
+});
+
+test('Aileler › Puan düzelt: AXP, ABP, üyenin ID’si ve AKP; eksi düşürür; uygulamanın reddedeceği önce sayfada söylenir', () => {
+  assert.deepEqual(['', ' ', '500', '−500', '-500', '+20', '1.000', '-1.000.000', '1.5', '1,5', 'on', '10.00'].map(family.intOf), [null, null, 500, -500, -500, 20, 1000, -1_000_000, NaN, NaN, NaN, NaN]);
+  assert.deepEqual(family.correctBody('12', { axp: '−500', abp: '', user: '', akp: '', reason: ' Hileli sohbet ' }), { id: '12', axp: -500, reason: 'Hileli sohbet' }, 'yalnız yazılan puan gider');
+  assert.deepEqual(family.correctBody('12', { axp: '20', abp: '50', user: '1048 2930 1457', akp: '20', reason: 'Etkinlik ödülü' }), { id: '12', axp: 20, abp: 50, akp: 20, user: '104829301457', reason: 'Etkinlik ödülü' });
+  assert.deepEqual(family.correctBody('12', { axp: '100', user: 'ID: 104829301457', reason: 'Düzeltme' }), { id: '12', axp: 100, user: '104829301457', reason: 'Düzeltme' }, 'AKP olmadan da kişiye yazılır');
+  assert.deepEqual(family.correctBody('12', { abp: '-10.000.000', reason: 'Sınır' }), { id: '12', abp: -10_000_000, reason: 'Sınır' });
+  assert.match(family.correctBody('12', { reason: 'Boş' }).error, /Değiştirilecek bir puan yazın/);
+  assert.match(family.correctBody('12', { axp: '0', abp: '0', reason: 'Sıfır' }).error, /Değiştirilecek bir puan yazın/);
+  assert.equal(family.correctBody('12', { akp: '20', reason: 'Kime?' }).error, 'Katkı puanı (AKP) bir üyeye yazılır: üyenin 12 haneli ID’sini yazın');
+  assert.equal(family.correctBody('12', { akp: '20', user: '777', reason: 'Özel ID' }).error, 'Üyenin profilindeki 12 haneli ID’yi yazın (yalnızca rakamlar)', 'uygulama üyeyi 12 haneli ID ile bulur');
+  assert.equal(family.correctBody('12', { axp: '10.000.001', reason: 'Çok' }).error, 'AXP −10.000.000 ile 10.000.000 arasında tam sayı olmalı');
+  assert.equal(family.correctBody('12', { abp: '1,5', reason: 'Ondalık' }).error, 'ABP −10.000.000 ile 10.000.000 arasında tam sayı olmalı');
+  assert.equal(family.correctBody('12', { axp: '5', reason: 'ab' }).error, 'Gerekçe 3–300 karakter olmalı');
+  // The totals never go below 0 (as the app keeps them).
+  assert.deepEqual(family.afterCorrect({ xp: 300, abp: 10 }, { axp: -500, abp: 5 }), { xp: 0, abp: 15 });
+  assert.equal(family.correctDone({ axp: 500, akp: -20 }), 'Puan düzeltildi: AXP +500 · AKP −20');
+});
+
+test('Aileler › Görevler: tür, ölçü, hedef, ödül, tarihler, durum; form ve gövde (uygulamanın denetimi önce sayfada); aç/kapat', () => {
+  assert.deepEqual(family.TASK_SCOPES.map(([k, l]: [string, string]) => `${k}:${l}`), ['daily:Günlük', 'weekly:Haftalık', 'family:Ortak (aile)', 'special:Özel dönem']);
+  // The app's TASK_METRICS, each with its name.
+  assert.deepEqual(family.TASK_METRICS.map(([k]: [string]) => k), ['visit', 'chat', 'room_min', 'peers', 'voice_sec', 'gift_coins', 'members', 'members_chat', 'members_visit']);
+  assert.equal(family.taskMetricText('voice_sec'), 'Aile üyeleriyle konuşma (saniye)');
+  assert.equal(family.taskMetricText('yeni_olcu'), 'yeni_olcu');
+  assert.deepEqual(['daily', 'weekly', 'family', 'special', 'aylik'].map(family.taskScopeText), ['Günlük', 'Haftalık', 'Ortak (aile)', 'Özel dönem', 'aylik']);
+  const metrics = ['visit', 'chat', 'room_min', 'members', 'yeni_olcu'];
+  assert.deepEqual(family.metricOptions(metrics, 'daily').map(([k]: [string]) => k), ['visit', 'chat', 'room_min', 'yeni_olcu'], 'üye sayan ölçü yalnız ortak görevde');
+  assert.deepEqual(family.metricOptions(metrics, 'family').map(([k]: [string]) => k), metrics);
+  assert.equal(family.metricOptions([], 'daily').length, 6, 'liste gelmezse sayfanınki');
+
+  const ortak = { id: 'ortak-oda', name: 'Birlikte odada', description: 'Bugün 10 farklı üye aile odasında 10 dakika kalsın', scope: 'family', metric: 'members', goal: 10, each: 10, akp: 0, abp: 50, minMembers: 5, startsAt: null, endsAt: null, active: true, sort: 70 };
+  assert.equal(family.goalText(ortak), '10 üye (her biri en az 10 dakika)');
+  assert.equal(family.goalText({ metric: 'members_chat', goal: 15, each: 1 }), '15 üye');
+  assert.equal(family.goalText({ metric: 'gift_coins', goal: 5000, each: 1 }), '5.000 jeton');
+  assert.equal(family.rewardText(ortak), '50 ABP');
+  assert.equal(family.rewardText({ akp: 20, abp: 0 }), '20 AKP');
+  assert.equal(family.rewardText({ akp: 30, abp: 1000 }), '30 AKP · 1.000 ABP');
+  assert.equal(family.datesText(ortak), 'süresiz');
+  assert.equal(family.datesText({ startsAt: '2026-12-20T07:00:00.000Z', endsAt: '2026-12-23T21:00:00.000Z' }), '20.12.2026 10:00 – 24.12.2026 00:00');
+  assert.equal(family.datesText({ startsAt: '2026-12-20T07:00:00.000Z' }), '20.12.2026 10:00 sonra');
+  assert.equal(family.datesText({ endsAt: '2026-12-23T21:00:00.000Z' }), '24.12.2026 00:00 kadar');
+  const now = Date.parse('2026-11-29T12:00:00.000Z');
+  assert.deepEqual(family.taskState(ortak, now), ['Açık', 'ok']);
+  assert.equal(family.taskState({ ...ortak, active: false }, now)[0], 'Kapalı');
+  assert.equal(family.taskState({ ...ortak, startsAt: '2026-12-20T07:00:00.000Z' }, now)[0], 'Başlamadı');
+  assert.equal(family.taskState({ ...ortak, endsAt: '2026-11-29T11:00:00.000Z' }, now)[0], 'Bitti');
+
+  // The form from a task and back: every field (the app writes the whole task).
+  const form = family.taskForm(ortak);
+  assert.deepEqual(form, { id: 'ortak-oda', name: 'Birlikte odada', description: ortak.description, scope: 'family', metric: 'members', goal: '10', each: '10', akp: '0', abp: '50', minMembers: '5', startsAt: '', endsAt: '', active: true, sort: '70' });
+  assert.deepEqual(family.taskBody(form), ortak);
+  assert.deepEqual(family.taskForm(null), family.NEW_TASK);
+  // A dated task: the dates as ISO times (the form's datetime-local values are read in the browser's time).
+  const bayram = { ...family.NEW_TASK, id: ' Ozel-Bayram ', name: 'Bayram buluşması', scope: 'special', metric: 'room_min', goal: '60', akp: '30', abp: '20', startsAt: '2026-12-20T07:00:00.000Z', endsAt: '2026-12-23T21:00:00.000Z', sort: '90' };
+  assert.deepEqual(family.taskBody(bayram), { id: 'ozel-bayram', name: 'Bayram buluşması', description: '', scope: 'special', metric: 'room_min', goal: 60, each: 1, akp: 30, abp: 20, minMembers: 0, startsAt: '2026-12-20T07:00:00.000Z', endsAt: '2026-12-23T21:00:00.000Z', active: true, sort: 90 });
+  assert.equal(family.taskBody({ ...bayram, endsAt: '' }).error, 'Özel dönem görevinin başlangıcı ve bitişi olmalı');
+  assert.equal(family.taskBody({ ...bayram, endsAt: '2026-12-20T07:00:00.000Z' }).error, 'Bitiş başlangıçtan sonra olmalı');
+  assert.equal(family.taskBody({ ...bayram, startsAt: 'yarın' }).error, 'Başlangıç geçersiz');
+  assert.equal(family.taskBody({ ...form, akp: '10' }).error, 'Ortak görev kişiye katkı puanı vermez: AKP 0 olsun, birlik puanı (ABP) yazın');
+  assert.equal(family.taskBody({ ...bayram, akp: '0', abp: '0' }).error, 'Görevin bir ödülü olmalı (katkı ya da birlik puanı)');
+  assert.equal(family.taskBody({ ...bayram, scope: 'daily', metric: 'members' }).error, 'Üye sayan ölçüler yalnız ortak görevde');
+  for (const id of ['a', 'gün-1', 'x'.repeat(33)]) assert.equal(family.taskBody({ ...bayram, id }).error, 'Görev kodu 2–32 küçük harf, rakam, - ya da _ olmalı', id);
+  assert.match(family.taskBody(bayram, { taken: ['ozel-bayram'] }).error, /“ozel-bayram” kodlu bir görev var/, 'eklerken var olan kodun üstüne yazılmaz');
+  assert.equal(family.taskBody({ ...bayram, name: 'B' }).error, 'Görev adı 2–60 karakter olmalı');
+  assert.equal(family.taskBody({ ...bayram, description: 'x'.repeat(201) }).error, 'Açıklama en çok 200 karakter olmalı');
+  assert.equal(family.taskBody({ ...bayram, scope: 'aylik' }).error, 'Görevin türünü seçin');
+  assert.equal(family.taskBody({ ...bayram, goal: '' }).error, 'Hedef yazın');
+  assert.equal(family.taskBody({ ...bayram, goal: '0' }).error, 'Hedef 1–1.000.000 arasında tam sayı olmalı');
+  assert.equal(family.taskBody({ ...bayram, akp: '1001' }).error, 'Katkı puanı ödülü (AKP) 0–1.000 arasında tam sayı olmalı');
+  assert.equal(family.taskBody({ ...bayram, abp: '-5' }).error, 'Birlik puanı ödülü (ABP) 0–100.000 arasında tam sayı olmalı');
+  assert.equal(family.taskBody({ ...bayram, minMembers: '' }).minMembers, 0, 'boş: uygulamanın varsayılanı');
+  assert.equal(family.taskBody({ ...bayram, each: '7' }).each, 1, 'kişi başı hedef yalnız üye sayan ölçüde');
+  assert.equal(family.taskBody({ ...bayram, active: false }).active, false);
+
+  // The type changes the form: a shared task gives no AKP; a members' metric stays only in a shared task.
+  const toShared = family.withScope({ ...form, scope: 'daily', akp: '20', metric: 'chat' }, 'family', metrics);
+  assert.deepEqual([toShared.scope, toShared.akp, toShared.metric], ['family', '0', 'chat']);
+  const back = family.withScope(form, 'daily', metrics);
+  assert.deepEqual([back.scope, back.metric, back.akp], ['daily', 'visit', '0']);
+
+  // Switching on or off sends the task as it is.
+  assert.deepEqual(family.toggleBody(ortak), { ...ortak, active: false });
+  assert.deepEqual(family.toggleBody({ ...ortak, active: false, description: undefined }), { ...ortak, description: '', active: true });
+});
+
+test('Aileler › Puanlar ve Görevler sayfası: Kullanıcılar yetkisiyle sekmeler, uçlar, Daha eski, Geri al, Puan düzelt, görev formu', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
+  assert.match(page, /view === 'score' && can\('app\.users'\)/);
+  assert.match(page, /const may = can\('app\.users'\) && live;/, 'kapanmış ailede düzeltme ve geri alma yok');
+  assert.ok(page.includes('get(scoreQuery(id, before))') && page.includes('get(scoreQuery(family.id, oldestLine(d.events)))'), 'hareketler sayfa sayfa, before ile');
+  assert.ok(page.includes("post('/api/app/families/score', body)") && page.includes('correctBody(family.id, v)'), 'düzeltme gönderilmeden önce sayfada denetlenir');
+  assert.ok(page.includes("post('/api/app/families/score/reverse', body)") && page.includes('reverseBody(event.id, reason)'));
+  assert.match(page, /mayReverse\(e, may\) \? html`<\$\{Button\} kind="ghost" onClick=\$\{\(\) => setForm\(\{ kind: 'reverse', event: e \}\)\}>Geri al</);
+  assert.match(page, /rowProps=\$\{\(e\) => \(e\.reversed \? \{ class: 'muted' \} : \{\}\)\}/, 'geri alınan hareket gri');
+  assert.ok(page.includes("useApi('/api/app/families/tasks')") && page.includes("post('/api/app/families/tasks', body)") && page.includes("post('/api/app/families/tasks', toggleBody(task))"));
+  assert.ok(page.includes('taskBody(v, { taken: task ? [] : tasks.map((x) => x.id) })'), 'eklerken var olan kodun üstüne yazılmaz');
+  assert.ok(page.includes('type="datetime-local" value=${v.startsAt}') && page.includes('type="datetime-local" value=${v.endsAt}') && page.includes('taskForm(task, toLocal)'), 'tarihler datetime-local');
+  for (const label of ['Puan hareketleri', 'Puan düzelt', 'Daha eski', 'Gerekçe / yapan', 'Puan hareketi yok', '+ Görev ekle', 'En az üye', 'Tarihler', 'Görev yok']) assert.ok(page.includes(label), label);
+  // A person is their name and 12-digit ID: no account id is printed.
+  assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event)\.id\}/);
 });
