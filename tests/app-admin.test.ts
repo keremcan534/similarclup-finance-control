@@ -157,6 +157,28 @@ const fakeApp = createServer(async (req, res) => {
       path: url.pathname + url.search,
     });
   }
+  // The collection and Birlik Anıtı (the app's family-eco.mjs, Aile Faz 5): a family piece from an Anıt stage for 30
+  // days, a member's title that stays; a family's months (stages with when) and what it holds (one taken back).
+  if (req.method === 'GET' && url.pathname === '/api/admin/families/items') {
+    return json(200, {
+      items: [
+        { id: 'anit-kule', kind: 'chat_theme', kindName: 'Sohbet teması', scope: 'family', name: 'Işık Kulesi', description: 'Birlik Anıtı’nın dördüncü aşaması (30 gün)', art: 'bolt', colors: ['#3DD6C6', '#2A7FFF'], source: 'monument', requirement: 4, days: 30, keeps: false, active: true, sort: 100 },
+        { id: 'unvan-sadik', kind: 'title', kindName: 'Unvan', scope: 'member', name: 'Sadık Üye', description: 'Kişisel Lv.3', art: 'heart', colors: ['#FF5FA2', '#7C5CFF'], source: 'member_level', requirement: 3, days: null, keeps: true, active: true, sort: 200 },
+      ],
+      kinds: { badge: 'Rozet', frame: 'Çerçeve', chat_theme: 'Sohbet teması', medal: 'Madalya', title: 'Unvan', cover: 'Kapak', room_theme: 'Oda teması', entry: 'Giriş efekti', emoji: 'Emoji' },
+      path: url.pathname + url.search,
+    });
+  }
+  if (req.method === 'GET' && url.pathname === '/api/admin/families/monument') {
+    return json(200, {
+      seasons: [{ season: '2026-11-01', points: 7_250, stage: 4, reached: { 1: '2026-11-03T18:00:00.000Z', 2: '2026-11-09T20:00:00.000Z', 3: '2026-11-17T19:00:00.000Z', 4: '2026-11-28T21:00:00.000Z' } }],
+      owned: [
+        { item: { id: 'anit-kule', kind: 'chat_theme', kindName: 'Sohbet teması', scope: 'family', name: 'Işık Kulesi', art: 'bolt', colors: ['#3DD6C6', '#2A7FFF'], source: 'monument', requirement: 4, days: 30, keeps: false, active: true, sort: 100 }, since: '2026-11-28T21:00:00.000Z', until: '2026-12-28T21:00:00.000Z', revoked: null, source: '2026-11-01:4' },
+        { item: { id: 'eski-parca' }, since: '2026-11-01T10:00:00.000Z', until: null, revoked: '2026-11-02T10:00:00.000Z', source: 'staff' },
+      ],
+      path: url.pathname + url.search,
+    });
+  }
   // The other admin routes (Para çekme, Ajans ödemeleri, İadeler, Şanslı, Canlı ayarlar, raporlar): an echo.
   if (url.pathname.startsWith('/api/admin/')) return json(200, { ok: true, path: url.pathname + url.search });
   json(404, { error: 'Bulunamadı' });
@@ -991,6 +1013,88 @@ test('Aile Mücadelesi: liste, itiraz kararı (geçerli / geçersiz) ve durdurma
     ['/api/app/families/challenges/resolve', { id: '99', outcome: 'void', reason: 'Yok' }, 404, 'Bu mücadele yok'],
     ['/api/app/families/challenges/resolve', { id: '7', outcome: 'void', reason: 'ab' }, 400, 'Gerekçe 3–300 harf olmalı'],
     ['/api/app/families/challenges/cancel', writes[2][1], 409, 'Bu mücadele zaten bitti; sonucuna karar verilebilir'],
+  ] as const) {
+    refuse = { status, error };
+    const no = await call('POST', p, body, users);
+    refuse = null;
+    assert.equal(no.status, status, p);
+    assert.equal(no.json.error, error, p);
+  }
+});
+
+// Aile Faz 5: the collection (its pieces; one given to a family or taken back) and Birlik Anıtı are the family
+// programme's own running as its points and challenges: the page's staff (Kullanıcılar), not Şikâyetler' alone.
+test('Aile koleksiyonu ve Birlik Anıtı: parçalar, ekleme ve değiştirme, parça verme ve geri alma, ailenin Anıtı Kullanıcılar yetkisiyle; yazmalar denetim kaydında; ret cümlesi aynen', async () => {
+  for (const [method, path] of [
+    ['GET', '/api/admin/families/items'],
+    ['POST', '/api/admin/families/items'],
+    ['POST', '/api/admin/families/items/grant'],
+    ['POST', '/api/admin/families/items/revoke'],
+    ['GET', '/api/admin/families/monument'],
+  ]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
+  }
+  env.as('operations_manager', 'ops@test.local');
+  env.as('finance_manager', 'fin@test.local');
+  env.as('read_only', 'ro@test.local');
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('aile_ekibi', 'Aile ekibi', 'platform', '[\"app.users\"]') ON CONFLICT (key) DO NOTHING");
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('sikayet_ekibi', 'Şikâyet ekibi', 'platform', '[\"app.complaints\"]') ON CONFLICT (key) DO NOTHING");
+  env.as('aile_ekibi', 'aile@test.local');
+  env.as('sikayet_ekibi', 'sikayet@test.local');
+  const [ops, fin, ro, users, complaints] = await Promise.all(['ops@test.local', 'fin@test.local', 'ro@test.local', 'aile@test.local', 'sikayet@test.local'].map(loginAs));
+
+  for (const h of [ops, users]) {
+    const r = await call('GET', '/api/app/families/items', undefined, h);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.path, '/api/admin/families/items');
+    const [kule, sadik] = r.json.items;
+    assert.deepEqual([kule.id, kule.scope, kule.source, kule.requirement, kule.days, kule.colors], ['anit-kule', 'family', 'monument', 4, 30, ['#3DD6C6', '#2A7FFF']]);
+    assert.deepEqual([sadik.scope, sadik.keeps, sadik.days], ['member', true, null]);
+    assert.equal(r.json.kinds.chat_theme, 'Sohbet teması');
+  }
+  for (const p of ['/api/app/families/monument?id=12']) {
+    for (const h of [ops, users]) {
+      const r = await call('GET', p, undefined, h);
+      assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
+      assert.equal(r.json.path, '/api/admin/families/monument?id=12', 'aile uygulamaya olduğu gibi gider');
+      assert.deepEqual([r.json.seasons[0].season, r.json.seasons[0].stage, r.json.seasons[0].reached['4']], ['2026-11-01', 4, '2026-11-28T21:00:00.000Z']);
+      assert.deepEqual([r.json.owned[0].item.id, r.json.owned[0].source, r.json.owned[1].revoked], ['anit-kule', '2026-11-01:4', '2026-11-02T10:00:00.000Z']);
+    }
+  }
+  for (const p of ['/api/app/families/items', '/api/app/families/monument?id=12']) {
+    for (const h of [fin, ro, complaints]) assert.equal((await call('GET', p, undefined, h)).status, 403, p);
+  }
+
+  const piece = { id: 'rozet-bayram', kind: 'badge', scope: 'family', name: 'Bayram Rozeti', description: 'Bayram haftasında yönetimden', art: '🎉', colors: ['#F6BD60', '#FF5FA2'], source: 'staff', requirement: 0, days: 7, keeps: false, active: true, sort: 300 };
+  const writes = [
+    ['/api/app/families/items', piece],
+    ['/api/app/families/items', { ...piece, active: false }],
+    ['/api/app/families/items/grant', { id: '12', item: 'rozet-bayram', reason: 'Bayram etkinliğinin birincisi' }],
+    ['/api/app/families/items/revoke', { id: '12', item: 'anit-kule', reason: 'Anıt puanı hileyle toplandı' }],
+  ] as const;
+  for (const [p, body] of writes) {
+    for (const [h, who] of [[ops, 'ops@test.local'], [users, 'aile@test.local']] as const) {
+      const r = await call('POST', p, body, h);
+      assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
+      assert.equal(seen.at(-1)!.path, `/api/admin${p.slice('/api/app'.length)}`);
+      assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+      assert.equal(seen.at(-1)!.user.email, who);
+      const log = env.db.get('SELECT actor, after FROM audit_logs WHERE action = ? ORDER BY id DESC LIMIT 1', `app${p.slice('/api/app'.length).replace(/\//g, '.')}`)!;
+      assert.ok(log.actor.includes(who), p);
+      assert.deepEqual(JSON.parse(log.after).body, body);
+    }
+    for (const h of [fin, ro, complaints]) assert.equal((await call('POST', p, body, h)).status, 403, p);
+  }
+  for (const action of ['app.families.items', 'app.families.items.grant', 'app.families.items.revoke']) assert.ok(env.db.get('SELECT 1 FROM audit_logs WHERE action = ?', action), action);
+
+  // The app's refusals come back with its own sentence.
+  for (const [p, body, status, error] of [
+    ['/api/app/families/items', { ...piece, scope: 'member', source: 'staff' }, 409, 'Bir parçanın ailenin mi kişinin mi olduğu değişmez; yeni parça ekle'],
+    ['/api/app/families/items', { ...piece, source: 'chest', requirement: 7 }, 400, 'Sandık parçasının koşulu sandık türüdür (1–4)'],
+    ['/api/app/families/items/grant', writes[2][1], 409, 'Bu parça ailede zaten var'],
+    ['/api/app/families/items/grant', { ...writes[2][1], item: 'unvan-sadik' }, 404, 'Bu aile parçası yok'],
+    ['/api/app/families/items/revoke', writes[3][1], 404, 'Bu parça ailede yok'],
+    ['/api/app/families/items/revoke', { ...writes[3][1], reason: 'ab' }, 400, 'Gerekçe 3–300 harf olmalı'],
   ] as const) {
     refuse = { status, error };
     const no = await call('POST', p, body, users);

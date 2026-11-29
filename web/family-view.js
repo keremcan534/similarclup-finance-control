@@ -8,6 +8,9 @@
 // with its source), a correction by staff and a movement taken back; the task definitions of Görev merkezi.
 // Aile Faz 4 (the app's family-compete.mjs): Aile Mücadelesi between two families as staff see it (status, days,
 // score and its parts, a dispute and who wrote it), a result kept or voided and a challenge stopped, with a reason.
+// Aile Faz 5 (the app's family-eco.mjs): the collection's pieces (the family's and the members': where each comes from,
+// for how long, whether a member keeps it), a piece given to a family or taken back with a reason, and a family's
+// Birlik Anıtı months (its points and the stages reached, when).
 // People are shown by their 12-digit ID, never by the account's internal id.
 
 /** The five ranks, highest first (the app's family-rules.mjs FAMILY_RANKS). */
@@ -339,9 +342,13 @@ export function chatDeleteBody(id, message, reason) {
 }
 
 // ---- Puanlar (the app's family-score.mjs GET/POST /api/admin/families/score, …/score/reverse; Aile Faz 3) -----------
-/** The window's tabs: Aile always, Sohbet with Şikâyetler's permission, Puanlar with Kullanıcılar' (the page's own). */
+/**
+ * The window's tabs: Aile always, Sohbet with Şikâyetler's permission; Puanlar and Koleksiyon ve Anıt (Aile Faz 5) with
+ * Kullanıcılar' (the page's own).
+ */
 export function windowTabs(can) {
-  return [['family', 'Aile'], can('app.complaints') && ['chat', 'Sohbet'], can('app.users') && ['score', 'Puanlar']].filter(Boolean);
+  const users = can('app.users');
+  return [['family', 'Aile'], can('app.complaints') && ['chat', 'Sohbet'], users && ['score', 'Puanlar'], users && ['collection', 'Koleksiyon ve Anıt']].filter(Boolean);
 }
 /** A page of the family's score movements, newest first, 100 at a time; `before`: the oldest shown, for the older ones. */
 export function scoreQuery(id, before) {
@@ -718,3 +725,291 @@ export function stopBody(id, reason) {
 }
 /** The toast after a decision. */
 export const challengeDone = (kind) => ({ keep: 'Sonuç geçerli sayıldı', void: 'Mücadele geçersiz sayıldı; ödülleri geri alındı', cancel: 'Mücadele durduruldu' })[kind] ?? 'Kaydedildi';
+
+// ---- Koleksiyon ve Birlik Anıtı (the app's family-eco.mjs GET/POST /api/admin/families/items, …/items/grant,
+// …/items/revoke, GET …/families/monument; Aile Faz 5) ------------------------------------------------------------------
+/** [kind, name] (the app's KIND_NAME); the list's own `kinds` answer is read first. */
+export const ITEM_KINDS = [
+  ['badge', 'Rozet'],
+  ['frame', 'Çerçeve'],
+  ['chat_theme', 'Sohbet teması'],
+  ['medal', 'Madalya'],
+  ['title', 'Unvan'],
+  ['cover', 'Kapak'],
+  ['room_theme', 'Oda teması'],
+  ['entry', 'Giriş efekti'],
+  ['emoji', 'Emoji'],
+];
+/** A kind's name: the app's answer (`kinds`), the page's list, or the code. */
+export const itemKindText = (k, kinds) => kinds?.[k] ?? ITEM_KINDS.find(([x]) => x === k)?.[1] ?? k ?? '—';
+/** The kinds the form offers: the app's list when it answers one (a kind it adds later too), else the page's. */
+export const kindOptions = (kinds) => (kinds && typeof kinds === 'object' && Object.keys(kinds).length ? Object.entries(kinds) : ITEM_KINDS);
+/** What each holder wears (the app's SLOTS): a family its badge, frame, chat theme and medal; a member a title and medal. */
+const SLOTS = { family: ['badge', 'frame', 'chat_theme', 'medal'], member: ['title', 'medal'] };
+/** Whether its holder (`scope`) can wear a piece of `kind` yet; the other kinds are held, not worn. */
+export const wearable = (kind, scope) => !!SLOTS[scope]?.includes(kind);
+/** What a holder wears, in words: "Rozet, Çerçeve, Sohbet teması, Madalya". */
+export const slotsText = (scope) => (SLOTS[scope] ?? []).map((k) => itemKindText(k)).join(', ');
+
+/** [scope, name, what it means]. */
+export const ITEM_SCOPES = [
+  ['family', 'Aile', 'Ailenin parçası: ailenin profiline takılır (Aile yetkileri: profil).'],
+  ['member', 'Kişi', 'Üyenin kendi parçası: üye kendisi takar.'],
+];
+export const itemScopeText = (s) => ITEM_SCOPES.find(([k]) => k === s)?.[1] ?? s ?? '—';
+
+/** Aile Hazinesi's chests (the app's CHEST_TIERS): [tier, name]. Their prices in union points are Canlı ayarlar'. */
+export const CHESTS = [
+  [1, 'Bronz Sandık'],
+  [2, 'Gümüş Sandık'],
+  [3, 'Altın Sandık'],
+  [4, 'Elmas Sandık'],
+];
+export const chestText = (t) => CHESTS.find(([k]) => k === Number(t))?.[1] ?? `${t}. sandık`;
+/** Birlik Anıtı's five stages (the app's MONUMENT_STAGES): [n, name]. Their goals and rewards are Canlı ayarlar'. */
+export const STAGES = [
+  [1, 'Temel Taşı'],
+  [2, 'Birlik Sütunları'],
+  [3, 'Aile Mührü'],
+  [4, 'Işık Kulesi'],
+  [5, 'Birlik Anıtı'],
+];
+export const stageText = (n) => STAGES.find(([k]) => k === Number(n))?.[1] ?? (Number(n) ? `${n}. aşama` : 'Henüz aşama yok');
+
+/** Where a piece comes from (the app's itemOf sources, per holder): [source, scope, name, how it is given]. */
+export const ITEM_SOURCES = [
+  ['level', 'family', 'Aile seviyesi', 'Aile bu seviyeye ulaşınca, dakikalık sayımda; ailede kalır.'],
+  ['week', 'family', 'Haftalık sıralama', 'Haftayı bu sıraya kadar bitiren aileye, hafta kapanınca (haftanın ilk üçü ödüllendirilir).'],
+  ['challenge', 'family', 'Aile Mücadelesi', 'Aile Mücadelesini kazanan aileye.'],
+  ['monument', 'family', 'Birlik Anıtı', 'Ayın Birlik Anıtı’nda bu aşamayı tamamlayan aileye.'],
+  ['chest', 'family', 'Aile Hazinesi', 'Hazinede bu sandığı açan aileye: her açılışta o sandığın parçalarından ailede olmayan sıradaki (Sıra küçük önce).'],
+  ['staff', 'family', 'Yönetim', 'Yalnız yönetim verir: ailenin penceresi › Koleksiyon ve Anıt › Parça ver.'],
+  ['member_level', 'member', 'Kişisel seviye', 'Üye ailedeki kişisel seviyesine (katkı puanıyla) ulaşınca, dakikalık sayımda.'],
+  ['staff', 'member', 'Yönetim', 'Yalnız yönetim verir (kişiye parça vermek panelde henüz yok).'],
+];
+/** The sources a holder's piece may have: [source, name, how]. */
+export const sourceOptions = (scope) => ITEM_SOURCES.filter(([, s]) => s === scope).map(([k, , name, how]) => [k, name, how]);
+const sourceOf = (source, scope) => ITEM_SOURCES.find(([k, s]) => k === source && (!scope || s === scope));
+/**
+ * The requirement per source: [min, max, the error]; a challenge's and staff's pieces have none (sent as 0). A week's
+ * place goes up to 3: the app rewards only the week's first three, so a higher one would read the same as 3.
+ */
+const REQUIREMENT = {
+  level: [0, 100, 'Aile seviyesi 0–100 arasında tam sayı olmalı'],
+  member_level: [0, 100, 'Kişisel seviye 0–100 arasında tam sayı olmalı'],
+  week: [1, 3, 'Haftalık parçanın koşulu sıradır: 1–3 (haftanın ilk üçü ödüllendirilir)'],
+  monument: [1, 5, 'Anıt parçasının koşulu aşamadır (1–5)'],
+  chest: [1, 4, 'Sandık parçasının koşulu sandık türüdür (1–4)'],
+};
+export const hasRequirement = (source) => Object.hasOwn(REQUIREMENT, source);
+/** The requirement the form starts with when a source is picked. */
+const FIRST_REQUIREMENT = { level: '2', member_level: '3', week: '3', monument: '1', chest: '1' };
+
+/**
+ * Where it comes from, with its requirement: "Aile seviyesi · Lv.3", "Haftalık sıralama · ilk 3", "Birlik Anıtı ·
+ * 4. aşama: Işık Kulesi", "Aile Hazinesi · Altın Sandık", "Aile Mücadelesi · kazanan", "Yönetim verir".
+ */
+export function sourceText(x) {
+  const r = Number(x?.requirement ?? 0);
+  switch (x?.source) {
+    case 'level':
+      return `Aile seviyesi · Lv.${r}`;
+    case 'member_level':
+      return `Kişisel seviye · Lv.${r}`;
+    case 'week':
+      return r === 1 ? 'Haftalık sıralama · birinci' : `Haftalık sıralama · ilk ${r}`;
+    case 'challenge':
+      return 'Aile Mücadelesi · kazanan';
+    case 'monument':
+      return `Birlik Anıtı · ${r}. aşama: ${stageText(r)}`;
+    case 'chest':
+      return `Aile Hazinesi · ${chestText(r)}`;
+    case 'staff':
+      return 'Yönetim verir';
+    default:
+      return x?.source ?? '—';
+  }
+}
+/** How long it lasts once given: "30 gün" or "Kalıcı". */
+export const itemDaysText = (x) => (x?.days ? `${Number(x.days).toLocaleString('tr-TR')} gün` : 'Kalıcı');
+/** A member's piece after they leave the family it came from: "kalır" or "gider"; '' for a family's. */
+export const keepsText = (x) => (x?.scope === 'member' ? (x.keeps ? 'kalır' : 'gider') : '');
+
+/** The app's 3D icons a piece's art may name (its Icon3D, the same PNGs in web/img/icons): [name, file, label]. */
+export const ICON_ART = [
+  ['coin', 'coin.png', 'Jeton'],
+  ['diamond', 'diamond.png', 'Elmas'],
+  ['gift', 'gift.png', 'Hediye'],
+  ['crown', 'crown.png', 'Taç'],
+  ['heart', 'heart.png', 'Kalp'],
+  ['chat', 'chat.png', 'Sohbet'],
+  ['envelope', 'envelope.png', 'Zarf'],
+  ['bolt', 'bolt.png', 'Şimşek'],
+  ['mic', 'mic.png', 'Mikrofon'],
+  ['trophy', 'trophy.png', 'Kupa'],
+  ['swords', 'swords.png', 'Kılıçlar'],
+  ['tasks', 'tasks.png', 'Görevler'],
+  ['tent', 'tent.png', 'Çadır'],
+  ['briefcase', 'briefcase.png', 'Evrak çantası'],
+  ['bag', 'bag.png', 'Çanta'],
+  ['group', 'group.png', 'Grup'],
+  ['userAdd', 'user-add.png', 'Kişi ekle'],
+];
+/** A piece's picture as the page draws it: { icon, label } for an icon's name; { text } for an emoji (or a word the phone prints). */
+export function artOf(art) {
+  const a = String(art ?? '').trim();
+  const icon = ICON_ART.find(([k]) => k === a);
+  return icon ? { icon: `/img/icons/${icon[1]}`, label: icon[2], text: '' } : { icon: null, label: a, text: a || '?' };
+}
+/**
+ * The art's error ('' for none): 1–32 characters (the app's bound), an icon's name as the app spells it, or an emoji.
+ * A word that isn't an icon's name would be printed as text on the phones, so the page says so before saving it.
+ */
+export function artError(art) {
+  const a = String(art ?? '').trim();
+  if (a.length < 1 || a.length > 32) return 'Görsel: uygulamanın 3B ikonlarından birinin adı ya da bir emoji';
+  if (/[\p{L}\p{N}]/u.test(a) && !ICON_ART.some(([k]) => k === a)) return `“${a}” uygulamanın 3B ikonlarından biri değil: listeden seçin ya da bir emoji yazın`;
+  return '';
+}
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+/** The swatch's style: the piece's two colours as the app draws them (top left to bottom right); grey for a bad colour. */
+export function pieceStyle(colors, size = 36) {
+  const [a, b] = Array.isArray(colors) ? colors : [];
+  const bg = HEX.test(a ?? '') && HEX.test(b ?? '') ? `linear-gradient(135deg, ${a}, ${b})` : 'var(--surface-2)';
+  return `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.5)}px;background:${bg}`;
+}
+
+/** A new piece's form. */
+export const NEW_ITEM = { id: '', kind: 'badge', scope: 'family', name: '', description: '', art: 'trophy', colors: ['#F6BD60', '#FF5FA2'], source: 'staff', requirement: '0', days: '', keeps: false, active: true, sort: '0' };
+/** A piece's form: its numbers as typed text, its colours as the colour inputs' values (#RRGGBB). */
+export function itemForm(x) {
+  if (!x) return { ...NEW_ITEM, colors: [...NEW_ITEM.colors] };
+  const s = (v) => (v === null || v === undefined ? '' : String(v));
+  const colors = Array.isArray(x.colors) && x.colors.length === 2 && x.colors.every((c) => HEX.test(c)) ? x.colors.map((c) => c.toUpperCase()) : [...NEW_ITEM.colors];
+  return { id: x.id, kind: x.kind, scope: x.scope, name: x.name ?? '', description: x.description ?? '', art: x.art ?? '', colors, source: x.source, requirement: s(x.requirement ?? 0), days: s(x.days), keeps: !!x.keeps, active: x.active !== false, sort: s(x.sort ?? 0) };
+}
+/** The form after its source changes: the requirement that source starts with (none for a challenge's or staff's). */
+export const withSource = (v, source) => (source === v.source ? { ...v } : { ...v, source, requirement: FIRST_REQUIREMENT[source] ?? '0' });
+/** The form after its holder changes (a new piece only): a source the holder can't have becomes its first; a family's piece doesn't keep. */
+export function withItemScope(v, scope) {
+  const base = { ...v, scope, keeps: scope === 'member' ? v.keeps : false };
+  return sourceOptions(scope).some(([k]) => k === v.source) ? base : withSource(base, sourceOptions(scope)[0]?.[0] ?? 'staff');
+}
+/**
+ * POST /api/app/families/items's body from the form: every field (the app writes the whole piece), in the app's
+ * order; or { error } when the app would refuse it, keep something else without saying (a description cut at 160, a
+ * length or an order out of bounds read as kalıcı or 0), or the piece would never reach anyone (a week's place past
+ * the first three) or show as a word. `taken`: the codes there already, when adding; `was`: the piece being changed;
+ * `kinds`: the app's kinds.
+ */
+export function itemBody(v, { taken = [], was = null, kinds = null } = {}) {
+  const id = String(v?.id ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9_-]{2,32}$/.test(id)) return { error: 'Parça kodu 2–32 küçük harf, rakam, - ya da _ olmalı' };
+  if (!was && taken.includes(id)) return { error: `“${id}” kodlu bir parça var: listeden düzenleyin ya da başka bir kod yazın` };
+  const scope = v?.scope;
+  if (!ITEM_SCOPES.some(([k]) => k === scope)) return { error: 'Parça ailenin ya da kişinin olmalı' };
+  if (was && was.scope !== scope) return { error: 'Bir parçanın ailenin mi kişinin mi olduğu değişmez; yeni parça ekleyin' };
+  const kind = String(v?.kind ?? '');
+  if (!kindOptions(kinds).some(([k]) => k === kind)) return { error: 'Parçanın türünü seçin' };
+  const name = String(v?.name ?? '').trim();
+  const bad = tooLong(name, 2, 40, 'Ad');
+  if (bad) return { error: bad };
+  const description = String(v?.description ?? '').trim();
+  if (description.length > 160) return { error: 'Açıklama en çok 160 karakter olmalı' };
+  const art = String(v?.art ?? '').trim();
+  const badArt = artError(art);
+  if (badArt) return { error: badArt };
+  const colors = Array.isArray(v?.colors) ? v.colors.map((c) => String(c ?? '').toUpperCase()) : [];
+  if (colors.length !== 2 || !colors.every((c) => HEX.test(c))) return { error: 'İki renk seçin (#RRGGBB)' };
+  const source = String(v?.source ?? '');
+  if (!sourceOf(source, scope)) return { error: `Parçanın kaynağını seçin: ${sourceOptions(scope).map(([, n]) => n).join(', ')}` };
+  let requirement = 0;
+  if (hasRequirement(source)) {
+    const [min, max, message] = REQUIREMENT[source];
+    const x = intOf(v?.requirement);
+    if (!Number.isSafeInteger(x) || x < min || x > max) return { error: message };
+    requirement = x;
+  }
+  const days = intOf(v?.days);
+  if (days !== null && (!Number.isSafeInteger(days) || days < 1 || days > 365)) return { error: 'Süre 1–365 gün olmalı (boş: kalıcı)' };
+  const sort = intOf(v?.sort);
+  if (sort !== null && (!Number.isSafeInteger(sort) || sort < 0 || sort > 10_000)) return { error: 'Sıra 0–10.000 arasında tam sayı olmalı' };
+  return { id, kind, scope, name, description, art, colors, source, requirement, days, keeps: scope === 'member' && v.keeps === true, active: v.active !== false, sort: sort ?? 0 };
+}
+/** The body that switches a piece on or off: the piece as it is (the app writes all of it), `active` flipped. */
+export function itemToggleBody(x) {
+  const { id, kind, scope, name, art, colors, source } = x;
+  return { id, kind, scope, name, description: x.description ?? '', art, colors, source, requirement: x.requirement ?? 0, days: x.days ?? null, keeps: !!x.keeps, active: !x.active, sort: x.sort ?? 0 };
+}
+
+// ---- A family's collection and Anıt (the window's Koleksiyon ve Anıt tab) ------------------------------------------
+/** A family's Birlik Anıtı months (its newest 12) and every piece it holds or held, newest first. */
+export const monumentQuery = (id) => `/api/app/families/monument?${new URLSearchParams({ id: String(id) })}`;
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+/** "Kasım 2026" from a month's first day ("2026-11-01"). */
+export function monthText(season) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(season ?? ''));
+  return m ? `${MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]}` : '—';
+}
+/** This month's first day in Türkiye's time (the Anıt's month, the app's TZ). */
+export const thisSeason = (now = Date.now()) => `${new Date(now + 3 * 3_600_000).toISOString().slice(0, 7)}-01`;
+/**
+ * A month of the Anıt as the window shows it: its name, whether it is still counting (this month), its points, the
+ * stage reached ("4/5 · Işık Kulesi"), and each stage with when it was reached (null: not reached).
+ */
+export function monumentRow(s, now = Date.now()) {
+  const stage = Number(s?.stage ?? 0);
+  return {
+    id: s?.season,
+    month: monthText(s?.season),
+    current: String(s?.season ?? '').slice(0, 10) === thisSeason(now),
+    points: Number(s?.points ?? 0).toLocaleString('tr-TR'),
+    stage,
+    stageText: stage ? `${stage}/5 · ${stageText(stage)}` : 'Henüz aşama yok',
+    done: stage >= 5,
+    reached: STAGES.map(([n, name]) => ({ n, name, at: s?.reached?.[String(n)] ? when(s.reached[String(n)]) : null })),
+  };
+}
+
+/** Where a family's piece came from, from the app's key: its level, a week, a challenge won, an Anıt stage, a chest, staff. */
+export function ownedSourceText(o) {
+  const k = String(o?.source ?? '');
+  let m;
+  if (k === 'level') return 'Aile seviyesi';
+  if (k === 'staff') return 'Yönetim verdi';
+  if ((m = /^week:(\d{4}-\d{2}-\d{2})$/.exec(k))) return `Haftalık sıralama (${dayText(m[1])} haftası)`;
+  if (/^challenge:/.test(k)) return 'Aile Mücadelesi kazandı';
+  if ((m = /^chest:(\d)$/.exec(k))) return `Aile Hazinesi: ${chestText(m[1])}`;
+  if ((m = /^(\d{4}-\d{2}-\d{2}):(\d)$/.exec(k))) return `Birlik Anıtı: ${monthText(m[1])}, ${m[2]}. aşama (${stageText(m[2])})`;
+  const s = o?.item?.source ? sourceOf(o.item.source, o.item.scope) : null;
+  return s ? s[2] : k || '—';
+}
+/** Whether the family holds it now: not taken back, not run out. */
+export const holds = (o, now = Date.now()) => !!o && !o.revoked && (!o.until || Date.parse(o.until) > now);
+/** [label, badge tone]: taken back, run out, or held. */
+export function ownedState(o, now = Date.now()) {
+  if (o?.revoked) return ['Geri alındı', 'bad'];
+  if (!holds(o, now)) return ['Süresi doldu', 'warn'];
+  return ['Ailede', 'ok'];
+}
+/** Until when: "28.12.2026 00:00 kadar", or "kalıcı". */
+export const ownedUntilText = (o) => (o?.until ? `${when(o.until)} kadar` : 'kalıcı');
+/**
+ * "Geri al" shows to the page's staff (`may`) on a piece not taken back yet, one run out too: the app keeps a worn
+ * piece on the family's profile after its days end, and taking it back takes it off.
+ */
+export const mayRevokePiece = (o, may) => !!may && !!o && !o.revoked;
+/** Where the family wears it now ("Sohbet teması"), from the detail's `equipped`; '' for nowhere. */
+export const wornAs = (equipped, item) => Object.entries(equipped ?? {}).filter(([, v]) => v && v.id === item).map(([k]) => itemKindText(k)).join(', ');
+/** The pieces "Parça ver" offers: the family's, switched on, that it doesn't hold now (run out or taken back ones too). */
+export const grantOptions = (items, owned, now = Date.now()) => (items ?? []).filter((x) => x.scope === 'family' && x.active !== false && !(owned ?? []).some((o) => o.item?.id === x.id && holds(o, now)));
+/** POST /api/app/families/items/grant's and …/revoke's body: { id, item, reason } (3–300 characters); or { error }. */
+export function pieceBody(id, item, reason) {
+  if (!item) return { error: 'Bir parça seçin' };
+  const r = String(reason ?? '').trim();
+  const bad = tooLong(r, 3, 300, 'Gerekçe');
+  if (bad) return { error: bad };
+  return { id: String(id), item: String(item), reason: r };
+}
+/** The note over the tab when the ecosystem is off in the app ('' when on, or an app that doesn't say). */
+export const ecoOffText = (f) => (f?.eco === false ? 'Aile ekosistemi kapalı — Canlı ayarlar › Aile ekosistemi' : '');

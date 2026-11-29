@@ -46,7 +46,7 @@ const NAV = [
     ['app-sanctions', 'Yaptırımlar', 'app.sanctions', AppSanctions, 'ban yasak engel susturma mute cihaz banı itiraz ceza kademe yetki kanıt'],
     ['app-complaints', 'Şikâyetler', 'app.complaints', AppComplaints, 'şikayet rapor bildirim an yorum oda kapak aile'],
     ['app-support', 'Destek', 'app.support', AppSupport, 'destek talep yardım yanıt'],
-    ['app-families', 'Aileler', 'app.users', AppFamilies, 'aile oluştur kur kurucu lider reis üye klan rütbe kısıtla askı dağıt devir geçmiş kapak duyuru sohbet mesaj sil puan seviye deneyim axp akp abp birlik katkı görev görevler mücadele mücadeleler itiraz rekabet'],
+    ['app-families', 'Aileler', 'app.users', AppFamilies, 'aile oluştur kur kurucu lider reis üye klan rütbe kısıtla askı dağıt devir geçmiş kapak duyuru sohbet mesaj sil puan seviye deneyim axp akp abp birlik katkı görev görevler mücadele mücadeleler itiraz rekabet koleksiyon parça rozet çerçeve sohbet teması madalya unvan anıt birlik anıtı hazine sandık'],
   ]],
   ['gifts', 'Hediye ve mağaza', '🎁', [
     ['app-gifts', 'Hediyeler', 'app.gifts', AppGifts, 'hediye video svga ikon animasyon raf fiyat global duyuru profil izi iz türü muzip kaka su kırık cam terlik'],
