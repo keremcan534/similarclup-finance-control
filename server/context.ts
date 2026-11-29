@@ -39,6 +39,7 @@ export const PERMISSIONS = {
   'app.emojis': 'Uygulama: emoji paketleri ve çıkartmaları (uygulamanınkiler de) ekle, düzenle, sırala, kaldır, orijinaline döndür',
   'app.shop': 'Uygulama: mağazanın çerçeveleri ve giriş efektleri (uygulamanınkiler de): ekle, resim ve video yükle, isim plakası, fiyat, gün, VIP, sıra, kaldır',
   'app.levels': 'Uygulama: VIP, Rütbe, Cömertlik, Yankı ve Abonelik ayarları (eşikler, adlar, Rütbe fiyatı, haklar, seviye düşmesi; kritik)',
+  'app.ranks': 'Uygulama: Rütbe ayrıcalık matrisi (kademe başına açık / kapalı, kotalar, ayarlar), kişinin rütbesi, rütbe ayrıcalıklarını askıya alma',
   'app.withdrawals': 'Uygulama: para çekme taleplerini ödendi işaretle / reddet (kritik)',
   'app.payouts': 'Uygulama: ajans ödemelerini onayla, ödendi işaretle, reddet (kritik)',
   'app.host_bonus': 'Uygulama: yayıncı haftalık bonusu (haftalar, ödenenler, atlanan haftayı öde, bonusu geri al; kritik)',
