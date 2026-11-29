@@ -11,14 +11,22 @@
 // Aile Faz 4 (the app's family-compete.mjs), with the page's permission too: the page's Mücadeleler tab (Aile
 // Mücadelesi between two families: status, days, score and its parts, a dispute and who wrote it; a finished or
 // disputed result kept or voided, a challenge stopped, each with a reason).
+// Aile Faz 5 (the app's family-eco.mjs), with the page's permission too: the page's Koleksiyon tab (the collection's
+// pieces, the family's and the members': added, changed, on or off) and the window's Koleksiyon ve Anıt tab (the pieces
+// the family and its members hold or held, one given or taken back with a reason, a member's by their 12-digit ID; its
+// Birlik Anıtı months and when each stage came).
 // The words and the checks are web/family-view.js's. People by their 12-digit ID, never the account's internal id.
 import { Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, Form, accountOf, act, get, html, num, post, showError, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import {
   CHALLENGE_FILTERS,
+  CHESTS,
   EDITABLE,
   EMBLEMS,
   COLORS,
+  ICON_ART,
+  ITEM_SCOPES,
   RANKS,
+  STAGES,
   STATUSES,
   TASK_SCOPES,
   UNSEEN_DAYS,
@@ -26,6 +34,8 @@ import {
   afterCorrect,
   agoText,
   appendRows,
+  artError,
+  artOf,
   challengeActions,
   challengeDates,
   challengeDone,
@@ -49,20 +59,45 @@ import {
   disputeWindowText,
   editBody,
   editDone,
+  ecoOffText,
   editValue,
   goalText,
+  grantOptions,
+  hasRequirement,
+  holds,
   intOf,
+  itemBody,
+  itemDaysText,
+  itemForm,
+  itemKindText,
+  itemScopeText,
+  itemToggleBody,
+  keepsText,
+  kindOptions,
   kindText,
   leaderBody,
   listQuery,
   logDetail,
   mayDeleteLine,
   mayReverse,
+  mayRevokePiece,
+  memberGrantOptions,
+  memberHolds,
+  memberOptions,
+  memberState,
+  memberWho,
   metricOptions,
+  monumentQuery,
+  monumentRow,
   oldestLine,
   overviewCards,
+  ownedSourceText,
+  ownedState,
+  ownedUntilText,
   partsRows,
   personText,
+  pieceBody,
+  pieceStyle,
   rankText,
   resolveBody,
   reverseBody,
@@ -75,6 +110,9 @@ import {
   scoreWho,
   sideText,
   signed,
+  slotsText,
+  sourceOptions,
+  sourceText,
   statusBody,
   statusOf,
   statusText,
@@ -86,9 +124,13 @@ import {
   taskState,
   toggleBody,
   warnings,
+  wearable,
   when,
   windowTabs,
+  withItemScope,
   withScope,
+  withSource,
+  wornAs,
 } from '../family-view.js';
 
 const NO_FILTER = { q: '', status: '', issue: false };
@@ -118,14 +160,15 @@ export function AppFamilies() {
   const show = (f) => (setFilter({ ...NO_FILTER, ...f }), setTab('list'));
   return html`<${Page}
     title="Aileler"
-    subtitle="Uygulamadaki aileler: genel bakış, liste, her ailenin üyeleri, geçmişi ve puanları; ailelerin görevleri ve mücadeleleri. Yönetim ailenin durumunu değiştirebilir (kısıtlı, askıda), yazdıklarını düzeltebilir, reis atayabilir, puanını düzeltebilir, mücadele itirazına karar verebilir ve bir kişi için ücretsiz aile kurabilir."
+    subtitle="Uygulamadaki aileler: genel bakış, liste, her ailenin üyeleri, geçmişi, puanları, koleksiyonu ve Birlik Anıtı; ailelerin görevleri, mücadeleleri ve koleksiyon parçaları. Yönetim ailenin durumunu değiştirebilir (kısıtlı, askıda), yazdıklarını düzeltebilir, reis atayabilir, puanını düzeltebilir, mücadele itirazına karar verebilir, aileye parça verip geri alabilir ve bir kişi için ücretsiz aile kurabilir."
     actions=${can('app.users') && html`<${Button} kind="primary" onClick=${() => setCreate(true)}>+ Aile oluştur</${Button}>`}
   >
-    <${Tabs} tabs=${[['overview', 'Genel bakış'], ['list', 'Aileler'], ['tasks', 'Görevler'], ['challenges', 'Mücadeleler']]} value=${tab} onChange=${setTab} />
+    <${Tabs} tabs=${[['overview', 'Genel bakış'], ['list', 'Aileler'], ['tasks', 'Görevler'], ['challenges', 'Mücadeleler'], ['collection', 'Koleksiyon']]} value=${tab} onChange=${setTab} />
     ${tab === 'overview' && html`<${Overview} tick=${tick} onShow=${show} onCounted=${changed} />`}
     ${tab === 'list' && html`<${FamilyList} tick=${tick} filter=${filter} setFilter=${setFilter} onOpen=${(f) => setOpen(f.id)} />`}
     ${tab === 'tasks' && html`<${FamilyTasks} />`}
     ${tab === 'challenges' && html`<${FamilyChallenges} onOpenFamily=${setOpen} />`}
+    ${tab === 'collection' && html`<${FamilyItems} />`}
     ${open && html`<${FamilyDetail} id=${open} onClose=${() => setOpen(null)} onChanged=${changed} />`}
     ${create && html`<${CreateFamily} onClose=${() => setCreate(false)} onSaved=${(f) => (setCreate(false), toast(`${f.name} kuruldu`), changed())} />`}
   </${Page}>`;
@@ -243,7 +286,7 @@ function FamilyDetail({ id, onClose, onChanged }) {
   const d = useApi(`/api/app/families/detail?id=${encodeURIComponent(id)}`);
   const [form, setForm] = useState(null);
   // Aile: profile, members, history. Sohbet (Şikâyetler's staff): the family's chat, deleted lines too. Puanlar
-  // (Kullanıcılar'): the family's level and score movements.
+  // (Kullanıcılar'): the family's level and score movements. Koleksiyon ve Anıt (Kullanıcılar'): its pieces, its Anıt.
   const [view, setView] = useState('family');
   const tabs = windowTabs(can);
   const done = (message) => (setForm(null), toast(message), d.reload(), onChanged());
@@ -264,7 +307,9 @@ function FamilyDetail({ id, onClose, onChanged }) {
         ? html`<${FamilyChat} family=${x.family} onDeleted=${d.reload} />`
         : view === 'score' && can('app.users')
           ? html`<${FamilyScore} family=${x.family} members=${x.members} live=${live} onChanged=${d.reload} />`
-          : html`<${FamilyInfo} x=${x} live=${live} setForm=${setForm} />`}`}</${Loading}>
+          : view === 'collection' && can('app.users')
+            ? html`<${FamilyCollection} family=${x.family} members=${x.members} live=${live} onChanged=${d.reload} />`
+            : html`<${FamilyInfo} x=${x} live=${live} setForm=${setForm} />`}`}</${Loading}>
     ${form?.kind === 'status' && f && html`<${StatusForm} family=${f} onClose=${() => setForm(null)} onDone=${done} />`}
     ${form?.kind === 'edit' && f && html`<${EditForm} family=${f} onClose=${() => setForm(null)} onDone=${done} />`}
     ${form?.kind === 'leader' && f && html`<${LeaderForm} family=${f} no=${form.no} onClose=${() => setForm(null)} onDone=${done} />`}
@@ -990,5 +1035,363 @@ function ChallengeDecision({ kind, c, onClose, onDone }) {
     ${kind === 'void' && html`<p class="muted">Mücadele geçersiz sayılır: iki aileye yazılan mücadele deneyimi (kazanma ve katılım) geri alınır, sıfırın altına inmez${winner ? `; ${winner} ailesinin prestiji düşer ve “Mücadele galibi” rozeti kalkar` : ''}. İki ailenin sohbetine “Yönetim Aile Mücadelesini geçersiz saydı: …” ve gerekçe yazılır. Karar uygulamanın denetim kaydına yazılır.</p>`}
     ${kind === 'cancel' && html`<p class="muted">Mücadele durur, kimseye ödül yazılmaz${c.status === 'live' ? '; şimdiye kadarki puanlar sayılmaz' : ''}. İki ailenin sohbetine “Yönetim Aile Mücadelesini durdurdu: …” ve gerekçe yazılır; aileler yeni bir mücadele açabilir. Uygulamanın denetim kaydına yazılır.</p>`}
     <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind=${kind === 'keep' ? 'primary' : 'danger'} disabled=${busy} onClick=${save}>${busy ? 'Kaydediliyor…' : w.button}</${Button}></div>
+  </${Modal}>`;
+}
+
+// ---- Koleksiyon (Aile Faz 5) --------------------------------------------------------------------------------------
+/** A piece's picture: its 3D icon (the app's own PNG) or emoji on its two colours, as the phones draw it. */
+const Piece = ({ x, size = 36 }) => {
+  const a = artOf(x?.art);
+  return html`<span class="piece" style=${pieceStyle(x?.colors, size)} title=${a.label}>${a.icon ? html`<img src=${a.icon} alt=${a.label} />` : a.text}</span>`;
+};
+
+/**
+ * The collection's pieces as Kullanıcılar' staff see them: the family's and the members', switched off ones too, in
+ * the app's order; added, changed and switched on or off. The app writes a piece whole, so switching one sends it as
+ * it is, `active` flipped.
+ */
+function FamilyItems() {
+  const { can } = useApp();
+  const may = can('app.users');
+  const t = useApi('/api/app/families/items');
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const toggle = async (x) => {
+    if (x.active && !confirm(`“${x.name}” kapatılsın mı? Kimsenin koleksiyonunda görünmez, takılıysa gösterilmez; kazanılmaz, sandıktan çıkmaz. Açınca sahiplerinde geri gelir.`)) return;
+    setBusy(x.id);
+    const r = await act(() => post('/api/app/families/items', itemToggleBody(x)), `${x.name} ${x.active ? 'kapatıldı' : 'açıldı'}`);
+    setBusy(null);
+    if (r) t.reload();
+  };
+  return html`<${Loading} state=${t}>${(d) => html`
+    <div class="row gap wrap" style="align-items:center;margin-bottom:10px">
+      <p class="muted" style="margin:0;flex:1">Koleksiyon parçaları (uygulamada Aile Hazinesi › Koleksiyon); uygulamada Canlı ayarlar › Aile ekosistemi açıkken (Aile gelişimi de açık olmalı) görünür ve kazanılır. Aile parçası ailenin profiline takılır (${slotsText('family')}), kişi parçası üyenin kendisine (${slotsText('member')}); diğer türler şimdilik yalnız koleksiyonda durur. Parça kaynağından kendiliğinden gelir: aile ya da kişisel seviye, haftanın ilk üçü, mücadele kazanma, Birlik Anıtı aşaması, Aile Hazinesi sandığı; “Yönetim” parçasını yalnız yönetim verir. Bir aileye ya da üyesine parça vermek ve geri almak ailenin penceresinde (Koleksiyon ve Anıt).</p>
+      ${may && html`<${Button} kind="primary" onClick=${() => setForm({ item: null })}>+ Parça ekle</${Button}>`}
+    </div>
+    <${Table}
+      empty="Parça yok"
+      rows=${d.items}
+      rowProps=${(x) => (x.active ? {} : { class: 'muted' })}
+      columns=${[
+        { key: 'art', label: '', render: (x) => html`<${Piece} x=${x} />` },
+        { key: 'name', label: 'Parça', render: (x) => html`<strong>${x.name}</strong> <small class="muted num">${x.id}</small>${x.description ? html`<br /><small class="muted">${x.description}</small>` : ''}` },
+        { key: 'kind', label: 'Tür', render: (x) => html`${x.kindName ?? itemKindText(x.kind, d.kinds)}${wearable(x.kind, x.scope) ? '' : html`<br /><small class="muted" title="Uygulama bu türü şimdilik takmıyor">takılmaz</small>`}` },
+        { key: 'scope', label: 'Kimin', render: (x) => itemScopeText(x.scope) },
+        { key: 'source', label: 'Kaynak', render: (x) => sourceText(x) },
+        { key: 'days', label: 'Süre', render: (x) => itemDaysText(x) },
+        { key: 'keeps', label: 'Aileden ayrılınca', render: (x) => keepsText(x) || html`<span class="muted">—</span>` },
+        { key: 'active', label: 'Durum', render: (x) => html`<span class=${`badge ${x.active ? 'ok' : ''}`}>${x.active ? 'Açık' : 'Kapalı'}</span>` },
+        ...(may ? [{ key: 'act', label: '', render: (x) => html`<span class="row gap" style="gap:4px;flex-wrap:nowrap">
+          <${Button} kind="ghost" onClick=${() => setForm({ item: x })}>Düzenle</${Button}>
+          <${Button} kind="ghost" disabled=${busy === x.id} onClick=${() => toggle(x)}>${x.active ? 'Kapat' : 'Aç'}</${Button}>
+        </span>` }] : []),
+      ]}
+    />
+    ${form && html`<${ItemForm} item=${form.item} items=${d.items} kinds=${d.kinds} onClose=${() => setForm(null)} onSaved=${(x, added) => (setForm(null), toast(`${x.name} ${added ? 'eklendi' : 'kaydedildi'}`), t.reload())} />`}`}</${Loading}>`;
+}
+
+/** [value, label] of a week piece's place. */
+const WEEK_PLACES = [['1', 'Yalnız birinci'], ['2', 'İlk iki'], ['3', 'İlk üç']];
+
+/** Adds a piece or changes one; its code and holder (the family's or a member's) don't change: what is owned hangs on them. */
+function ItemForm({ item, items, kinds, onClose, onSaved }) {
+  const [v, setV] = useState(() => itemForm(item));
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
+  const setColor = (i) => (e) => setV((x) => ({ ...x, colors: x.colors.map((c, j) => (j === i ? e.target.value.toUpperCase() : c)) }));
+  const sources = sourceOptions(v.scope);
+  const source = sources.find(([k]) => k === v.source);
+  const scope = ITEM_SCOPES.find(([k]) => k === v.scope);
+  const art = artOf(v.art);
+  const badArt = v.art.trim() ? artError(v.art) : '';
+  const save = async () => {
+    const body = itemBody(v, { taken: item ? [] : items.map((x) => x.id), was: item, kinds });
+    if (body.error) return fail(body.error);
+    setBusy(true);
+    const r = await act(() => post('/api/app/families/items', body));
+    setBusy(false);
+    if (r) onSaved(r.item ?? body, !item);
+  };
+  const choose = (label, options) => html`<label class="field"><span>${label} *</span><select value=${v.requirement} onChange=${set('requirement')}>${options.map(([k, l]) => html`<option value=${String(k)}>${l}</option>`)}</select></label>`;
+  const requirement = {
+    level: html`<label class="field"><span>Aile seviyesi * (Lv., 0–100)</span><input type="number" min="0" max="100" step="1" value=${v.requirement} onInput=${set('requirement')} /><small class="muted">Aile bu seviyeye ulaşınca alır (0 ve 1: her aile).</small></label>`,
+    member_level: html`<label class="field"><span>Kişisel seviye * (Lv., 0–100)</span><input type="number" min="0" max="100" step="1" value=${v.requirement} onInput=${set('requirement')} /><small class="muted">Üye bu seviyeye ulaşınca alır.</small></label>`,
+    week: choose('Haftalık sıra', WEEK_PLACES),
+    monument: choose('Anıt aşaması', STAGES.map(([n, name]) => [n, `${n}. aşama: ${name}`])),
+    chest: choose('Sandık', CHESTS),
+  }[v.source];
+  return html`<${Modal} title=${item ? `Parça: ${item.name}` : 'Parça ekle'} wide onClose=${onClose}>
+    <div class="row gap" style="align-items:center;margin-bottom:12px">
+      <${Piece} x=${v} size=${56} />
+      <div><strong>${v.name.trim() || 'Parçanın adı'}</strong><br /><small class="muted">${itemKindText(v.kind, kinds)} · ${itemScopeText(v.scope)} · ${sourceText({ ...v, requirement: intOf(v.requirement) || 0 })} · ${itemDaysText({ days: intOf(v.days) })}</small></div>
+    </div>
+    <div class="form"><div class="grid2">
+      <label class="field"><span>Parça kodu * (2–32: küçük harf, rakam, - ya da _)</span><input value=${v.id} onInput=${set('id')} disabled=${!!item} placeholder="ör. rozet-bayram" />${item && html`<small class="muted">Kod değişmez: ailelerin ve üyelerin sahip olduğu parça ona bağlı.</small>`}</label>
+      <label class="field"><span>Ad * (2–40 karakter)</span><input maxLength="40" value=${v.name} onInput=${set('name')} placeholder="ör. Bayram Rozeti" /></label>
+      <label class="field wide"><span>Açıklama (en çok 160 karakter; koleksiyonda görünür)</span><input maxLength="160" value=${v.description} onInput=${set('description')} placeholder="ör. Bayram haftasının en etkin ailesine" /></label>
+      <label class="field"><span>Kimin</span>
+        <select value=${v.scope} disabled=${!!item} onChange=${(e) => setV((x) => withItemScope(x, e.target.value))}>${ITEM_SCOPES.map(([k, label]) => html`<option value=${k}>${label}</option>`)}</select>
+        <small class="muted">${scope?.[2]}${item ? ' Değişmez: öbürü için yeni parça ekleyin.' : ''}</small>
+      </label>
+      <label class="field"><span>Tür</span>
+        <select value=${v.kind} onChange=${set('kind')}>${kindOptions(kinds).map(([k, label]) => html`<option value=${k}>${label}</option>`)}</select>
+        <small class="muted">${wearable(v.kind, v.scope) ? (v.scope === 'member' ? 'Üye kendisine takar.' : 'Ailenin profiline takılır.') : `Şimdilik takılmaz: uygulama ${v.scope === 'member' ? 'kişide' : 'ailede'} yalnız ${slotsText(v.scope)} takar; parça koleksiyonda durur.`}</small>
+      </label>
+      <label class="field"><span>Kaynak</span>
+        <select value=${v.source} onChange=${(e) => setV((x) => withSource(x, e.target.value))}>${sources.map(([k, label]) => html`<option value=${k}>${label}</option>`)}</select>
+        <small class="muted">${source?.[2]}</small>
+      </label>
+      ${hasRequirement(v.source) ? requirement : html`<div class="field"><span>Koşul</span><small class="muted">${v.source === 'challenge' ? 'Koşul yok: mücadeleyi kazanan her aile alır.' : 'Koşul yok.'}</small></div>`}
+      <label class="field"><span>Süre (gün, 1–365; boş: kalıcı)</span><input type="number" min="1" max="365" step="1" value=${v.days} onInput=${set('days')} placeholder="kalıcı" /><small class="muted">Verildiği andan sayılır; yeniden kazanılınca ya da yeniden verilince baştan başlar.</small></label>
+      ${v.scope === 'member' && html`<label class="field inline"><span>Aileden ayrılınca kalır</span><input type="checkbox" checked=${v.keeps} onChange=${(e) => setV((x) => ({ ...x, keeps: e.target.checked }))} /></label>`}
+      <label class="field"><span>Görsel * (uygulamanın 3B ikonu ya da bir emoji)</span><input list="family-item-art" value=${v.art} onInput=${set('art')} placeholder="ör. trophy ya da 🎉" />
+        <datalist id="family-item-art">${ICON_ART.map(([k, , label]) => html`<option value=${k}>${label}</option>`)}</datalist>
+        <small class=${badArt ? '' : 'muted'} style=${badArt ? 'color:var(--warn)' : ''}>${badArt || (art.icon ? `3B ikon: ${art.label}` : v.art.trim() ? 'Emoji olduğu gibi görünür' : 'Listeden seçin ya da bir emoji yazın')}</small>
+      </label>
+      <div class="field"><span>Renkler (sol üstten sağ alta geçiş)</span>
+        <span class="row gap" style="align-items:center">
+          <input type="color" aria-label="Birinci renk" value=${v.colors[0]} onInput=${setColor(0)} />
+          <input type="color" aria-label="İkinci renk" value=${v.colors[1]} onInput=${setColor(1)} />
+          <small class="muted num">${v.colors.join(' → ')}</small>
+        </span>
+      </div>
+      <label class="field"><span>Sıra (0–10.000; küçük önce)</span><input type="number" min="0" max="10000" step="1" value=${v.sort} onInput=${set('sort')} />${v.source === 'chest' && html`<small class="muted">Sandığın parçaları bu sırayla çıkar.</small>`}</label>
+      <label class="field inline wide"><span>Açık (koleksiyonda görünür, kazanılır)</span><input type="checkbox" checked=${v.active} onChange=${(e) => setV((x) => ({ ...x, active: e.target.checked }))} /></label>
+    </div></div>
+    <p class="muted">Değişiklik hemen geçerli olur; sahip olunan parçalar kalır (yeni süre bundan sonra verilenlere). Kayıt uygulamanın denetim kaydına yazılır.</p>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" disabled=${busy} onClick=${save}>${busy ? 'Kaydediliyor…' : item ? 'Kaydet' : 'Parçayı ekle'}</${Button}></div>
+  </${Modal}>`;
+}
+
+/**
+ * A family's collection and Birlik Anıtı as Kullanıcılar' staff see them: every piece it holds or held, newest first
+ * (since, until, taken back, where it came from, where it is worn), and its members' own (who, kept from another
+ * family or not, worn or not); "Parça ver" (to the family, or to a member picked from the window's members) and "Geri
+ * al" with a reason (a family still open); the Anıt's months, newest first, with the stage reached and when each came.
+ */
+function FamilyCollection({ family, members, live, onChanged }) {
+  const { can } = useApp();
+  const may = can('app.users') && live;
+  const m = useApi(monumentQuery(family.id));
+  // { kind: 'grant' }, { kind: 'grant-member' } or { kind: 'revoke', owned } (a member's when it names a person).
+  const [form, setForm] = useState(null);
+  const done = (message) => {
+    setForm(null);
+    if (message) toast(message);
+    m.reload();
+    // The window's family too: what it wears.
+    onChanged();
+  };
+  const off = ecoOffText(family);
+  return html`<${Loading} state=${m}>${(d) => {
+    const theirs = d.memberOwned ?? [];
+    return html`
+    ${off && html`<div class="note warn">${off}. Uygulama şimdilik parça vermiyor, Anıt saymıyor; ailenin koleksiyonu uygulamada görünmüyor.</div>`}
+    <${Card} title=${`Ailenin parçaları (${num(d.owned.filter((o) => holds(o)).length)} ailede)`} actions=${may && html`<${Button} kind="primary" onClick=${() => setForm({ kind: 'grant' })}>Parça ver</${Button}>`}>
+      <p class="muted" style="margin-top:0">Yeniden eskiye. Geri alınan ve süresi dolan parçalar gri kalır.</p>
+      <${Table}
+        dense
+        empty="Ailenin parçası yok"
+        rows=${d.owned}
+        rowProps=${(o) => (holds(o) ? {} : { class: 'muted' })}
+        columns=${[
+          { key: 'art', label: '', render: (o) => html`<${Piece} x=${o.item} size=${28} />` },
+          { key: 'name', label: 'Parça', render: (o) => {
+            const worn = wornAs(family.equipped, o.item?.id);
+            const late = worn && !holds(o);
+            return html`<strong>${o.item?.name ?? o.item?.id}</strong> <small class="muted num">${o.item?.id}</small>${worn ? html` <span class=${`badge ${late ? 'warn' : 'info'}`} title=${late ? 'Süresi doldu ama uygulama hâlâ takılı gösteriyor: dakikalık sayımda çıkar, Geri al hemen çıkarır' : 'Ailenin profilinde takılı'}>takılı: ${worn}</span>` : ''}${o.item?.active === false ? html` <span class="badge" title="Parça Koleksiyon sekmesinde kapalı: ailede görünmez">kapalı</span>` : ''}${o.item?.kind ? html`<br /><small class="muted">${itemKindText(o.item.kind)}</small>` : ''}`;
+          } },
+          { key: 'state', label: 'Durum', render: (o) => {
+            const [label, tone] = ownedState(o);
+            return html`<span class=${`badge ${tone}`}>${label}</span>${o.revoked ? html`<br /><small class="muted">${when(o.revoked)}</small>` : ''}`;
+          } },
+          { key: 'since', label: 'Ne zamandan', render: (o) => when(o.since) },
+          { key: 'until', label: 'Ne zamana kadar', render: (o) => ownedUntilText(o) },
+          { key: 'source', label: 'Kaynak', render: (o) => ownedSourceText(o) },
+          ...(may ? [{ key: 'act', label: '', render: (o) => (mayRevokePiece(o, may) ? html`<${Button} kind="ghost" onClick=${() => setForm({ kind: 'revoke', owned: o })}>Geri al</${Button}>` : '') }] : []),
+        ]}
+      />
+    </${Card}>
+    <${Card} title=${`Üyelerin parçaları (${num(theirs.filter((o) => memberHolds(o)).length)} parça üyelerde)`} actions=${may && html`<${Button} kind="primary" onClick=${() => setForm({ kind: 'grant-member' })}>Parça ver</${Button}>`}>
+      <p class="muted" style="margin-top:0">Bugünkü üyelerin kendi parçaları (üye kendisi takar: ${slotsText('member')}), yeniden eskiye. “Başka aileden”: üye onu önceki ailesinde aldı; aileden ayrılınca kalan parça burada da geçer, kalmayan önceki ailesinde kalır. Geri alınan, süresi dolan ve geçmeyen gri.</p>
+      <${Table}
+        dense
+        empty="Üyelerin parçası yok"
+        rows=${theirs}
+        rowProps=${(o) => (memberHolds(o) ? {} : { class: 'muted' })}
+        columns=${[
+          { key: 'art', label: '', render: (o) => html`<${Piece} x=${o.item} size=${28} />` },
+          { key: 'name', label: 'Parça', render: (o) => {
+            const late = o.equipped && !memberHolds(o);
+            // The kind and the marks on a second line: the row stays narrow beside the person.
+            return html`<strong>${o.item?.name ?? o.item?.id}</strong> <small class="muted num">${o.item?.id}</small><br />${o.item?.kind ? html`<small class="muted">${itemKindText(o.item.kind)}</small>` : ''}${o.equipped ? html` <span class=${`badge ${late ? 'warn' : 'info'}`} title=${late ? 'Geçmiyor ama uygulama hâlâ takılı gösteriyor: dakikalık sayımda çıkar, Geri al hemen çıkarır' : 'Üye takıyor'}>takılı</span>` : ''}${o.here === false ? html` <span class="badge" title=${o.item?.keeps ? 'Üye onu önceki ailesinde aldı; parça aileden ayrılınca kalır' : 'Üye onu önceki ailesinde aldı; parça aileden ayrılınca kalmaz: burada geçmez'}>başka aileden</span>` : ''}${o.item?.active === false ? html` <span class="badge" title="Parça Koleksiyon sekmesinde kapalı: üyede görünmez">kapalı</span>` : ''}`;
+          } },
+          { key: 'person', label: 'Üye', render: (o) => html`<${Who} p=${memberWho(o)} />` },
+          { key: 'state', label: 'Durum', render: (o) => {
+            const [label, tone, title] = memberState(o);
+            return html`<span class=${`badge ${tone}`} title=${title}>${label}</span>${o.revoked ? html`<br /><small class="muted">${when(o.revoked)}</small>` : ''}`;
+          } },
+          { key: 'since', label: 'Ne zamandan', render: (o) => when(o.since) },
+          { key: 'until', label: 'Ne zamana kadar', render: (o) => ownedUntilText(o) },
+          { key: 'source', label: 'Kaynak', render: (o) => ownedSourceText(o) },
+          ...(may ? [{ key: 'act', label: '', render: (o) => (mayRevokePiece(o, may) ? html`<${Button} kind="ghost" onClick=${() => setForm({ kind: 'revoke', owned: o })}>Geri al</${Button}>` : '') }] : []),
+        ]}
+      />
+    </${Card}>
+    <${Card} title="Birlik Anıtı">
+      <p class="muted" style="margin-top:0">Ayın beş aşaması üyelerin birlikte yaptıklarından (oda dakikası, sohbet, farklı üyelerle konuşma, Aile Merkezi ziyareti, görevler, o gün etkin üye), jetondan değil; ay Türkiye saatiyle başlar. Her aşama ayda bir kez deneyim, birlik puanı ve varsa Anıt parçası verir (hedefleri ve ödülleri Canlı ayarlar › Aile ekosistemi). Son 12 ay.</p>
+      <${Table}
+        dense
+        empty="Bu ailenin Anıt kaydı yok"
+        rows=${d.seasons.map((s) => monumentRow(s))}
+        columns=${[
+          { key: 'month', label: 'Ay', render: (r) => html`${r.month}${r.current ? html` <span class="badge info">sürüyor</span>` : ''}` },
+          { key: 'points', label: 'Puan', align: 'right', render: (r) => r.points },
+          { key: 'stage', label: 'Aşama', render: (r) => (r.stage ? html`<span class=${`badge ${r.done ? 'ok' : ''}`}>${r.stageText}</span>` : html`<span class="muted">${r.stageText}</span>`) },
+          { key: 'reached', label: 'Aşamanın tamamlandığı an', render: (r) => (r.reached.some((x) => x.at) ? r.reached.filter((x) => x.at).map((x) => html`<div><small>${x.n}. ${x.name}: <span class="num">${x.at}</span></small></div>`) : html`<span class="muted">—</span>`) },
+        ]}
+      />
+    </${Card}>
+    ${form?.kind === 'grant' && html`<${PieceGrant} family=${family} owned=${d.owned} onClose=${() => setForm(null)} onDone=${done} />`}
+    ${form?.kind === 'grant-member' && html`<${MemberPieceGrant} family=${family} members=${members} memberOwned=${theirs} onClose=${() => setForm(null)} onDone=${done} />`}
+    ${form?.kind === 'revoke' && html`<${PieceRevoke} family=${family} owned=${form.owned} onClose=${() => setForm(null)} onDone=${done} />`}`;
+  }}</${Loading}>`;
+}
+
+/** Gives the family one of its pieces with a reason (3–300 characters): one it doesn't hold now (run out or taken back too). */
+function PieceGrant({ family, owned, onClose, onDone }) {
+  const list = useApi('/api/app/families/items');
+  const [item, setItem] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async (x) => {
+    const body = pieceBody(family.id, item, reason);
+    if (body.error) return fail(body.error);
+    setBusy(true);
+    try {
+      await post('/api/app/families/items/grant', body);
+      onDone(`“${x?.name ?? item}” ${family.name} ailesine verildi`);
+    } catch (e) {
+      showError(e);
+      // 409 Bu parça ailede zaten var or Bu parça kapalı (switched off meanwhile), 404 (the piece or the family gone):
+      // what the window shows is old.
+      if (e?.status === 404 || e?.status === 409) onDone(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<${Modal} title=${`${family.name}: parça ver`} onClose=${onClose}>
+    <${Loading} state=${list}>${(d) => {
+      const options = grantOptions(d.items, owned);
+      const x = options.find((o) => o.id === item);
+      return html`
+        ${options.length
+          ? html`<label class="field"><span>Parça *</span>
+              <select value=${item} onChange=${(e) => setItem(e.target.value)}>
+                <option value="">Seçin…</option>
+                ${options.map((o) => html`<option value=${o.id}>${o.name} · ${o.kindName ?? itemKindText(o.kind, d.kinds)} · ${itemDaysText(o)}</option>`)}
+              </select>
+            </label>`
+          : html`<p class="muted">Verilecek parça yok: ailenin parçalarının hepsi bu ailede ya da kapalı.</p>`}
+        ${x && html`<div class="note row gap" style="align-items:center"><${Piece} x=${x} /><span><strong>${x.name}</strong> · ${sourceText(x)} · ${itemDaysText(x)}${x.description ? html`<br /><small>${x.description}</small>` : ''}</span></div>`}
+        <label class="field"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${reason} onInput=${(e) => setReason(e.target.value)} placeholder="Ör. Bayram etkinliğinin birincisi"></textarea></label>
+        <p class="muted">Parça ailenin koleksiyonuna eklenir${x?.days ? `; ${itemDaysText(x)} sürer, bugünden sayılır` : ''}.${x && !wearable(x.kind, 'family') ? ' Bu tür şimdilik takılmaz; koleksiyonda durur.' : ' Takmak ailenin kararı (Aile yetkileri: profil).'} Aileye bildirim ya da sohbet mesajı gitmez. Verme uygulamanın denetim kaydına yazılır.</p>
+        <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" disabled=${busy || !options.length} onClick=${() => save(x)}>${busy ? 'Veriliyor…' : 'Parçayı ver'}</${Button}></div>`;
+    }}</${Loading}>
+  </${Modal}>`;
+}
+
+/**
+ * Gives one of the family's members a member's piece with a reason (3–300 characters): the member picked from the
+ * window's members (name and 12-digit ID; the ID is sent as `member`), the piece one they don't hold now.
+ */
+function MemberPieceGrant({ family, members, memberOwned, onClose, onDone }) {
+  const list = useApi('/api/app/families/items');
+  const [no, setNo] = useState('');
+  const [item, setItem] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const people = memberOptions(members);
+  const who = people.find((p) => p.no === no);
+  const save = async (x) => {
+    const body = pieceBody(family.id, item, reason, no);
+    if (body.error) return fail(body.error);
+    setBusy(true);
+    try {
+      await post('/api/app/families/items/grant', body);
+      onDone(`“${x?.name ?? item}” ${who?.name ?? `ID ${no}`} üyesine verildi`);
+    } catch (e) {
+      showError(e);
+      // 409 Bu parça bu üyede zaten var or Bu parça kapalı, 404 Bu ID bu ailenin üyesi değil (left meanwhile) or the
+      // piece gone: what the window shows is old.
+      if (e?.status === 404 || e?.status === 409) onDone(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<${Modal} title=${`${family.name}: üyeye parça ver`} onClose=${onClose}>
+    <${Loading} state=${list}>${(d) => {
+      const options = memberGrantOptions(d.items, memberOwned, no);
+      const x = options.find((o) => o.id === item);
+      return html`
+        ${people.length
+          ? html`<label class="field"><span>Üye *</span>
+              <select value=${no} onChange=${(e) => (setNo(e.target.value), setItem(''))}>
+                <option value="">Seçin…</option>
+                ${people.map((p) => html`<option value=${p.no}>${p.name} · ID ${p.no} · ${rankText(p.rank)}</option>`)}
+              </select>
+            </label>`
+          : html`<p class="muted">Parça verilecek üye yok.</p>`}
+        ${no &&
+        (options.length
+          ? html`<label class="field"><span>Parça *</span>
+              <select value=${item} onChange=${(e) => setItem(e.target.value)}>
+                <option value="">Seçin…</option>
+                ${options.map((o) => html`<option value=${o.id}>${o.name} · ${o.kindName ?? itemKindText(o.kind, d.kinds)} · ${itemDaysText(o)}</option>`)}
+              </select>
+            </label>`
+          : html`<p class="muted">Verilecek parça yok: kişi parçalarının hepsi bu üyede ya da kapalı.</p>`)}
+        ${x && html`<div class="note row gap" style="align-items:center"><${Piece} x=${x} /><span><strong>${x.name}</strong> · ${sourceText(x)} · ${itemDaysText(x)} · aileden ayrılınca ${keepsText(x)}${x.description ? html`<br /><small>${x.description}</small>` : ''}</span></div>`}
+        <label class="field"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${reason} onInput=${(e) => setReason(e.target.value)} placeholder="Ör. Ailesinin etkinliğinde en çok katkı veren"></textarea></label>
+        <p class="muted">Parça üyenin koleksiyonuna eklenir${x?.days ? `; ${itemDaysText(x)} sürer, bugünden sayılır` : ''}.${x && !wearable(x.kind, 'member') ? ' Bu tür şimdilik takılmaz; koleksiyonda durur.' : ' Takmak üyenin kararı.'} Üyeye bildirim gitmez. Verme uygulamanın denetim kaydına yazılır.</p>
+        <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" disabled=${busy || !people.length} onClick=${() => save(x)}>${busy ? 'Veriliyor…' : 'Parçayı ver'}</${Button}></div>`;
+    }}</${Loading}>
+  </${Modal}>`;
+}
+
+/**
+ * Takes a piece back with a reason (3–300 characters): the family's, or a member's (`owned.person`: their 12-digit ID
+ * is sent as `member`); the app takes it off too where it is worn.
+ */
+function PieceRevoke({ family, owned, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const piece = owned.item ?? {};
+  const name = piece.name ?? piece.id;
+  const person = owned.person ? memberWho(owned) : null;
+  const worn = person ? owned.equipped : wornAs(family.equipped, piece.id);
+  const save = async () => {
+    const body = person ? pieceBody(family.id, piece.id, reason, person.no ?? '') : pieceBody(family.id, piece.id, reason);
+    if (body.error) return fail(body.error);
+    setBusy(true);
+    try {
+      await post('/api/app/families/items/revoke', body);
+      onDone(person ? `“${name}” ${person.name} üyesinden geri alındı` : `“${name}” geri alındı`);
+    } catch (e) {
+      showError(e);
+      // 404 Bu parça ailede / bu üyede yok (taken back meanwhile), Bu ID bu ailenin üyesi değil (left): what the window
+      // shows is old.
+      if (e?.status === 404 || e?.status === 409) onDone(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<${Modal} title=${`${family.name}: parçayı geri al`} onClose=${onClose}>
+    <div class="note row gap" style="align-items:center"><${Piece} x=${piece} /><span><strong>${name}</strong> · ${ownedSourceText(owned)}${person ? html` · <${Who} p=${person} />` : ''}<br /><small>${when(owned.since)} – ${ownedUntilText(owned)}${worn ? ` · takılı${person ? '' : `: ${worn}`}` : ''}</small></span></div>
+    <label class="field"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${reason} onInput=${(e) => setReason(e.target.value)} placeholder=${person ? 'Ör. Kişisel seviye hileli katkıyla geldi' : 'Ör. Anıt puanı sahte hesaplarla toplandı'}></textarea></label>
+    ${person
+      ? html`<p class="muted">Parça üyenin koleksiyonundan çıkar${worn ? ' ve üyeden çıkarılır' : '; takılıysa çıkarılır'}. Satır burada gri kalır. Kişisel seviye parçası kendiliğinden geri gelmez; yönetim yeniden verebilir. Üyeye bildirim gitmez. Geri alma uygulamanın denetim kaydına yazılır.</p>`
+      : html`<p class="muted">Parça ailenin koleksiyonundan çıkar${worn ? ' ve ailenin profilinden çıkarılır' : '; takılıysa çıkarılır'}. Satır burada gri kalır. Seviye parçası kendiliğinden geri gelmez; haftalık, mücadele, Anıt ve sandık parçası aile onu yeniden kazanınca gelir (sandık parçası o sandıktan yeniden çıkar); yönetim yeniden verebilir. Aileye bildirim gitmez. Geri alma uygulamanın denetim kaydına yazılır.</p>`}
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="danger" disabled=${busy} onClick=${save}>${busy ? 'Geri alınıyor…' : 'Geri al'}</${Button}></div>
   </${Modal}>`;
 }

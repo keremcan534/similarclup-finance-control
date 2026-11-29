@@ -193,6 +193,14 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/families/challenges', 'app.users'],
   ['POST', '/api/admin/families/challenges/resolve', 'app.users'],
   ['POST', '/api/admin/families/challenges/cancel', 'app.users'],
+  // The collection and Birlik Anıtı (the app's family-eco.mjs, Aile Faz 5) are the family programme's running too: the
+  // pieces (the family's and the members'; added, changed, switched on or off), a piece given to a family or taken back
+  // with a reason (taken off too where it is worn), a family's Anıt months and the pieces it holds.
+  ['GET', '/api/admin/families/items', 'app.users'],
+  ['POST', '/api/admin/families/items', 'app.users'],
+  ['POST', '/api/admin/families/items/grant', 'app.users'],
+  ['POST', '/api/admin/families/items/revoke', 'app.users'],
+  ['GET', '/api/admin/families/monument', 'app.users'],
   ['POST', '/api/admin/agency/room', 'app.agencies'],
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],

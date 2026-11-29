@@ -625,7 +625,7 @@ test('Aileler: durum, içerik düzeltme ve reis atama gövdeleri; uygulamanın r
 test('Aileler sayfası: sekmeler, uçlar ve yetkiler; kişiler 12 haneli ID ile', async () => {
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
-  assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\], \['tasks', 'Görevler'\], \['challenges', 'Mücadeleler'\]\]\}/);
+  assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\], \['tasks', 'Görevler'\], \['challenges', 'Mücadeleler'\], \['collection', 'Koleksiyon'\]\]\}/);
   for (const route of ['/api/app/families/overview', '/api/app/families/detail?id=', '/api/app/families/recount', '/api/app/families/status', '/api/app/families/edit', '/api/app/families/leader', '/api/app/families/create']) assert.ok(page.includes(route), route);
   assert.ok(page.includes('get(listQuery(filter'), 'liste sunucuda aranır, sayfa sayfa');
   // Moderation (status, content) with Şikâyetler's permission; the leader and the count with Kullanıcılar'.
@@ -737,8 +737,8 @@ test('Aileler › Sohbet sayfası: Şikâyetler yetkisiyle sekme, okuma ve gerek
 // source, the ones taken back), a correction and a movement taken back with the app's checks; Görev merkezi's tasks.
 test('Aileler › Puanlar: sekmeler, seviye ve sonraki adım, hareketler (kim, kaynak, puanlar, geri alınan), Geri al ve gerekçe', () => {
   const can = (...have: string[]) => (p: string) => have.includes(p);
-  assert.deepEqual(family.windowTabs(can('app.users')).map(([k]: [string]) => k), ['family', 'score']);
-  assert.deepEqual(family.windowTabs(can('app.users', 'app.complaints')).map(([, l]: [string, string]) => l), ['Aile', 'Sohbet', 'Puanlar']);
+  assert.deepEqual(family.windowTabs(can('app.users')).map(([k]: [string]) => k), ['family', 'score', 'collection']);
+  assert.deepEqual(family.windowTabs(can('app.users', 'app.complaints')).map(([, l]: [string, string]) => l), ['Aile', 'Sohbet', 'Puanlar', 'Koleksiyon ve Anıt']);
   assert.deepEqual(family.windowTabs(can('app.complaints')).map(([k]: [string]) => k), ['family', 'chat'], 'Sohbet yalnız Şikâyetler yetkisiyle');
   assert.equal(family.scoreQuery('12'), '/api/app/families/score?id=12');
   assert.equal(family.scoreQuery('12', '901'), '/api/app/families/score?id=12&before=901');
@@ -1009,4 +1009,292 @@ test('Aileler › Mücadeleler sayfası: sekme, süzgeç, uçlar, kararlar ve on
   for (const label of ['Mücadeleler', 'Davet eden', 'Davet edilen', 'İtiraz / karar', 'Puanın parçaları', 'Sonuç geçerli', 'Geçersiz say', 'Durdur', 'Aileyi aç', 'Mücadele yok', 'Aile ID ${s.id}']) assert.ok(page.includes(label), label);
   // A family by its name and Aile ID; a person by name and 12-digit ID (the dispute's): no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(leader|actor|target|m|p|to|disputeBy|person)\.id\}/);
+});
+
+// Aile Faz 5 (the app's family-eco.mjs): the collection's pieces as staff see them (kind, holder, where each comes from
+// with its requirement, how long, whether a member keeps it, its picture), the form with the app's checks, a family's
+// pieces (where each came from, held or not, worn), a piece given or taken back, and Birlik Anıtı's months.
+const kule = { id: 'anit-kule', kind: 'chat_theme', kindName: 'Sohbet teması', scope: 'family', name: 'Işık Kulesi', description: 'Birlik Anıtı’nın dördüncü aşaması (30 gün)', art: 'bolt', colors: ['#3DD6C6', '#2A7FFF'], source: 'monument', requirement: 4, days: 30, keeps: false, active: true, sort: 100 };
+const sadik = { id: 'unvan-sadik', kind: 'title', kindName: 'Unvan', scope: 'member', name: 'Sadık Üye', description: 'Kişisel Lv.3', art: 'heart', colors: ['#FF5FA2', '#7C5CFF'], source: 'member_level', requirement: 3, days: null, keeps: true, active: true, sort: 200 };
+const { kindName: _kule, ...kuleStored } = kule;
+const { kindName: _sadik, ...sadikStored } = sadik;
+
+test('Aileler › Koleksiyon: tür, sahibi, kaynak ve koşulu, süre, ayrılınca, görsel ve renkler', () => {
+  assert.deepEqual(family.ITEM_KINDS.map(([k]: [string]) => k), ['badge', 'frame', 'chat_theme', 'medal', 'title', 'cover', 'room_theme', 'entry', 'emoji']);
+  assert.equal(family.itemKindText('chat_theme'), 'Sohbet teması');
+  assert.equal(family.itemKindText('aura', { aura: 'Aura' }), 'Aura', 'uygulamanın yeni türü adıyla');
+  assert.equal(family.itemKindText('aura'), 'aura');
+  assert.deepEqual(family.kindOptions({ badge: 'Rozet', aura: 'Aura' }), [['badge', 'Rozet'], ['aura', 'Aura']]);
+  assert.equal(family.kindOptions(null).length, 9, 'liste gelmezse sayfanınki');
+  // What is worn where (the app's SLOTS): a family its badge, frame, chat theme and medal; a member a title and medal.
+  assert.deepEqual(['badge', 'frame', 'chat_theme', 'medal', 'title', 'cover'].map((k) => family.wearable(k, 'family')), [true, true, true, true, false, false]);
+  assert.deepEqual(['title', 'medal', 'badge'].map((k) => family.wearable(k, 'member')), [true, true, false]);
+  assert.equal(family.slotsText('family'), 'Rozet, Çerçeve, Sohbet teması, Madalya');
+  assert.equal(family.slotsText('member'), 'Unvan, Madalya');
+  assert.deepEqual(['family', 'member', 'klan'].map(family.itemScopeText), ['Aile', 'Kişi', 'klan']);
+
+  // The sources per holder, and each with its requirement in words.
+  assert.deepEqual(family.sourceOptions('family').map(([k]: [string]) => k), ['level', 'week', 'challenge', 'monument', 'chest', 'staff']);
+  assert.deepEqual(family.sourceOptions('member').map(([k]: [string]) => k), ['member_level', 'staff']);
+  assert.equal(family.sourceText(kule), 'Birlik Anıtı · 4. aşama: Işık Kulesi');
+  assert.equal(family.sourceText(sadik), 'Kişisel seviye · Lv.3');
+  assert.equal(family.sourceText({ source: 'level', requirement: 6 }), 'Aile seviyesi · Lv.6');
+  assert.equal(family.sourceText({ source: 'week', requirement: 3 }), 'Haftalık sıralama · ilk 3');
+  assert.equal(family.sourceText({ source: 'week', requirement: 1 }), 'Haftalık sıralama · birinci');
+  assert.equal(family.sourceText({ source: 'challenge', requirement: 0 }), 'Aile Mücadelesi · kazanan');
+  assert.equal(family.sourceText({ source: 'chest', requirement: 3 }), 'Aile Hazinesi · Altın Sandık');
+  assert.equal(family.sourceText({ source: 'staff', requirement: 0 }), 'Yönetim verir');
+  assert.equal(family.sourceText({ source: 'yeni', requirement: 0 }), 'yeni');
+  assert.deepEqual(family.STAGES.map(([, n]: [number, string]) => n), ['Temel Taşı', 'Birlik Sütunları', 'Aile Mührü', 'Işık Kulesi', 'Birlik Anıtı']);
+  assert.deepEqual(family.CHESTS.map(([, n]: [number, string]) => n), ['Bronz Sandık', 'Gümüş Sandık', 'Altın Sandık', 'Elmas Sandık']);
+  assert.deepEqual([family.itemDaysText(kule), family.itemDaysText(sadik)], ['30 gün', 'Kalıcı']);
+  assert.deepEqual([family.keepsText(kule), family.keepsText(sadik), family.keepsText({ ...sadik, keeps: false })], ['', 'kalır', 'gider']);
+
+  // The picture: the app's 3D icon (its PNG here) by its name as the app spells it, or an emoji; a word is refused.
+  assert.deepEqual(family.artOf('bolt'), { icon: '/img/icons/bolt.png', label: 'Şimşek', text: '' });
+  assert.equal(family.artOf('userAdd').icon, '/img/icons/user-add.png');
+  assert.deepEqual(family.artOf('🎉'), { icon: null, label: '🎉', text: '🎉' });
+  assert.equal(family.artError('trophy'), '');
+  assert.equal(family.artError('🏛️'), '');
+  assert.equal(family.artError('Trophy'), '“Trophy” uygulamanın 3B ikonlarından biri değil: listeden seçin ya da bir emoji yazın', 'uygulama adı harfi harfine okur');
+  assert.match(family.artError('şimşek'), /3B ikonlarından biri değil/, 'telefonda yazı olarak görünürdü');
+  assert.equal(family.artError(''), 'Görsel: uygulamanın 3B ikonlarından birinin adı ya da bir emoji');
+  assert.equal(family.artError('🎉'.repeat(17)), 'Görsel: uygulamanın 3B ikonlarından birinin adı ya da bir emoji', 'en çok 32');
+  // The swatch: the two colours top left to bottom right; a bad colour is never written into the style.
+  assert.equal(family.pieceStyle(kule.colors), 'width:36px;height:36px;font-size:18px;background:linear-gradient(135deg, #3DD6C6, #2A7FFF)');
+  assert.equal(family.pieceStyle(['#fff;x', '#000000'], 28), 'width:28px;height:28px;font-size:14px;background:var(--surface-2)');
+  assert.match(family.pieceStyle(undefined), /background:var\(--surface-2\)$/);
+});
+
+test('Aileler › Koleksiyon: parça formu ve gövdesi (uygulamanın denetimi önce sayfada), kaynak ve sahip değişince, aç/kapat', () => {
+  // The form from a piece and back: every field, in the app's order.
+  const form = family.itemForm(kule);
+  assert.deepEqual(form, { id: 'anit-kule', kind: 'chat_theme', scope: 'family', name: 'Işık Kulesi', description: kule.description, art: 'bolt', colors: ['#3DD6C6', '#2A7FFF'], source: 'monument', requirement: '4', days: '30', keeps: false, active: true, sort: '100' });
+  assert.deepEqual(family.itemBody(form, { was: kule }), kuleStored);
+  assert.deepEqual(Object.keys(family.itemBody(form, { was: kule })), ['id', 'kind', 'scope', 'name', 'description', 'art', 'colors', 'source', 'requirement', 'days', 'keeps', 'active', 'sort']);
+  assert.deepEqual(family.itemBody(family.itemForm(sadik), { was: sadik }), sadikStored);
+  assert.deepEqual(family.itemForm(null), family.NEW_ITEM);
+  // A new piece: the code lower-cased, a colour input's lower-case value as #RRGGBB, a staff piece's requirement 0.
+  const bayram = { ...family.NEW_ITEM, id: ' Rozet-Bayram ', name: ' Bayram Rozeti ', art: '🎉', colors: ['#f6bd60', '#ff5fa2'], source: 'staff', requirement: '7', days: '7', sort: '300' };
+  assert.deepEqual(family.itemBody(bayram, { taken: ['anit-kule'] }), { id: 'rozet-bayram', kind: 'badge', scope: 'family', name: 'Bayram Rozeti', description: '', art: '🎉', colors: ['#F6BD60', '#FF5FA2'], source: 'staff', requirement: 0, days: 7, keeps: false, active: true, sort: 300 });
+  assert.equal(family.itemBody({ ...bayram, days: '' }).days, null, 'boş süre: kalıcı');
+  assert.equal(family.itemBody({ ...bayram, sort: '' }).sort, 0);
+  assert.equal(family.itemBody({ ...bayram, keeps: true }).keeps, false, 'aile parçası ayrılınca kalmaz');
+  assert.equal(family.itemBody({ ...bayram, active: false }).active, false);
+
+  // The app's refusals, said on the page first (in its own words where it has them).
+  assert.match(family.itemBody({ ...bayram, id: 'anit-kule' }, { taken: ['anit-kule'] }).error, /“anit-kule” kodlu bir parça var/, 'eklerken var olan kodun üstüne yazılmaz');
+  for (const id of ['a', 'rozet bayram', 'x'.repeat(33), 'çiçek']) assert.equal(family.itemBody({ ...bayram, id }).error, 'Parça kodu 2–32 küçük harf, rakam, - ya da _ olmalı', id);
+  assert.equal(family.itemBody({ ...form, scope: 'member', source: 'staff' }, { was: kule }).error, 'Bir parçanın ailenin mi kişinin mi olduğu değişmez; yeni parça ekleyin');
+  assert.equal(family.itemBody({ ...bayram, scope: 'klan' }).error, 'Parça ailenin ya da kişinin olmalı');
+  assert.equal(family.itemBody({ ...bayram, kind: 'aura' }).error, 'Parçanın türünü seçin');
+  assert.equal(family.itemBody({ ...bayram, kind: 'aura' }, { kinds: { aura: 'Aura' } }).kind, 'aura', 'uygulamanın listesindeki tür');
+  assert.equal(family.itemBody({ ...bayram, name: 'B' }).error, 'Ad 2–40 karakter olmalı');
+  assert.equal(family.itemBody({ ...bayram, name: 'x'.repeat(41) }).error, 'Ad 2–40 karakter olmalı');
+  assert.equal(family.itemBody({ ...bayram, description: 'x'.repeat(161) }).error, 'Açıklama en çok 160 karakter olmalı', 'uygulama da reddeder (eskiden sessizce keserdi)');
+  assert.match(family.itemBody({ ...bayram, art: 'tnt' }).error, /“tnt” uygulamanın 3B ikonlarından biri değil/);
+  assert.equal(family.itemBody({ ...bayram, colors: ['#F6BD60'] }).error, 'İki renk seçin (#RRGGBB)');
+  assert.equal(family.itemBody({ ...bayram, colors: ['#F6BD60', 'red'] }).error, 'İki renk seçin (#RRGGBB)');
+  assert.equal(family.itemBody({ ...bayram, source: 'member_level' }).error, 'Parçanın kaynağını seçin: Aile seviyesi, Haftalık sıralama, Aile Mücadelesi, Birlik Anıtı, Aile Hazinesi, Yönetim');
+  assert.equal(family.itemBody({ ...bayram, scope: 'member', source: 'chest' }).error, 'Parçanın kaynağını seçin: Kişisel seviye, Yönetim');
+  for (const requirement of ['0', '7']) assert.equal(family.itemBody({ ...bayram, source: 'chest', requirement }).error, 'Sandık parçasının koşulu sandık türüdür (1–4)', requirement);
+  assert.equal(family.itemBody({ ...bayram, source: 'monument', requirement: '6' }).error, 'Anıt parçasının koşulu aşamadır (1–5)');
+  assert.equal(family.itemBody({ ...bayram, source: 'week', requirement: '0' }).error, 'Haftalık parçanın koşulu sıradır: 1–3 (haftanın ilk üçü ödüllendirilir)', 'hiçbir aileye gitmeyecek parça');
+  assert.equal(family.itemBody({ ...bayram, source: 'week', requirement: '5' }).error, 'Haftalık parçanın koşulu sıradır: 1–3 (haftanın ilk üçü ödüllendirilir)');
+  for (const requirement of ['', '101', '2,5']) assert.equal(family.itemBody({ ...bayram, source: 'level', requirement }).error, 'Aile seviyesi 0–100 arasında tam sayı olmalı', requirement);
+  assert.equal(family.itemBody({ ...bayram, scope: 'member', source: 'member_level', requirement: '-1' }).error, 'Kişisel seviye 0–100 arasında tam sayı olmalı');
+  assert.equal(family.itemBody({ ...bayram, source: 'level', requirement: '6' }).requirement, 6);
+  assert.equal(family.itemBody({ ...bayram, source: 'challenge', requirement: '9' }).requirement, 0, 'mücadele parçasının koşulu yok');
+  for (const days of ['0', '366', '1,5']) assert.equal(family.itemBody({ ...bayram, days }).error, 'Süre 1–365 gün olmalı (boş: kalıcı)', `${days}: uygulama da reddeder (eskiden kalıcı sayardı)`);
+  assert.equal(family.itemBody({ ...bayram, sort: '10001' }).error, 'Sıra 0–10.000 arasında tam sayı olmalı', 'uygulama da reddeder (eskiden 0 sayardı)');
+
+  // The source picked gives the requirement it starts with; the holder (adding only) its sources, and keeping.
+  const fresh = family.itemForm(null);
+  assert.deepEqual(['chest', 'monument', 'week', 'level', 'member_level', 'challenge'].map((s) => family.withSource(fresh, s).requirement), ['1', '1', '3', '2', '3', '0']);
+  assert.equal(family.withSource({ ...fresh, source: 'level', requirement: '6' }, 'level').requirement, '6', 'aynı kaynak: koşul kalır');
+  const member = family.withItemScope({ ...fresh, source: 'chest', requirement: '2' }, 'member');
+  assert.deepEqual([member.scope, member.source, member.requirement], ['member', 'member_level', '3']);
+  const staffMember = family.withItemScope({ ...fresh, keeps: true }, 'member');
+  assert.deepEqual([staffMember.source, staffMember.keeps], ['staff', true], 'yönetim parçası kişide de var');
+  assert.equal(family.withItemScope(staffMember, 'family').keeps, false);
+
+  // Switching on or off sends the piece as it is.
+  assert.deepEqual(family.itemToggleBody(kule), { ...kuleStored, active: false });
+  assert.deepEqual(family.itemToggleBody({ ...sadik, active: false, description: undefined }), { ...sadikStored, description: '', active: true });
+});
+
+test('Aileler › Koleksiyon ve Anıt: ailenin parçaları (kaynak, durum, süre, takılı), Parça ver ve Geri al, Anıt ayları', () => {
+  const can = (...have: string[]) => (p: string) => have.includes(p);
+  assert.deepEqual(family.windowTabs(can('app.complaints')).map(([k]: [string]) => k), ['family', 'chat'], 'Koleksiyon ve Anıt yalnız Kullanıcılar yetkisiyle');
+  assert.equal(family.monumentQuery('12'), '/api/app/families/monument?id=12');
+
+  // Where each piece came from, from the app's key.
+  const from = (source: string, item: any = {}) => family.ownedSourceText({ item, source });
+  assert.equal(from('level'), 'Aile seviyesi');
+  assert.equal(from('staff'), 'Yönetim verdi');
+  assert.equal(from('member_level'), 'Kişisel seviye');
+  assert.equal(from('week:2026-11-23'), 'Haftalık sıralama (23.11.2026 haftası)');
+  assert.equal(from('challenge:7'), 'Aile Mücadelesi kazandı');
+  assert.equal(from('chest:4'), 'Aile Hazinesi: Elmas Sandık');
+  assert.equal(from('2026-11-01:4'), 'Birlik Anıtı: Kasım 2026, 4. aşama (Işık Kulesi)');
+  assert.equal(from('', kule), 'Birlik Anıtı', 'anahtar yoksa parçanın kaynağı');
+  assert.equal(from(''), '—');
+
+  const now = Date.parse('2026-11-30T12:00:00.000Z');
+  const held = { item: kule, since: '2026-11-28T21:00:00.000Z', until: '2026-12-28T21:00:00.000Z', revoked: null, source: '2026-11-01:4' };
+  const ran = { ...held, until: '2026-11-29T21:00:00.000Z' };
+  const back = { item: { id: 'eski-parca' }, since: '2026-11-01T10:00:00.000Z', until: null, revoked: '2026-11-02T10:00:00.000Z', source: 'staff' };
+  assert.deepEqual([held, ran, back].map((o) => family.holds(o, now)), [true, false, false]);
+  assert.deepEqual([held, ran, back].map((o) => family.ownedState(o, now)), [['Ailede', 'ok'], ['Süresi doldu', 'warn'], ['Geri alındı', 'bad']]);
+  assert.deepEqual([family.ownedUntilText(held), family.ownedUntilText(back)], ['29.12.2026 00:00 kadar', 'kalıcı']);
+  // Geri al: on a piece not taken back yet (one run out too: the app keeps it worn), by the page's staff.
+  assert.deepEqual([held, ran, back].map((o) => family.mayRevokePiece(o, true)), [true, true, false]);
+  assert.equal(family.mayRevokePiece(held, false), false, 'yetkisiz ya da kapanmış aile: Geri al yok');
+  // Where the family wears it (the detail's `equipped`).
+  const equipped = { chat_theme: { id: 'anit-kule', name: 'Işık Kulesi', art: 'bolt', colors: kule.colors }, badge: { id: 'rozet-birlik' } };
+  assert.equal(family.wornAs(equipped, 'anit-kule'), 'Sohbet teması');
+  assert.equal(family.wornAs(equipped, 'unvan-sadik'), '');
+  assert.equal(family.wornAs(undefined, 'anit-kule'), '');
+
+  // Parça ver: the family's pieces, switched on, that it doesn't hold now (run out or taken back ones may come back).
+  const tema = { ...kule, id: 'tema-gece', source: 'level', requirement: 4 };
+  const items = [kule, sadik, tema, { ...kule, id: 'kapali', active: false }, { ...kule, id: 'eski-parca', source: 'staff' }];
+  assert.deepEqual(family.grantOptions(items, [held, back], now).map((x: any) => x.id), ['tema-gece', 'eski-parca']);
+  assert.deepEqual(family.grantOptions(items, [ran], now).map((x: any) => x.id), ['anit-kule', 'tema-gece', 'eski-parca'], 'süresi dolan yeniden verilir');
+  assert.deepEqual(family.pieceBody('12', 'tema-gece', '  Bayram birincisi  '), { id: '12', item: 'tema-gece', reason: 'Bayram birincisi' });
+  assert.deepEqual(family.pieceBody(12, 'anit-kule', 'Hile'), { id: '12', item: 'anit-kule', reason: 'Hile' });
+  assert.equal(family.pieceBody('12', '', 'Bayram birincisi').error, 'Bir parça seçin');
+  for (const reason of [undefined, 'ab', 'x'.repeat(301)]) assert.equal(family.pieceBody('12', 'anit-kule', reason).error, 'Gerekçe 3–300 karakter olmalı', String(reason));
+
+  // Birlik Anıtı: a month's name, still counting or not, its points and stage, each stage with when (Türkiye's time).
+  assert.deepEqual(['2026-11-01', '2027-01-01', '2026-05-01', null].map(family.monthText), ['Kasım 2026', 'Ocak 2027', 'Mayıs 2026', '—']);
+  assert.equal(family.thisSeason(Date.parse('2026-11-30T20:59:00.000Z')), '2026-11-01');
+  assert.equal(family.thisSeason(Date.parse('2026-11-30T21:00:00.000Z')), '2026-12-01', 'ay Türkiye saatiyle döner');
+  const month = family.monumentRow({ season: '2026-11-01', points: 7250, stage: 4, reached: { 1: '2026-11-03T18:00:00.000Z', 2: '2026-11-09T20:00:00.000Z', 3: '2026-11-17T19:00:00.000Z', 4: '2026-11-28T21:00:00.000Z' } }, now);
+  assert.deepEqual([month.month, month.current, month.points, month.stage, month.stageText, month.done], ['Kasım 2026', true, '7.250', 4, '4/5 · Işık Kulesi', false]);
+  assert.deepEqual(month.reached.map((x: any) => [x.n, x.name, x.at]), [[1, 'Temel Taşı', '03.11.2026 21:00'], [2, 'Birlik Sütunları', '09.11.2026 23:00'], [3, 'Aile Mührü', '17.11.2026 22:00'], [4, 'Işık Kulesi', '29.11.2026 00:00'], [5, 'Birlik Anıtı', null]]);
+  const done = family.monumentRow({ season: '2026-10-01', points: 12_500, stage: 5, reached: {} }, now);
+  assert.deepEqual([done.current, done.stageText, done.done], [false, '5/5 · Birlik Anıtı', true]);
+  assert.equal(family.monumentRow({ season: '2026-09-01', points: 120, stage: 0, reached: {} }, now).stageText, 'Henüz aşama yok');
+  // The ecosystem off in the app (the detail's `eco`); an app that doesn't say: nothing.
+  assert.equal(family.ecoOffText({ eco: false }), 'Aile ekosistemi kapalı — Canlı ayarlar › Aile ekosistemi');
+  assert.deepEqual([family.ecoOffText({ eco: true }), family.ecoOffText({})], ['', '']);
+});
+
+test('Aileler › Koleksiyon ve Anıt: üyelerin parçaları (kim, başka aileden, geçerli mi), üyeye Parça ver ve Geri al', () => {
+  const now = Date.parse('2026-11-30T12:00:00.000Z');
+  const ayse = { name: 'Ayşe', id: '100579259012' };
+  const mine = { item: sadik, person: ayse, here: true, since: '2026-11-20T10:00:00.000Z', until: null, revoked: null, source: 'member_level', equipped: true };
+  const kept = { ...mine, here: false, source: 'staff', equipped: false };
+  const left = { ...mine, item: { ...sadik, id: 'madalya-gece', kind: 'medal', keeps: false }, here: false };
+  const ran = { ...mine, until: '2026-11-29T12:00:00.000Z' };
+  const back = { ...mine, revoked: '2026-11-25T10:00:00.000Z', equipped: false };
+  const gone = { ...mine, item: { id: 'eski-unvan' }, here: false };
+  // The person by name and the 12-digit ID (the app's `person.id` is the profile's ID), never an account id.
+  assert.deepEqual(family.memberWho(mine), { name: 'Ayşe', no: '100579259012' });
+  assert.deepEqual(family.memberWho({}), { name: '—', no: null });
+  // Held as the app's `valid`: given here, or kept from another family only when the piece keeps.
+  assert.deepEqual([mine, kept, left, ran, back, gone].map((o) => family.memberHolds(o, now)), [true, true, false, false, false, false]);
+  assert.deepEqual([mine, kept, left, ran, back].map((o) => family.memberState(o, now).slice(0, 2)), [['Üyede', 'ok'], ['Üyede', 'ok'], ['Burada geçmez', ''], ['Süresi doldu', 'warn'], ['Geri alındı', 'bad']]);
+  assert.match(family.memberState(left, now)[2], /aileden ayrılınca kalmayan parça o ailede kaldı/, 'neden geçmediği');
+  assert.equal(family.ownedSourceText(mine), 'Kişisel seviye');
+  assert.equal(family.ownedSourceText(kept), 'Yönetim verdi');
+  // Geri al: a member's piece not taken back yet (one that doesn't hold here too: the app takes it back by the person).
+  assert.deepEqual([mine, left, ran, back].map((o) => family.mayRevokePiece(o, true)), [true, true, true, false]);
+
+  // The picker: members with a 12-digit ID; the pieces a member may get: members', switched on, not held now.
+  const members = [{ id: 'u-1', name: 'Ayşe', no: '100579259012', rank: 'reis' }, { id: 'u-2', name: 'Can', no: null, rank: 'uye' }, { id: 'u-3', name: 'Ece', no: '100579259013', rank: 'uye' }];
+  assert.deepEqual(family.memberOptions(members).map((m: any) => m.name), ['Ayşe', 'Ece']);
+  assert.deepEqual(family.memberOptions(undefined), []);
+  const madalya = { ...sadik, id: 'madalya-gece', kind: 'medal', keeps: false };
+  const items = [kule, sadik, madalya, { ...sadik, id: 'kapali-unvan', active: false }];
+  assert.deepEqual(family.memberGrantOptions(items, [mine, left], '100579259012', now).map((x: any) => x.id), ['madalya-gece'], 'başka aileden gelip burada geçmeyen yeniden verilir');
+  assert.deepEqual(family.memberGrantOptions(items, [mine, left], '100579259013', now).map((x: any) => x.id), ['unvan-sadik', 'madalya-gece'], 'başka üyenin parçası saymaz');
+  assert.deepEqual(family.memberGrantOptions(items, [ran, back], '100579259012', now).map((x: any) => x.id), ['unvan-sadik', 'madalya-gece'], 'süresi dolan ve geri alınan yeniden verilir');
+  assert.deepEqual(family.memberGrantOptions(items, undefined, '').map((x: any) => x.id), ['unvan-sadik', 'madalya-gece']);
+
+  // The bodies: `member` (the 12-digit ID) last, only for a member's piece; a family's piece's body as before.
+  assert.deepEqual(family.pieceBody('12', 'unvan-sadik', '  Etkinlik birincisi ', '100579259012'), { id: '12', item: 'unvan-sadik', reason: 'Etkinlik birincisi', member: '100579259012' });
+  assert.deepEqual(Object.keys(family.pieceBody(12, 'unvan-sadik', 'Hile', '1005 7925 9012')), ['id', 'item', 'reason', 'member']);
+  assert.equal(family.pieceBody(12, 'unvan-sadik', 'Hile', '1005 7925 9012').member, '100579259012', 'boşluklar gitmez');
+  for (const no of ['', null, '10057925901', 'ID 1005792590123']) assert.equal(family.pieceBody('12', 'unvan-sadik', 'Hile', no).error, 'Üyeyi seçin (12 haneli ID)', String(no));
+  assert.equal(family.pieceBody('12', '', 'Hile', '100579259012').error, 'Bir parça seçin');
+  assert.equal(family.pieceBody('12', 'unvan-sadik', 'ab', '100579259012').error, 'Gerekçe 3–300 karakter olmalı');
+  assert.equal('member' in family.pieceBody('12', 'anit-kule', 'Hile'), false, 'aile parçasında member yok');
+  // The form's hint no longer says a member's piece can't be given here.
+  assert.deepEqual(family.sourceOptions('member').find(([k]: [string]) => k === 'staff')[2], 'Yalnız yönetim verir: ailenin penceresi › Koleksiyon ve Anıt › Üyelerin parçaları › Parça ver (üye seçilir).');
+});
+
+test('Aileler › Koleksiyon: 3B ikonların resimleri panelde; türler, takılanlar, kaynaklar, sandıklar, aşamalar ve cümleler uygulamanınkiyle aynı (uygulamanın deposu yanındaysa)', async (t) => {
+  const { existsSync, readFileSync } = await import('node:fs');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  for (const [name, file] of family.ICON_ART) assert.equal(readFileSync(join(root, 'web', 'img', 'icons', file)).subarray(1, 4).toString('latin1'), 'PNG', name);
+  const repo = process.env.FC_APP_REPO ?? resolve(root, '..', 'cix');
+  const file = join(repo, 'server', 'api', 'family-eco.mjs');
+  if (!existsSync(file)) return t.skip(`uygulamanın aile ekosistemi yok: ${file}`);
+  const src = readFileSync(file, 'utf8');
+  const list = (s: string) => [...s.matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  // KIND_NAME, SLOTS and itemOf's sources as the app has them.
+  const kinds = /export const KIND_NAME = \{([^}]+)\}/.exec(src)![1];
+  assert.deepEqual([...kinds.matchAll(/(\w+): '([^']+)'/g)].map((m) => [m[1], m[2]]), family.ITEM_KINDS);
+  const slots = /const SLOTS = \{ family: \[([^\]]+)\], member: \[([^\]]+)\] \}/.exec(src)!;
+  for (const [i, scope] of [[1, 'family'], [2, 'member']] as const) assert.deepEqual(family.ITEM_KINDS.map(([k]: [string]) => k).filter((k: string) => family.wearable(k, scope)).sort(), list(slots[i]).sort(), scope);
+  const sources = /const sources = b\.scope === 'family' \? \[([^\]]+)\] : \[([^\]]+)\];/.exec(src)!;
+  assert.deepEqual(family.sourceOptions('family').map(([k]: [string]) => k), list(sources[1]));
+  assert.deepEqual(family.sourceOptions('member').map(([k]: [string]) => k), list(sources[2]));
+  // The app's own sentences the page says first.
+  for (const sentence of ['Parça kodu 2–32 küçük harf, rakam, - ya da _ olmalı', 'Parça ailenin ya da kişinin olmalı', 'Sandık parçasının koşulu sandık türüdür (1–4)', 'Anıt parçasının koşulu aşamadır (1–5)', 'Süre 1–365 gün olmalı (boş: kalıcı)']) assert.ok(src.includes(sentence), sentence);
+  // What the page refuses the app refuses too now (it no longer cuts the description or reads a bad length or order
+  // as kalıcı or 0); a switched-off piece and a member's piece answer with their own sentences.
+  for (const sentence of ['Açıklama en çok 160 harf olmalı', 'Sıra 0–10.000 olmalı', 'Bu parça kapalı: önce Koleksiyon sekmesinden açın', 'Üyenin 12 haneli ID’sini yaz', 'Bu ID bu ailenin üyesi değil', 'Bu parça bu üyede zaten var', 'Bu parça bu üyede yok']) assert.ok(src.includes(sentence), sentence);
+  assert.doesNotMatch(src, /description\.trim\(\)\.slice\(0, 160\)/, 'açıklama kesilmez');
+  // The members' pieces (GET …/monument memberOwned): a person by name and the 12-digit ID, whether it was given here.
+  assert.ok(src.includes('memberOwned: members.rows.map('), 'memberOwned');
+  assert.ok(src.includes("person: { name: x.name, id: x.public_no === null ? null : String(x.public_no) }"), 'kişi 12 haneli ID ile');
+  for (const field of ['here: String(x.family_id) === String(fid)', 'since: x.since', 'until: x.until', 'revoked: x.revoked_at', 'source: x.source_key', 'equipped: Object.values(x.equipped ?? {}).includes(x.item)']) assert.ok(src.includes(field), field);
+  // A member's piece is given and taken back by `member`, the 12-digit ID (memberOf), as pieceBody sends it.
+  assert.ok(src.includes('const m = await memberOf(c, fid, b.member);'));
+  assert.match(src, /if \(s\.length !== 12\) throw new HttpError\(400, 'Üyenin 12 haneli ID’sini yaz'\)/);
+  // CHEST_TIERS and MONUMENT_STAGES (family-rules.mjs is plain data).
+  const rules: any = await import(pathToFileURL(join(repo, 'server', 'api', 'family-rules.mjs')).href);
+  assert.deepEqual(rules.CHEST_TIERS.map((c: any) => [c.tier, c.name]), family.CHESTS);
+  assert.deepEqual(rules.MONUMENT_STAGES.map((s: any) => [s.n, s.name]), family.STAGES);
+  // The app's 3D icons (Icon3D's SRC): the same names, and the same pictures here.
+  const icons = readFileSync(join(repo, 'app', 'src', 'components', 'Icon3D.tsx'), 'utf8');
+  const set = [...icons.slice(icons.indexOf('const SRC = {'), icons.indexOf('} as const;')).matchAll(/(\w+): require\('\.\.\/\.\.\/assets\/icons\/([\w-]+\.png)'\)/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(family.ICON_ART.map(([k, f]: [string, string]) => [k, f]), set);
+  for (const [, png] of set) assert.ok(readFileSync(join(root, 'web', 'img', 'icons', png)).equals(readFileSync(join(repo, 'app', 'assets', 'icons', png))), png);
+});
+
+test('Aileler › Koleksiyon sayfası: sekmeler, uçlar, parça formu (kod ve sahip kilitli, iki renk), Parça ver, Geri al; kişiler ID ile', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
+  assert.ok(page.includes("${tab === 'collection' && html`<${FamilyItems} />`}"));
+  assert.match(page, /view === 'collection' && can\('app\.users'\)/);
+  assert.match(page, /function FamilyItems\(\) \{\r?\n  const \{ can \} = useApp\(\);\r?\n  const may = can\('app\.users'\);/);
+  assert.match(page, /function FamilyCollection\(\{ family, members, live, onChanged \}\) \{\r?\n  const \{ can \} = useApp\(\);\r?\n  const may = can\('app\.users'\) && live;/, 'kapanmış ailede parça verme ve geri alma yok');
+  assert.ok(page.includes('<${FamilyCollection} family=${x.family} members=${x.members} live=${live}'), 'üyeler pencerenin elindekilerden');
+  assert.ok(page.includes("useApi('/api/app/families/items')") && page.includes("post('/api/app/families/items', body)") && page.includes("post('/api/app/families/items', itemToggleBody(x))"));
+  assert.ok(page.includes('itemBody(v, { taken: item ? [] : items.map((x) => x.id), was: item, kinds })'), 'eklerken var olan kodun üstüne yazılmaz; sahibi değişmez');
+  assert.ok(page.includes("<input value=${v.id} onInput=${set('id')} disabled=${!!item}") && page.includes('<select value=${v.scope} disabled=${!!item}'), 'düzenlerken kod ve sahip kilitli');
+  assert.ok(page.includes('<input type="color" aria-label="Birinci renk" value=${v.colors[0]}') && page.includes('<input type="color" aria-label="İkinci renk" value=${v.colors[1]}'), 'iki renk seçici');
+  assert.ok(page.includes('useApi(monumentQuery(family.id))'));
+  assert.ok(page.includes("post('/api/app/families/items/grant', body)") && page.includes("post('/api/app/families/items/revoke', body)"));
+  assert.ok(page.includes('pieceBody(family.id, item, reason)') && page.includes('pieceBody(family.id, piece.id, reason)'), 'gerekçe gönderilmeden önce sayfada denetlenir');
+  // A member's piece: the member picked from the window's members (name and ID shown, the ID sent), the pieces they
+  // don't hold; taken back with the row's person's ID.
+  assert.ok(page.includes('const people = memberOptions(members);') && page.includes('<option value=${p.no}>${p.name} · ID ${p.no}'), 'üye seçici: adı ve 12 haneli ID’si, ID gönderilir');
+  assert.ok(page.includes('pieceBody(family.id, item, reason, no)') && page.includes('memberGrantOptions(d.items, memberOwned, no)'));
+  assert.ok(page.includes("person ? pieceBody(family.id, piece.id, reason, person.no ?? '') : pieceBody(family.id, piece.id, reason)"), 'üyenin parçası member ile geri alınır');
+  assert.ok(page.includes('rows=${theirs}') && page.includes("rowProps=${(o) => (memberHolds(o) ? {} : { class: 'muted' })}") && page.includes('<${Who} p=${memberWho(o)} />'));
+  assert.ok(!page.includes('Üyelerin kendi parçaları (unvan, madalya) burada yok'), 'eski not kalktı');
+  for (const label of ['Üyelerin parçaları', 'Üyelerin parçası yok', 'üyeye parça ver', 'başka aileden', '>takılı<', 'Üye *']) assert.ok(page.includes(label), label);
+  assert.ok(page.includes('grantOptions(d.items, owned)'), 'ailede olan ve kapalı parça verilmez');
+  assert.match(page, /mayRevokePiece\(o, may\) \? html`<\$\{Button\} kind="ghost" onClick=\$\{\(\) => setForm\(\{ kind: 'revoke', owned: o \}\)\}>Geri al</);
+  assert.match(page, /rowProps=\$\{\(o\) => \(holds\(o\) \? \{\} : \{ class: 'muted' \}\)\}/, 'geri alınan ve süresi dolan gri');
+  for (const label of ['Koleksiyon ve Anıt', '+ Parça ekle', 'Parça ver', 'parçayı geri al', 'Aileden ayrılınca', 'Birlik Anıtı', 'Aşamanın tamamlandığı an', 'Ailenin parçası yok', 'Parça yok', 'takılmaz']) assert.ok(page.includes(label), label);
+  // A person is their name and 12-digit ID: no account id is printed.
+  assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event|leader|disputeBy)\.id\}/);
 });
