@@ -188,6 +188,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Anılarımız (Faz 4): the written memories, and removing one with its reason (audited there too).
   ['GET', '/api/admin/relationships/memories', 'app.users'],
   ['POST', '/api/admin/relationships/memories/delete', 'app.users'],
+  // Şüpheli hareketler (Faz 6): read only.
+  ['GET', '/api/admin/relationships/suspicious', 'app.users'],
   // Oda sıralaması (the app's room-rank.mjs): its numbers are Canlı ayarlar's, so the same staff.
   ['GET', '/api/admin/room-rank', 'app.settings'],
   ['POST', '/api/admin/room-rank/recompute', 'app.settings'],
