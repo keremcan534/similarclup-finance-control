@@ -68,7 +68,7 @@ export const FIELDS = {
   language: 'dil',
   country: 'ülke',
   interests: 'ilgi alanları',
-  emblem: 'amblem',
+  emblem: 'arma',
   color: 'renk',
   theme: 'tema',
   join_mode: 'katılım',

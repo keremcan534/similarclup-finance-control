@@ -277,7 +277,7 @@ function Profile({ f }) {
       <dt>Duyuru</dt><dd style="white-space:pre-wrap">${f.announcement || blank}</dd>
       <dt>Kategori</dt><dd>${f.category || blank}</dd>
       <dt>Dil / ülke</dt><dd>${f.language || '—'} / ${f.country || '—'}</dd>
-      <dt>Amblem / renk</dt><dd>${EMBLEMS[f.emblem] ?? f.emblem ?? '—'} / ${COLORS[f.color] ?? f.color ?? '—'}</dd>
+      <dt>Arma / renk</dt><dd>${EMBLEMS[f.emblem] ?? f.emblem ?? '—'} / ${COLORS[f.color] ?? f.color ?? '—'}</dd>
       <dt>Kapak</dt><dd>${f.coverUrl ? (can('app.complaints') ? html`<a href=${f.coverUrl} target="_blank" rel="noopener"><img src=${f.coverUrl} alt="Ailenin kapağı" style="max-width:240px;max-height:135px;border-radius:8px;border:1px solid var(--border)" /></a>` : 'Var') : 'Yok'}</dd>
       <dt>Katılım</dt><dd>${accessText(f.access)} · ${conditionsText(f.conditions)}</dd>
     </dl>
