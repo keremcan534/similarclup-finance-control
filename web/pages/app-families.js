@@ -29,12 +29,14 @@ import {
   ICON_ART,
   ITEM_SCOPES,
   RANKS,
+  HELD_TEXT,
   REVERSE_DAYS,
   STAGES,
   STATUSES,
   SUSPICION_ACTIONS,
   SUSPICION_FILTERS,
   SUSPICION_KINDS,
+  SUSPICION_REOPEN_DAYS,
   TASK_SCOPES,
   UNSEEN_DAYS,
   accessText,
@@ -73,6 +75,7 @@ import {
   goalText,
   grantOptions,
   hasRequirement,
+  heldEvent,
   holds,
   intOf,
   itemBody,
@@ -92,6 +95,7 @@ import {
   mayRevokePiece,
   memberGrantOptions,
   memberHolds,
+  memberOwnedMoreText,
   memberOptions,
   memberState,
   memberWho,
@@ -133,6 +137,7 @@ import {
   suspicionFamilyText,
   suspicionKindText,
   suspicionQuery,
+  suspicionsMoreText,
   suspicionStatusOf,
   stopBody,
   taskBody,
@@ -619,7 +624,7 @@ function FamilyScore({ family, members, live, onChanged }) {
       </div>
       ${s.seeded && html`<p class="muted" style="margin-top:0">${s.seeded} (bugünkü üyelerini alacak seviyenin alt sınırı).</p>`}
       <${Card} title="Puan hareketleri" actions=${may && html`<${Button} kind="primary" onClick=${() => setForm({ kind: 'correct' })}>Puan düzelt</${Button}>`}>
-        <p class="muted" style="margin-top:0">Yeniden eskiye, 100’er satır. AKP: üyenin katkısı; AXP: ailenin deneyimi; ABP: ailenin birlik puanı. Geri alınan hareketler gri kalır (ne zaman, neden).</p>
+        <p class="muted" style="margin-top:0">Yeniden eskiye, 100’er satır. AKP: üyenin katkısı; AXP: ailenin deneyimi; ABP: ailenin birlik puanı. Geri alınan hareketler gri kalır (ne zaman, neden). “bekliyor”: kişinin puanları Şüpheli sekmesinde bekletilirken yazıldı, toplamlara henüz eklenmedi.</p>
         <${Table}
           dense
           empty="Puan hareketi yok"
@@ -628,7 +633,7 @@ function FamilyScore({ family, members, live, onChanged }) {
           columns=${[
             { key: 'at', label: 'Zaman', render: (e) => when(e.at) },
             { key: 'person', label: 'Kim', render: (e) => (e.person ? html`<${Who} p=${e.person} />` : html`<em>${scoreWho(e)}</em>`) },
-            { key: 'label', label: 'Kaynak', render: (e) => html`<${Source} e=${e} />` },
+            { key: 'label', label: 'Kaynak', render: (e) => html`<${Source} e=${e} />${heldEvent(e) ? html` <span class="badge warn" title=${HELD_TEXT}>bekliyor</span>` : ''}` },
             { key: 'akp', label: 'AKP', align: 'right', render: (e) => signed(e.akp) },
             { key: 'axp', label: 'AXP', align: 'right', render: (e) => signed(e.axp) },
             { key: 'abp', label: 'ABP', align: 'right', render: (e) => signed(e.abp) },
@@ -702,9 +707,12 @@ function ScoreReverse({ family, event, onClose, onDone }) {
       <strong>${event.label}</strong> · ${when(event.at)} · ${scoreWho(event)}
       <div style="margin-top:4px">${points || '—'}</div>
       ${scoreNote(event) && html`<div style="margin-top:4px;white-space:pre-wrap">${scoreNote(event)}</div>`}
+      ${heldEvent(event) && html`<div style="margin-top:4px"><span class="badge warn">bekliyor</span></div>`}
     </div>
     <label class="field"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${reason} onInput=${(e) => setReason(e.target.value)} placeholder="Ör. Sohbette tekrar eden mesajlarla puan toplama"></textarea></label>
-    <p class="muted">Ailenin deneyimi, birlik puanı ve üyenin katkısı bu hareketin verdiği kadar geri gider (sıfırın altına inmez; eksi bir düzeltmeyi geri almak puanı geri verir).${event.metric === 'task' ? ' Görevin ödülü alınmış sayılmaya devam eder: bu dönem yeniden alınamaz.' : ''} Satır burada gri kalır. Geri alma uygulamanın denetim kaydına yazılır.</p>
+    ${heldEvent(event)
+      ? html`<p class="muted">Bu hareket bekliyor: kişinin puanları Şüpheli sekmesinde bekletilirken yazıldı, toplamlara hiç eklenmedi. Geri almak onu iptal eder (serbest bırakılınca eklenmez); ailenin deneyimi, birlik puanı ve üyenin katkısı değişmez.${event.metric === 'task' ? ' Görevin ödülü alınmış sayılmaya devam eder: bu dönem yeniden alınamaz.' : ''} Satır burada gri kalır. Geri alma uygulamanın denetim kaydına yazılır.</p>`
+      : html`<p class="muted">Ailenin deneyimi, birlik puanı ve üyenin katkısı bu hareketin verdiği kadar geri gider (sıfırın altına inmez; eksi bir düzeltmeyi geri almak puanı geri verir).${event.metric === 'task' ? ' Görevin ödülü alınmış sayılmaya devam eder: bu dönem yeniden alınamaz.' : ''} Satır burada gri kalır. Geri alma uygulamanın denetim kaydına yazılır.</p>`}
     <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="danger" disabled=${busy} onClick=${save}>${busy ? 'Geri alınıyor…' : 'Geri al'}</${Button}></div>
   </${Modal}>`;
 }
@@ -1074,7 +1082,9 @@ const SuspicionBadge = ({ s }) => {
 function FamilySuspicions({ status, setStatus, onOpenFamily }) {
   const { can } = useApp();
   const may = can('app.users');
-  const list = useApi(suspicionQuery(status));
+  // The kind filter (the list's own; the overview's card sets only the state).
+  const [kind, setKind] = useState('');
+  const list = useApi(suspicionQuery(status, kind));
   // The decision asked: { action, s }.
   const [form, setForm] = useState(null);
   const [scanning, setScanning] = useState(false);
@@ -1095,13 +1105,17 @@ function FamilySuspicions({ status, setStatus, onOpenFamily }) {
       <select value=${status} aria-label="Durum" onChange=${(e) => setStatus(e.target.value)}>
         ${SUSPICION_FILTERS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
       </select>
+      <select value=${kind} aria-label="Tür" onChange=${(e) => setKind(e.target.value)}>
+        <option value="">Bütün türler</option>
+        ${SUSPICION_KINDS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
+      </select>
       <${Button} onClick=${list.reload} disabled=${list.loading}>Yenile</${Button}>
       ${may && html`<${Button} kind="primary" onClick=${scan} disabled=${scanning}>${scanning ? 'Taranıyor…' : 'Şimdi tara'}</${Button}>`}
     </div>
     <${Loading} state=${list}>${(d) => html`
       <p class="muted">${suspicionCountsText(d.counts)}${d.suspicions.length ? ` · ${num(d.suspicions.length)} gösteriliyor` : ''}</p>
       <${Table}
-        empty=${status ? 'Bu durumda kayıt yok' : 'Şüpheli kayıt yok'}
+        empty=${status || kind ? 'Bu süzgeçle kayıt yok' : 'Şüpheli kayıt yok'}
         rows=${d.suspicions}
         columns=${[
           { key: 'kind', label: 'Ne görüldü', render: (s) => html`<strong title=${SUSPICION_KINDS.find(([k]) => k === s.kind)?.[2] ?? ''}>${suspicionKindText(s)}</strong><br /><small class="muted">${suspicionDetail(s)}</small>` },
@@ -1119,6 +1133,7 @@ function FamilySuspicions({ status, setStatus, onOpenFamily }) {
             : []),
         ]}
       />
+      ${suspicionsMoreText(d) && html`<p class="muted">${suspicionsMoreText(d)}</p>`}
       ${form && html`<${SuspicionDecision} action=${form.action} s=${form.s} onClose=${() => setForm(null)} onDone=${done} />`}`}</${Loading}>`;
 }
 
@@ -1127,22 +1142,22 @@ const SUSPICION_WORDS = {
   hold: {
     title: 'puanları beklet',
     placeholder: 'Ör. Aynı telefondan üç hesap: inceleniyor',
-    note: 'Kişinin bu ailedeki puanı bekletilir: bekletme sürerken bu ailede kazandığı yeni puan (katkısı AKP, aileye gelen AXP ve ABP) yazılmaz ve serbest kalınca da gelmez; kendi görev ödülleri ise “Al” yerine bekler, serbest kalınca alınır. Önceki puanları kalır. Kişi Görev Merkezi’nde bekletildiğini görür ve itiraz yazabilir (itirazı burada görünür).',
+    note: 'Kişinin bu ailedeki yeni puanları (katkısı AKP, aileye gelen AXP ve ABP) yazılır ama aileye ve kişiye eklenmez, bekler (ailenin Puanlar sekmesinde “bekliyor”); o sürede etkinliği ailenin haftalık prestijine ve Birlik Anıtı’na da sayılmaz. Serbest bırakılınca ya da kayıt temizlenince bekleyenler eklenir; puanları geri alınırsa iptal olur. Kendi görev ödülleri “Al” yerine bekler (boşa gitmez). Önceki puanları kalır. Kişi Görev Merkezi’nde bekletildiğini görür ve itiraz yazabilir (itirazı burada görünür). Tarama kaydı güncellemeye devam eder.',
   },
   release: {
     title: 'serbest bırak',
     placeholder: 'Ör. İtirazı inandırıcı: aynı evden kardeşler',
-    note: 'Bekletme biter: kişinin bu ailedeki puanı yeniden yazılır (bekletilirken yazılmayan puan geri gelmez), bekleyen görev ödüllerini alabilir. Kayıt yeniden “Bakılacak” olur. Aynı ailede bekletilen başka kaydı varsa o sürer.',
+    note: 'Bekletme biter: bekletilirken yazılan puanlar o an aileye ve kişiye eklenir, bundan sonrakiler hemen eklenir; bekleyen görev ödüllerini alabilir. Aynı ailede bekletilen başka kaydı varsa bekletme o kayıtla sürer, bekleyenler eklenmez. Kayıt yeniden “Bakılacak” olur.',
   },
   reverse: {
     title: 'puanları geri al',
     placeholder: 'Ör. Puanlar ayarlanmış hediyelerle toplandı',
-    note: 'Kişinin bu ailedeki son günlerin puan hareketleri geri alınır (ailenin Puanlar sekmesinde gri, bu gerekçeyle): ailenin deneyimi (AXP) ve birlik puanı (ABP), kişinin katkısı (AKP, bu haftaki de) düşer, sıfırın altına inmez. Bekletme varsa biter. Kayıt “Geri alınan” olur; sonra yalnız Temizle.',
+    note: `Kişinin bu ailedeki son günlerin puan hareketleri geri alınır (ailenin Puanlar sekmesinde gri, bu gerekçeyle): ailenin deneyimi (AXP) ve birlik puanı (ABP), kişinin katkısı (AKP, bu haftaki de) düşer, sıfırın altına inmez. Bekleyen puanların hepsi (kaç gün önce olursa olsun) iptal olur, hiç eklenmez. Bekletme biter. Kayıt “Geri alınan” olur (sonra yalnız Temizle) ve ${SUSPICION_REOPEN_DAYS} gün kapalı kalır; tarama ${SUSPICION_REOPEN_DAYS} gün sonra aynı durumu hâlâ görürse kayıt yeniden “Bakılacak” olur (karar ve itiraz silinir).`,
   },
   clear: {
     title: 'temizle',
     placeholder: 'Ör. Aynı evden aile üyeleri, hile yok',
-    note: 'Sorun yok sayılır: kayıt “Temizlenen” olur, bekletme varsa biter (geri alınmış puanlar geri gelmez). Tarama bu kişiyi bu ailede aynı nedenle bir daha işaretlemez.',
+    note: `Sorun yok sayılır: kayıt “Temizlenen” olur, bekletme varsa biter ve bekleyen puanlar o an eklenir (aynı ailede bekletilen başka kaydı yoksa; geri alınmış puanlar geri gelmez). Kayıt ${SUSPICION_REOPEN_DAYS} gün kapalı kalır; tarama ${SUSPICION_REOPEN_DAYS} gün sonra aynı durumu hâlâ görürse kayıt yeniden “Bakılacak” olur (karar ve itiraz silinir).`,
   },
 };
 
@@ -1160,7 +1175,7 @@ function SuspicionDecision({ action, s, onClose, onDone }) {
   const save = async () => {
     const body = decideBody(s.id, action, reason, days);
     if (body.error) return fail(body.error);
-    if (action === 'reverse' && !confirm(`${who}: ${s.family?.name || 'bu aile'} ailesindeki son ${body.days} günün puan hareketleri geri alınsın mı? Ailenin deneyimi ve birlik puanı, kişinin katkısı düşer.`)) return;
+    if (action === 'reverse' && !confirm(`${who}: ${s.family?.name || 'bu aile'} ailesindeki son ${body.days} günün puan hareketleri geri alınsın mı? Ailenin deneyimi ve birlik puanı, kişinin katkısı düşer; bekleyen puanları iptal olur.`)) return;
     setBusy(true);
     try {
       const r = await post('/api/app/families/suspicions/decide', body);
@@ -1385,6 +1400,7 @@ function FamilyCollection({ family, members, live, onChanged }) {
           ...(may ? [{ key: 'act', label: '', render: (o) => (mayRevokePiece(o, may) ? html`<${Button} kind="ghost" onClick=${() => setForm({ kind: 'revoke', owned: o })}>Geri al</${Button}>` : '') }] : []),
         ]}
       />
+      ${memberOwnedMoreText(d) && html`<p class="muted">${memberOwnedMoreText(d)}</p>`}
     </${Card}>
     <${Card} title="Birlik Anıtı">
       <p class="muted" style="margin-top:0">Ayın beş aşaması üyelerin birlikte yaptıklarından (oda dakikası, sohbet, farklı üyelerle konuşma, Aile Merkezi ziyareti, görevler, o gün etkin üye), jetondan değil; ay Türkiye saatiyle başlar. Her aşama ayda bir kez deneyim, birlik puanı ve varsa Anıt parçası verir (hedefleri ve ödülleri Canlı ayarlar › Aile ekosistemi). Son 12 ay.</p>

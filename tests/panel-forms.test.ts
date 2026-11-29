@@ -1251,7 +1251,7 @@ test('Aileler › Koleksiyon: 3B ikonların resimleri panelde; türler, takılan
   for (const sentence of ['Açıklama en çok 160 harf olmalı', 'Sıra 0–10.000 olmalı', 'Bu parça kapalı: önce Koleksiyon sekmesinden açın', 'Üyenin 12 haneli ID’sini yaz', 'Bu ID bu ailenin üyesi değil', 'Bu parça bu üyede zaten var', 'Bu parça bu üyede yok']) assert.ok(src.includes(sentence), sentence);
   assert.doesNotMatch(src, /description\.trim\(\)\.slice\(0, 160\)/, 'açıklama kesilmez');
   // The members' pieces (GET …/monument memberOwned): a person by name and the 12-digit ID, whether it was given here.
-  assert.ok(src.includes('memberOwned: members.rows.map('), 'memberOwned');
+  assert.match(src, /memberOwned: members\.rows(\.slice\(0, 300\))?\.map\(/, 'memberOwned (Faz 6: en çok 300, memberOwnedMore)');
   assert.ok(src.includes("person: { name: x.name, id: x.public_no === null ? null : String(x.public_no) }"), 'kişi 12 haneli ID ile');
   for (const field of ['here: String(x.family_id) === String(fid)', 'since: x.since', 'until: x.until', 'revoked: x.revoked_at', 'source: x.source_key', 'equipped: Object.values(x.equipped ?? {}).includes(x.item)']) assert.ok(src.includes(field), field);
   // A member's piece is given and taken back by `member`, the 12-digit ID (memberOf), as pieceBody sends it.
@@ -1321,6 +1321,15 @@ test('Aileler › Şüpheli: türler, ne görüldü, durumlar ve süzgeç, hangi
   assert.equal(family.suspicionQuery(''), '/api/app/families/suspicions');
   assert.equal(family.suspicionQuery('held'), '/api/app/families/suspicions?status=held');
   assert.equal(family.suspicionQuery('held&kind=x'), '/api/app/families/suspicions', 'bilinmeyen durum gönderilmez');
+  assert.equal(family.suspicionQuery('held', 'gift_ring'), '/api/app/families/suspicions?status=held&kind=gift_ring');
+  assert.equal(family.suspicionQuery('', 'join_hop'), '/api/app/families/suspicions?kind=join_hop');
+  assert.equal(family.suspicionQuery('open', 'sahte'), '/api/app/families/suspicions?status=open', 'bilinmeyen tür gönderilmez');
+  // Past the app's 200 (its `more`): a line that says to narrow the list.
+  assert.equal(family.suspicionsMoreText({ more: true }), 'Yalnız en yeni 200 kayıt gösteriliyor; daha fazlası var: durum ya da tür süzgeciyle daraltın.');
+  assert.deepEqual([family.suspicionsMoreText({ more: false }), family.suspicionsMoreText({})], ['', '']);
+  assert.equal(family.SUSPICION_REOPEN_DAYS, 30);
+  assert.match(family.suspicionStatusOf('cleared')[3], /30 gün kapalı; tarama sonra aynı durumu hâlâ görürse yeniden açılır/);
+  assert.match(family.suspicionStatusOf('held')[3], /yazılıyor ama eklenmiyor, bekliyor/);
   assert.deepEqual(['open', 'held', 'cleared', 'reversed'].map((s) => family.suspicionStatusOf(s).slice(1, 3)), [['Bakılacak', 'warn'], ['Bekletilen', 'bad'], ['Temizlenen', 'ok'], ['Geri alınan', '']]);
   assert.deepEqual(family.suspicionStatusOf('yeni').slice(0, 2), ['yeni', 'yeni']);
 
@@ -1342,16 +1351,29 @@ test('Aileler › Şüpheli: türler, ne görüldü, durumlar ve süzgeç, hangi
   assert.equal(family.REVERSE_DAYS, '7', 'uygulamanın gün göndermeyene saydığı');
 
   // What the toasts say: how many movements a reverse took back; what the scan found (or that it found nothing).
-  assert.deepEqual(['hold', 'release', 'clear'].map((a) => family.decideDone(a, { ok: true, reversed: 0 })), ['Puanlar bekletiliyor', 'Serbest bırakıldı: kayıt yeniden bakılacaklarda', 'Kayıt temizlendi']);
-  assert.equal(family.decideDone('reverse', { ok: true, reversed: 12 }), '12 puan hareketi geri alındı');
-  assert.equal(family.decideDone('reverse', { ok: true, reversed: 0 }), 'Bu günlerde geri alınacak puan hareketi yoktu; kayıt Geri alınan oldu');
+  assert.deepEqual(['hold', 'release', 'clear'].map((a) => family.decideDone(a, { ok: true, reversed: 0, released: 0 })), ['Puanlar bekletiliyor', 'Serbest bırakıldı; kayıt yeniden bakılacaklarda', 'Kayıt temizlendi']);
+  assert.equal(family.decideDone('release', { ok: true, reversed: 0, released: 1234 }), 'Serbest bırakıldı; bekleyen 1.234 puan hareketi eklendi; kayıt yeniden bakılacaklarda');
+  assert.equal(family.decideDone('clear', { ok: true, reversed: 0, released: 3 }), 'Kayıt temizlendi; bekleyen 3 puan hareketi eklendi');
+  assert.equal(family.decideDone('release', { ok: true, reversed: 0 }), 'Serbest bırakıldı; kayıt yeniden bakılacaklarda', 'released göndermeyen uygulama');
+  assert.equal(family.decideDone('reverse', { ok: true, reversed: 12, released: 0 }), '12 puan hareketi geri alındı (bekleyenler iptal)');
+  assert.equal(family.decideDone('reverse', { ok: true, reversed: 0, released: 0 }), 'Geri alınacak ya da bekleyen puan hareketi yoktu; kayıt Geri alınan oldu');
   assert.equal(family.suspicionCountsText({ open: 1234, held: 1 }), 'Bakılacak 1.234 · Bekletilen 1');
-  assert.equal(family.scanDone({ found: 3, counts: { open: 5, held: 1 } }), '3 kayıt bulundu ya da güncellendi · Bakılacak 5 · Bekletilen 1');
-  assert.match(family.scanDone({ found: 0, counts: { open: 5, held: 1 } }), /^Yeni şüpheli kayıt yok \(tarama Canlı ayarlar › Aile güvenliği’nde kapalıysa hiç taramaz\)$/);
+  // The scan: how many are new (or opened again) of all it saw; switched off, said plainly.
+  assert.equal(family.scanDone({ found: 3, fresh: 1, off: false, counts: { open: 5, held: 1 } }), '1 yeni · bu taramada 3 kayıt görüldü · Bakılacak 5 · Bekletilen 1');
+  assert.equal(family.scanDone({ found: 2, fresh: 0, off: false, counts: { open: 2, held: 0 } }), '0 yeni · bu taramada 2 kayıt görüldü · Bakılacak 2 · Bekletilen 0');
+  assert.equal(family.scanDone({ found: 0, fresh: 0, off: false, counts: { open: 5, held: 1 } }), 'Tarama bir şey bulmadı · Bakılacak 5 · Bekletilen 1');
+  assert.equal(family.scanDone({ found: 0, fresh: 0, off: true, counts: { open: 5, held: 1 } }), 'Tarama kapalı: hiçbir şey taranmadı (Canlı ayarlar › Aile güvenliği › Şüpheli etkinlik taraması)');
+
+  // Puanlar: a movement written while held waits ("bekliyor") until released; one taken back doesn't wait.
+  assert.deepEqual([{ held: true, reversed: null }, { held: true, reversed: { at: 'x' } }, { held: false }, {}].map(family.heldEvent), [true, false, false, false]);
+  assert.match(family.HELD_TEXT, /toplamlara henüz eklenmedi\. Serbest bırakılınca ya da kayıt temizlenince eklenir; puanları geri alınırsa iptal olur\.$/);
+  // The members' pieces past the app's 300 (its `memberOwnedMore`).
+  assert.equal(family.memberOwnedMoreText({ memberOwnedMore: true }), 'Yalnız en yeni 300 parça gösteriliyor; üyelerin daha eski parçaları var.');
+  assert.deepEqual([family.memberOwnedMoreText({ memberOwnedMore: false }), family.memberOwnedMoreText({})], ['', '']);
 
   // A family by name, tag and Aile ID; staff's decision by who (the app names a panel user "Finance Control · …") and when.
   assert.equal(family.suspicionFamilyText({ id: '12', name: 'Gece Kuşları', tag: 'GK' }), 'Gece Kuşları [GK] · Aile ID 12');
-  assert.equal(family.suspicionFamilyText({ id: '14', name: 'Yıldız Ailesi' }), 'Yıldız Ailesi · Aile ID 14', 'uygulama etiketi göndermezse');
+  assert.equal(family.suspicionFamilyText({ id: '14', name: 'Yıldız Ailesi', tag: null }), 'Yıldız Ailesi · Aile ID 14', 'etiketi olmayan aile');
   assert.equal(family.suspicionDecidedText({ decided: { at: '2026-11-30T11:05:00.000Z', by: { name: 'Finance Control · Önder', no: null } } }), 'Finance Control · Önder · 30.11.2026 14:05');
   assert.equal(family.suspicionDecidedText({ decided: { at: '2026-11-30T11:05:00.000Z', by: { name: 'Ayşe', no: '104829301457' } } }), 'Ayşe (ID 104829301457) · 30.11.2026 14:05');
   assert.equal(family.suspicionDecidedText({ decided: null }), null);
@@ -1390,9 +1412,24 @@ test('Aileler › Şüpheli: türler, durumlar, kararlar, cümleler ve alanlar u
   // The app's own sentences the page says first; the days it counts when none is sent.
   for (const sentence of ['Karar: beklet, serbest bırak, temizle ya da puanları geri al', 'Gerekçe 3–300 harf olmalı', 'Geri alınacak gün sayısı 1–30 olmalı']) assert.ok(src.includes(sentence), sentence);
   assert.match(src, /int\(Number\(b\.days \?\? 7\), 1, 30\)/, 'REVERSE_DAYS');
+  // A closed flag (cleared, points taken back) stands REOPEN_DAYS, then the same finding opens it again (decision and
+  // appeal cleared); an open or held one is kept up to date.
+  assert.ok(src.includes(`export const REOPEN_DAYS = ${family.SUSPICION_REOPEN_DAYS};`), 'REOPEN_DAYS');
+  assert.ok(src.includes("WHERE family_suspicions.status IN ('open', 'held') OR family_suspicions.decided_at < now() - interval '${REOPEN_DAYS} days'"));
+  for (const reset of ['decided_by', 'decided_at', 'reason', 'appeal']) assert.ok(src.includes(`${reset} = CASE WHEN family_suspicions.status IN ('cleared', 'reversed') THEN NULL`), reset);
+  // Held points wait: a release or a clear adds them (when nothing else holds the person there); a reverse cancels
+  // every waiting one with the last days' points.
+  assert.ok(src.includes("if ((b.action === 'release' || b.action === 'clear') && !(await isHeld(c, s.user_id, s.family_id))) released = await releaseHeld(c, s.user_id, s.family_id);"));
+  assert.ok(src.includes('AND (created_at > now() - make_interval(days => $5) OR held_at IS NOT NULL)'), 'geri alma bekleyenleri de iptal eder');
+  const score = readFileSync(join(repo, 'server', 'api', 'family-score.mjs'), 'utf8');
+  assert.ok(score.includes('held: !!x.held_at && !x.reversed_at,'), 'Puanlar: bekleyen hareket');
+  assert.ok(score.includes("if (!e.held_at) await c.query('UPDATE families SET xp = GREATEST(0, xp - $2)"), 'bekleyen hareketi geri almak toplamları değiştirmez');
+  const eco = readFileSync(join(repo, 'server', 'api', 'family-eco.mjs'), 'utf8');
+  assert.ok(eco.includes('memberOwnedMore: members.rowCount > 300,'), 'memberOwnedMore');
+  assert.ok(eco.includes("AND NOT EXISTS (SELECT 1 FROM family_suspicions s WHERE s.status = 'held' AND s.user_id = c.user_id AND s.family_id = c.family_id)"), 'bekletilen kişi Anıt’a sayılmaz');
   // The fields the page reads: a person by name and 12-digit ID, a family by its id and name, the appeal, the decision.
   for (const field of [
-    'family: { id: String(x.family_id), name: x.family_name }',
+    'family: { id: String(x.family_id), name: x.family_name, tag: x.family_tag || null }',
     'person: { name: x.name, no: no(x.public_no) }',
     'kindName: KIND_NAME[x.kind]',
     'firstAt: x.first_at',
@@ -1401,8 +1438,9 @@ test('Aileler › Şüpheli: türler, durumlar, kararlar, cümleler ve alanlar u
     'decided: x.decided_at ? { at: x.decided_at, by: x.by_name ? { name: x.by_name, no: no(x.by_no) } : null } : null',
     'appeal: x.appeal ? { text: x.appeal, at: x.appeal_at } : null',
     'counts: await suspicionCounts()',
-    'return { ok: true, reversed };',
-    'return { found, counts: await suspicionCounts() };',
+    'more: r.rowCount > 200,',
+    'return { ok: true, reversed, released };',
+    'return { found: r.found, fresh: r.fresh, off: r.off === true, counts: await suspicionCounts() };',
     'return { open: r.open, held: r.held };',
   ]) assert.ok(src.includes(field), field);
   // What the scan writes in `detail`, per kind (suspicionDetail reads these).
@@ -1416,7 +1454,7 @@ test('Aileler › Şüpheli sayfası: sekme, süzgeç, uçlar, durumuna göre ka
   const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
   assert.ok(page.includes("${tab === 'suspicions' && html`<${FamilySuspicions} status=${suspicion} setStatus=${setSuspicion} onOpenFamily=${setOpen} />`}"));
   assert.ok(page.includes("Object.hasOwn(f, 'suspicions') ? (setSuspicion(f.suspicions), setTab('suspicions'))"), 'genel bakış kartı Şüpheli sekmesini o süzgeçle açar');
-  assert.match(page, /function FamilySuspicions\(\{ status, setStatus, onOpenFamily \}\) \{\r?\n  const \{ can \} = useApp\(\);\r?\n  const may = can\('app\.users'\);\r?\n  const list = useApi\(suspicionQuery\(status\)\);/);
+  assert.match(page, /function FamilySuspicions\(\{ status, setStatus, onOpenFamily \}\) \{\r?\n  const \{ can \} = useApp\(\);\r?\n  const may = can\('app\.users'\);\r?\n  \/\/ The kind filter[^\n]*\r?\n  const \[kind, setKind\] = useState\(''\);\r?\n  const list = useApi\(suspicionQuery\(status, kind\)\);/);
   assert.ok(page.includes('${SUSPICION_FILTERS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}'));
   assert.ok(page.includes("act(() => post('/api/app/families/suspicions/scan'), scanDone)") && page.includes('${scanning ? \'Taranıyor…\' : \'Şimdi tara\'}'), 'Şimdi tara, kaç kayıt bulunduğu');
   assert.ok(page.includes('suspicionActions(s, may).map((a) =>'), 'yalnız o durumda izin verilen kararlar');
@@ -1425,7 +1463,14 @@ test('Aileler › Şüpheli sayfası: sekme, süzgeç, uçlar, durumuna göre ka
   assert.ok(page.includes('<input type="number" min="1" max="30" step="1" value=${days}'), 'gün 1–30');
   assert.ok(page.includes('onOpenFamily(s.family.id)'), 'Aileyi aç ailenin penceresini açar');
   assert.ok(page.includes('<${Who} p=${s.person} />'), 'kişi adı ve 12 haneli ID’siyle');
-  for (const label of ['Şimdi tara', 'Aileyi aç', 'Ne görüldü', 'İlk / son görülme', 'İtiraz / karar', 'Şüpheli kayıt yok', 'Bu durumda kayıt yok', 'Kaç günün puanı', 'Canlı ayarlar › Aile güvenliği']) assert.ok(page.includes(label), label);
+  assert.ok(page.includes('const list = useApi(suspicionQuery(status, kind));') && page.includes('${SUSPICION_KINDS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}'), 'tür süzgeci');
+  assert.ok(page.includes('${suspicionsMoreText(d) && html`<p class="muted">${suspicionsMoreText(d)}</p>`}'), '200’den fazlası');
+  assert.ok(page.includes('${memberOwnedMoreText(d) && html`<p class="muted">${memberOwnedMoreText(d)}</p>`}'), 'üyelerin 300’den fazla parçası');
+  assert.ok(page.includes('${heldEvent(e) ? html` <span class="badge warn" title=${HELD_TEXT}>bekliyor</span>` : \'\'}'), 'Puanlar: bekleyen hareket');
+  assert.ok(page.includes('${heldEvent(event)\n') || page.includes('${heldEvent(event)\r\n'), 'Geri al: bekleyen hareket iptal olur');
+  for (const label of ['Bütün türler', 'Bu süzgeçle kayıt yok', 'toplamlara hiç eklenmedi', 'bekleyen puanları iptal olur', 'Bekleyen puanların hepsi']) assert.ok(page.includes(label), label);
+  for (const gone of ['serbest kalınca da gelmez', 'bekletilirken yazılmayan puan geri gelmez', 'bir daha işaretlemez']) assert.ok(!page.includes(gone), `eski cümle: ${gone}`);
+  for (const label of ['Şimdi tara', 'Aileyi aç', 'Ne görüldü', 'İlk / son görülme', 'İtiraz / karar', 'Şüpheli kayıt yok', 'Kaç günün puanı', 'Canlı ayarlar › Aile güvenliği']) assert.ok(page.includes(label), label);
   // A person is their name and 12-digit ID: no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event|leader|disputeBy|decided\.by|by)\.id\}/);
 });
