@@ -1023,13 +1023,15 @@ test('Rütbe ayrıcalıkları: finans yöneticisinin yetkisiyle; kayıt, sıfır
     ['POST', '/api/app/ranks/suspend', { userId: user, reason: 'Şikâyet inceleniyor' }],
     ['POST', '/api/app/ranks/unsuspend', { userId: user, reason: 'İnceleme bitti' }],
     ['POST', '/api/app/ranks/welcome/remove', { owner: user, reason: 'Kural dışı karşılama' }],
+    ['GET', '/api/app/ranks/items', undefined],
+    ['POST', '/api/app/ranks/items/save', { key: 'RANK_AVATAR_FRAME', tier: 3, sku: 'fr-gold' }],
   ] as const) {
     assert.equal((await call(method, path, body, fin)).status, 200, path);
     assert.equal(seen.at(-1)!.path, path.replace('/api/app/', '/api/admin/'));
     if (body) assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
     for (const h of [ops, ro]) assert.equal((await call(method, path, body, h)).status, 403, `yetkisiz: ${path}`);
   }
-  for (const action of ['app.ranks.privileges.save', 'app.ranks.privileges.reset', 'app.ranks.suspend', 'app.ranks.unsuspend', 'app.ranks.welcome.remove']) {
+  for (const action of ['app.ranks.privileges.save', 'app.ranks.privileges.reset', 'app.ranks.suspend', 'app.ranks.unsuspend', 'app.ranks.welcome.remove', 'app.ranks.items.save']) {
     assert.ok(env.db.get('SELECT 1 FROM audit_logs WHERE action = ?', action), action);
   }
   // The app's refusal (a stale page, a fee the owners haven't decided) comes back with its own sentence.

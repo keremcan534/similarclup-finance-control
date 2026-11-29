@@ -67,13 +67,13 @@ test('kaydetmeden önce uyarılar: üst kademe alttakini içermiyor, kota azalı
 test('sayfa: yetkisi, uygulama uçları ve menüsü', () => {
   assert.ok(PERMISSIONS['app.ranks']);
   const routes = APP_ROUTES.filter(([, p]) => p.startsWith('/api/admin/ranks/'));
-  assert.equal(routes.length, 8);
+  assert.equal(routes.length, 10);
   for (const [, , perm] of routes) assert.equal(perm, 'app.ranks');
   const lookup = APP_ROUTES.find(([mth, p]) => mth === 'GET' && p === '/api/admin/lookup')![2];
   assert.ok((lookup as string[]).includes('app.ranks'), 'ID ile kişi bulma');
   const nav = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
   assert.match(nav, /\['app-ranks', 'Rütbe ayrıcalıkları', 'app\.ranks', AppRanks,/);
   const page = readFileSync(new URL('../web/pages/app-ranks.js', import.meta.url), 'utf8');
-  for (const p of ['/api/app/ranks/privileges', '/api/app/ranks/privileges/save', '/api/app/ranks/privileges/reset', '/api/app/ranks/privileges/versions', '/api/app/ranks/user?id=', '/api/app/ranks/', '/api/app/ranks/welcome/remove']) assert.ok(page.includes(p), p);
+  for (const p of ['/api/app/ranks/privileges', '/api/app/ranks/privileges/save', '/api/app/ranks/privileges/reset', '/api/app/ranks/privileges/versions', '/api/app/ranks/user?id=', '/api/app/ranks/', '/api/app/ranks/welcome/remove', '/api/app/ranks/items', '/api/app/ranks/items/save']) assert.ok(page.includes(p), p);
   assert.doesNotMatch(page, /\$\{[^}]*\.id\}<\/small>/, 'kişi uuid ile değil ID ile gösterilir');
 });

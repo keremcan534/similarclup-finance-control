@@ -93,6 +93,9 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/ranks/unsuspend', 'app.ranks'],
   // A room's Rütbe karşılama mesajı taken down (moderation), with why.
   ['POST', '/api/admin/ranks/welcome/remove', 'app.ranks'],
+  // Kademe eşyaları: the Mağaza frame, mic effect and entry effect each Rütbe tier wears.
+  ['GET', '/api/admin/ranks/items', 'app.ranks'],
+  ['POST', '/api/admin/ranks/items/save', 'app.ranks'],
   // Seviye ödülleri (the app's level-rewards.mjs): an item that goes into the bag of whoever reaches a VIP, Cömertlik
   // or Yankı level; adding one, taking one off (given items stay where they are).
   ['GET', '/api/admin/level-rewards', 'app.levels'],
