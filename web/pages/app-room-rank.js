@@ -1,0 +1,126 @@
+// Oda sıralaması (the owners' "Dinamik Oda Sıralama Sistemi", 29 Nov 2026): the app's Odalar › Popüler order. The app
+// counts every open room every minute (cix server/api/room-rank.mjs): this page shows each room's score and its six
+// parts, recounts now, and pins a room (by its owner's 12-digit ID) to a place at the top of the list, for good or until
+// a time. The numbers behind the score are Canlı ayarlar › Odalar ve etkinlikler › Oda sıralaması.
+import { Button, Card, Loading, Modal, Page, Table, ID_HINT, act, dateTimeTr, html, num, post, toast, useApi, useApp, useState } from '../lib.js';
+
+const PARTS = [
+  ['users', 'Kullanıcı', 'rankUsersMax'],
+  ['voice', 'Sesli', 'rankVoiceMax'],
+  ['stay', 'Kalma', 'rankStayMax'],
+  ['gifts', 'Hediye', 'rankGiftMax'],
+  ['chat', 'Yazılı', 'rankChatMax'],
+  ['returning', 'Tekrar', 'rankReturnMax'],
+];
+const ON = { users: 'rankUsersOn', voice: 'rankVoiceOn', stay: 'rankStayOn', gifts: 'rankGiftOn', chat: 'rankChatOn', returning: 'rankReturnOn' };
+const who = (o) => html`${o.name}${o.publicNo ? html` <small class="muted">ID ${o.publicNo}</small>` : ''}`;
+/** A datetime-local value (the browser's time) from an ISO time, and back. */
+const toLocal = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const fromLocal = (v) => (v ? new Date(v).toISOString() : null);
+
+export function AppRoomRank() {
+  const { can } = useApp();
+  const editable = can('app.settings');
+  const data = useApi('/api/app/room-rank');
+  const [pin, setPin] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const recompute = async () => {
+    setBusy(true);
+    const r = await act(() => post('/api/app/room-rank/recompute'), 'Puanlar yeniden hesaplandı');
+    setBusy(false);
+    if (r) data.reload();
+  };
+  const unpin = async (p) => {
+    if (!confirm(`${p.owner.name} odasının sabitlemesi kaldırılsın mı?`)) return;
+    if (await act(() => post('/api/app/room-rank/unpin', { owner: p.owner.id }), 'Sabitleme kaldırıldı')) data.reload();
+  };
+
+  return html`<${Page}
+    title="Oda sıralaması"
+    subtitle="Uygulamadaki Odalar › Popüler sırası. Her açık oda her dakika 100 puan üzerinden hesaplanır; sabitlenen odalar en başta durur."
+    actions=${html`
+      <a class="btn secondary" href="#/app-settings-odalar">Oranları değiştir</a>
+      ${editable && html`<${Button} onClick=${recompute} disabled=${busy}>${busy ? 'Hesaplanıyor…' : 'Şimdi hesapla'}</${Button}>`}
+      ${editable && html`<${Button} kind="primary" onClick=${() => setPin({})}>+ Oda sabitle</${Button}>`}
+    `}
+  >
+    <${Loading} state=${data}>${(d) => html`
+      <${Card} title="Sabitlenen odalar">
+        <p class="muted" style="margin-top:0">Sabitleme oda sahibine bağlıdır: oda kapanıp yeniden açılsa da yerinde kalır. Bitiş zamanı geçen sabitleme kendiliğinden düşer. Sabitlenen oda içinde kimse yokken de listede görünür. Eski uygulamalar listeyi kendi içinde kişi sayısına göre dizdiği için sabitlemeyi yalnız yeni uygulama gösterir.</p>
+        <${Table}
+          rows=${d.pins}
+          empty="Sabitlenen oda yok"
+          columns=${[
+            { key: 'position', label: 'Sıra', render: (p) => html`<strong>${p.position}</strong>` },
+            { key: 'owner', label: 'Oda sahibi', render: (p) => who(p.owner) },
+            { key: 'room', label: 'Oda', render: (p) => (p.room ? html`<span class="badge ok">Açık</span>` : html`<span class="badge">Kapalı</span>`) },
+            { key: 'until', label: 'Bitiş', render: (p) => (p.expired ? html`<span class="badge warn">Süresi doldu</span>` : p.until ? dateTimeTr(p.until) : 'Süresiz') },
+            { key: 'note', label: 'Not', render: (p) => p.note || html`<span class="muted">—</span>` },
+            { key: 'by', label: 'Sabitleyen', render: (p) => html`${p.by} <small class="muted">${dateTimeTr(p.createdAt)}</small>` },
+            ...(editable
+              ? [
+                  {
+                    key: 'act',
+                    label: '',
+                    render: (p) => html`<div class="row gap"><${Button} onClick=${() => setPin({ owner: p.owner.publicNo ?? p.owner.id, position: p.position, until: toLocal(p.until), note: p.note })}>Düzenle</${Button}><${Button} kind="danger" onClick=${() => unpin(p)}>Kaldır</${Button}></div>`,
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </${Card}>
+
+      <${Card} title="Odaların puanı" actions=${html`<small class="muted">${d.computedAt ? `Son hesap: ${dateTimeTr(d.computedAt)}` : 'Henüz hesaplanmadı'}</small>`}>
+        <p class="muted" style="margin-top:0">
+          Kriterlerin en çok puanı: ${PARTS.map(([k, name, max]) => `${name} ${d.rules[ON[k]] ? d.rules[max] : 'kapalı'}`).join(' · ')}. Konuşma ve yazılı sohbeti telefonlar dakikada bir bildirir; sunucu yalnız o anda odada olanlardan sayar.
+          ${!d.presence && ' Ses sunucusunun giriş-çıkış bildirimleri henüz gelmiyor: odadakiler ses sunucusuna sorularak sayılır.'}
+        </p>
+        <${Table}
+          rows=${d.rooms}
+          empty="Açık oda yok"
+          dense
+          columns=${[
+            { key: 'rank', label: '#', render: (r) => d.rooms.indexOf(r) + 1 },
+            { key: 'title', label: 'Oda', render: (r) => html`${r.title}${r.pinned ? html` <span class="badge info">Sabit</span>` : ''}` },
+            { key: 'owner', label: 'Sahibi', render: (r) => who(r.owner) },
+            { key: 'score', label: 'Puan', align: 'right', render: (r) => (r.score === null ? html`<span class="muted">—</span>` : html`<strong>${r.score}</strong>`) },
+            ...PARTS.map(([k, name, max]) => ({ key: k, label: name, align: 'right', render: (r) => (r.parts ? html`${r.parts[k]}<small class="muted">/${d.rules[ON[k]] ? d.rules[max] : 0}</small>` : '—') })),
+            { key: 'people', label: 'Kişi', align: 'right', render: (r) => (r.counts ? html`${r.counts.counted}<small class="muted"> / ${r.counts.people}${r.counts.afk ? ` · ${r.counts.afk} AFK` : ''}</small>` : num(r.listeners)) },
+            { key: 'avg', label: 'Ort. kalma', align: 'right', render: (r) => (r.counts ? `${num(r.counts.avgMin, 1)} dk` : '—') },
+            { key: 'coins', label: 'Hediye', align: 'right', render: (r) => (r.counts ? `${num(r.counts.giftCoins)} jeton` : '—') },
+            ...(editable ? [{ key: 'pin', label: '', render: (r) => (r.pinned ? '' : html`<${Button} onClick=${() => setPin({ owner: r.owner.publicNo ?? r.owner.id })}>Sabitle</${Button}>`) }] : []),
+          ]}
+        />
+      </${Card}>
+    `}</${Loading}>
+    ${pin && html`<${PinForm} initial=${pin} onClose=${() => setPin(null)} onDone=${() => (setPin(null), data.reload())} />`}
+  </${Page}>`;
+}
+
+function PinForm({ initial, onClose, onDone }) {
+  const [f, setF] = useState({ owner: initial.owner ?? '', position: initial.position ?? 1, until: initial.until ?? '', note: initial.note ?? '' });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const save = async () => {
+    setBusy(true);
+    const r = await act(() => post('/api/app/room-rank/pin', { owner: String(f.owner).trim(), position: Number(f.position), until: fromLocal(f.until), note: f.note.trim() }));
+    setBusy(false);
+    if (r) {
+      toast(`${r.pin.owner.name} odası ${r.pin.position}. sıraya sabitlendi`);
+      onDone();
+    }
+  };
+  return html`<${Modal} title="Oda sabitle" onClose=${onClose}>
+    <label class="field"><span>Oda sahibinin ID'si</span><input value=${f.owner} onInput=${set('owner')} placeholder="1005 7925 9012" title=${ID_HINT} /></label>
+    <label class="field"><span>Sıra (1 en üst)</span><input type="number" min="1" max="100" value=${f.position} onInput=${set('position')} /></label>
+    <label class="field"><span>Bitiş (boş: süresiz)</span><input type="datetime-local" value=${f.until} onInput=${set('until')} /></label>
+    <label class="field"><span>Not (isteğe bağlı)</span><input value=${f.note} maxLength="200" onInput=${set('note')} placeholder="Ör. hafta sonu kampanyası" /></label>
+    <p class="muted">Aynı oda sahibi için yeniden kaydetmek sırayı, bitişi ve notu değiştirir. Aynı sıradaki iki sabitlemeden önce kaydedilen üstte durur.</p>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" disabled=${busy || !String(f.owner).trim()} onClick=${save}>${busy ? 'Kaydediliyor…' : 'Sabitle'}</${Button}></div>
+  </${Modal}>`;
+}

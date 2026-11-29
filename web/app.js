@@ -29,6 +29,7 @@ import { AppBonds } from './pages/app-bond-looks.js';
 import { AppJetonLoad } from './pages/app-jeton-load.js';
 import { AppHostBonus } from './pages/app-host-bonus.js';
 import { AppBanners } from './pages/app-banners.js';
+import { AppRoomRank } from './pages/app-room-rank.js';
 import { AppFamilies } from './pages/app-families.js';
 import { AppAssistantDisputes } from './pages/app-assistant-disputes.js';
 
@@ -101,6 +102,7 @@ const NAV = [
   ['live', 'Canlı ayarlar', '🎛️', [
     ['app-settings', 'Genel bakış ve arama', 'app.settings', (p) => html`<${AppSettings} ...${p} />`, 'canlı ayar ara kur kampanya fiyat duyuru acil kapat yönetim sitesi'],
     ...SETTING_SECTIONS.map(([k, name, , groups, about]) => [`app-settings-${k}`, name, 'app.settings', (p) => html`<${AppSettings} section=${k} ...${p} />`, `canlı ayar ${groups.join(' ')} ${about}`.toLocaleLowerCase('tr-TR')]),
+    ['app-room-rank', 'Oda sıralaması', 'app.settings', AppRoomRank, 'oda sıralama sıra puan popüler sabitle sabit pin üst sıra dinamik kullanıcı konuşma hediye afk'],
     ['app-settings-gecmis', 'Geçmiş ve geri alma', 'app.settings', (p) => html`<${AppSettings} section="gecmis" ...${p} />`, 'canlı ayar geçmiş geri al değişiklik kim neden'],
   ]],
   ['settings', 'Ayarlar', '⚙️', [
