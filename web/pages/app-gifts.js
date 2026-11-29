@@ -13,7 +13,7 @@
 // upload parts are shared with Şanslı hediye ayarı (app-lucky.js).
 import { Badge, Button, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, get, html, num, post, searchable, showError, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import { SORTS, SortBar, sortedIds, useDragOrder } from '../order.js';
-import { SHELVES, durationText, extraFields, globalBox, globalNote, globalProblem, kindOptions, markForm, markOf, markPriceProblem, markText, markWarnings, plainOnly, sameMark, unknownKind } from '../gift-fields.js';
+import { SHELVES, rankName, durationText, extraFields, globalBox, globalNote, globalProblem, kindOptions, markForm, markOf, markPriceProblem, markText, markWarnings, plainOnly, sameMark, unknownKind } from '../gift-fields.js';
 import { LIMITS as KIND_LIMITS, artNote, kindsMissing, layerOf, pendingKinds, withKinds } from '../mark-kinds.js';
 import { KindEditor, MarkKinds } from './app-mark-kinds.js';
 import { BondLooks } from './app-bond-looks.js';
@@ -211,7 +211,7 @@ export function AppGifts({ query }) {
             render: (g) => {
               const row = d.gifts.filter((x) => x.cat === g.cat);
               const i = row.findIndex((x) => x.id === g.id);
-              return html`<span class="row gap">${CAT[g.cat]}${g.cat === 'privilege' ? ` · VIP ${g.minSvip}+` : ''} · ${i + 1}.
+              return html`<span class="row gap">${CAT[g.cat]}${g.cat === 'privilege' ? ` · VIP ${g.minSvip}+` : ''}${g.cat === 'rank' ? ` · ${rankName(g.minRank, d.rankTiers)}+` : ''} · ${i + 1}.
                 ${can('app.gifts') && html`<button class="btn ghost tiny" aria-label="Bir üste" disabled=${i === 0} onClick=${() => move(d.gifts, g, -1)}>↑</button><button class="btn ghost tiny" aria-label="Bir alta" disabled=${i === row.length - 1} onClick=${() => move(d.gifts, g, 1)}>↓</button>`}</span>`;
             },
           },
@@ -397,6 +397,7 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
     price: gift ? String(gift.price) : '',
     cat: gift?.cat ?? 'hot',
     minSvip: String(gift?.minSvip || 1),
+    minRank: String(gift?.minRank || 1),
     emoji: gift?.emoji ?? '',
     enabled: gift ? gift.enabled : true,
     global: gift?.global === true,
@@ -553,9 +554,12 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
       const videoLink = video.mode === 'link' ? video.link : video.mode === 'file' ? null : undefined;
       setStep('Kaydediliyor…');
       const fields = { name, price, cat: v.cat, minSvip: v.cat === 'privilege' ? Number(v.minSvip) : 0, emoji: v.emoji.trim(), enabled: !!v.enabled };
+      // Rütbe shelf: the lowest tier that sends it (sent only to a server that has the shelf, so an older one isn't confused).
+      if (v.cat === 'rank' || (gift?.minRank ?? 0) > 0) fields.minRank = v.cat === 'rank' ? Number(v.minRank) : 0;
       if (gift) {
         const patch = {};
         for (const k of ['name', 'price', 'cat', 'minSvip', 'enabled']) if (fields[k] !== gift[k]) patch[k] = fields[k];
+        if (fields.minRank !== undefined && fields.minRank !== (gift.minRank ?? 0)) patch.minRank = fields.minRank;
         // Yakında (the app server's soon, 22 Nov 2026): only on the app's own gifts, only on a server that answers it.
         if (gift.soon !== undefined && !!v.soon !== (gift.soon === true)) patch.soon = !!v.soon;
         if ((fields.emoji || (app ? o.emoji : '🎁')) !== gift.emoji) patch.emoji = fields.emoji;
@@ -597,7 +601,8 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
     <div class="form"><div class="grid2">
       <label class="field"><span>Ad *</span><input value=${v.name} maxlength=${L.nameMax} onInput=${set('name')} placeholder="Ör. Altın Yıldız" />${was(v.name.trim() !== o?.name, o?.name)}</label>
       <label class="field"><span>Fiyat (jeton) *</span><input inputmode="numeric" value=${v.price} onInput=${(e) => setV({ ...v, price: e.target.value.replace(/[^\d]/g, '') })} placeholder="Ör. 9999" /><small class="muted">${isBondGift(gift) ? 'Bağ isteğinin fiyatı. Değişiklik yeni isteklerden itibaren geçer; bekleyen istekler kendi fiyatını tutar. Fiyat uygulamanınkinden farklıyken eski APK\'lar bağ isteği gönderemez, güncelleme ister.' : `1–${num(L.priceMax)} jeton; değişiklik yeni gönderimlerden itibaren geçer.`}</small>${was(price !== o?.price, `${num(o?.price)} jeton`)}</label>
-      <label class="field"><span>Raf</span><select value=${v.cat} onChange=${set('cat')}>${(isBondGift(gift) ? CATS.filter(([k]) => k === 'family' || k === 'couple') : CATS).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>${isBondGift(gift) ? html`<small class="muted">Bağ hediyesi Aile ve Dost ya da Çift rafında olur.</small>` : ''}${was(v.cat !== o?.cat, `${CAT[o?.cat]}${o?.cat === 'privilege' ? ` · VIP ${o.minSvip}+` : ''}`)}</label>
+      <label class="field"><span>Raf</span><select value=${v.cat} onChange=${set('cat')}>${(isBondGift(gift) ? CATS.filter(([k]) => k === 'family' || k === 'couple') : app ? CATS.filter(([k]) => k !== 'rank') : CATS).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>${isBondGift(gift) ? html`<small class="muted">Bağ hediyesi Aile ve Dost ya da Çift rafında olur.</small>` : ''}${was(v.cat !== o?.cat, `${CAT[o?.cat]}${o?.cat === 'privilege' ? ` · VIP ${o.minSvip}+` : ''}`)}</label>
+      ${v.cat === 'rank' && html`<label class="field"><span>En düşük rütbe</span><select value=${v.minRank} onChange=${set('minRank')}>${[1, 2, 3, 4, 5].map((n) => html`<option value=${String(n)}>${rankName(n, admin.rankTiers)} ve üzeri</option>`)}</select><small class="muted">Yalnız bu rütbe ve üstündekiler gönderir; hediye yine jetonla gönderilir, alıcıya rütbe şartı yoktur.</small></label>`}
       ${v.cat === 'privilege' && html`<label class="field"><span>En düşük VIP seviyesi</span><select value=${v.minSvip} onChange=${set('minSvip')}>${Array.from({ length: L.svipMax }, (_, i) => html`<option value=${String(i + 1)}>VIP ${i + 1}</option>`)}</select></label>`}
       <label class="field"><span>Emoji ${app ? '' : '(isteğe bağlı)'}</span><input value=${v.emoji} maxlength="8" onInput=${set('emoji')} placeholder=${app ? o.emoji : '🎁'} /><small class="muted">Sohbet satırlarında ve ikon yüklenmeden önce görünür.</small>${was(v.emoji.trim() && v.emoji.trim() !== o?.emoji, o?.emoji)}</label>
       <label class="field inline"><span>Rafta (herkes görür)</span><input type="checkbox" checked=${v.enabled} onChange=${set('enabled')} />${was(!!v.enabled !== o?.enabled, o?.enabled ? 'rafta' : 'duraklatılmış')}</label>
