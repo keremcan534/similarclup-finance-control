@@ -158,7 +158,8 @@ const fakeApp = createServer(async (req, res) => {
     });
   }
   // The collection and Birlik Anıtı (the app's family-eco.mjs, Aile Faz 5): a family piece from an Anıt stage for 30
-  // days, a member's title that stays; a family's months (stages with when) and what it holds (one taken back).
+  // days, a member's title that stays; a family's months (stages with when), what it holds (one taken back) and what
+  // its members hold (a person by name and 12-digit ID; one kept from another family).
   if (req.method === 'GET' && url.pathname === '/api/admin/families/items') {
     return json(200, {
       items: [
@@ -175,6 +176,10 @@ const fakeApp = createServer(async (req, res) => {
       owned: [
         { item: { id: 'anit-kule', kind: 'chat_theme', kindName: 'Sohbet teması', scope: 'family', name: 'Işık Kulesi', art: 'bolt', colors: ['#3DD6C6', '#2A7FFF'], source: 'monument', requirement: 4, days: 30, keeps: false, active: true, sort: 100 }, since: '2026-11-28T21:00:00.000Z', until: '2026-12-28T21:00:00.000Z', revoked: null, source: '2026-11-01:4' },
         { item: { id: 'eski-parca' }, since: '2026-11-01T10:00:00.000Z', until: null, revoked: '2026-11-02T10:00:00.000Z', source: 'staff' },
+      ],
+      memberOwned: [
+        { item: { id: 'unvan-sadik', kind: 'title', kindName: 'Unvan', scope: 'member', name: 'Sadık Üye', art: 'heart', colors: ['#FF5FA2', '#7C5CFF'], source: 'member_level', requirement: 3, days: null, keeps: true, active: true, sort: 200 }, person: { name: 'Ayşe', id: '100579259012' }, here: true, since: '2026-11-20T10:00:00.000Z', until: null, revoked: null, source: 'member_level', equipped: true },
+        { item: { id: 'unvan-sadik', kind: 'title', kindName: 'Unvan', scope: 'member', name: 'Sadık Üye', art: 'heart', colors: ['#FF5FA2', '#7C5CFF'], source: 'member_level', requirement: 3, days: null, keeps: true, active: true, sort: 200 }, person: { name: 'Can', id: '100579259013' }, here: false, since: '2026-10-02T10:00:00.000Z', until: null, revoked: null, source: 'staff', equipped: false },
       ],
       path: url.pathname + url.search,
     });
@@ -1024,7 +1029,7 @@ test('Aile Mücadelesi: liste, itiraz kararı (geçerli / geçersiz) ve durdurma
 
 // Aile Faz 5: the collection (its pieces; one given to a family or taken back) and Birlik Anıtı are the family
 // programme's own running as its points and challenges: the page's staff (Kullanıcılar), not Şikâyetler' alone.
-test('Aile koleksiyonu ve Birlik Anıtı: parçalar, ekleme ve değiştirme, parça verme ve geri alma, ailenin Anıtı Kullanıcılar yetkisiyle; yazmalar denetim kaydında; ret cümlesi aynen', async () => {
+test('Aile koleksiyonu ve Birlik Anıtı: parçalar, ekleme ve değiştirme, aileye ve üyeye parça verme ve geri alma, ailenin Anıtı ve üyelerin parçaları Kullanıcılar yetkisiyle; yazmalar denetim kaydında; ret cümlesi aynen', async () => {
   for (const [method, path] of [
     ['GET', '/api/admin/families/items'],
     ['POST', '/api/admin/families/items'],
@@ -1059,6 +1064,8 @@ test('Aile koleksiyonu ve Birlik Anıtı: parçalar, ekleme ve değiştirme, par
       assert.equal(r.json.path, '/api/admin/families/monument?id=12', 'aile uygulamaya olduğu gibi gider');
       assert.deepEqual([r.json.seasons[0].season, r.json.seasons[0].stage, r.json.seasons[0].reached['4']], ['2026-11-01', 4, '2026-11-28T21:00:00.000Z']);
       assert.deepEqual([r.json.owned[0].item.id, r.json.owned[0].source, r.json.owned[1].revoked], ['anit-kule', '2026-11-01:4', '2026-11-02T10:00:00.000Z']);
+      // The members' pieces as the app gives them: the person by name and 12-digit ID, here or kept from another family.
+      assert.deepEqual(r.json.memberOwned.map((o: any) => [o.item.id, o.person.name, o.person.id, o.here, o.equipped]), [['unvan-sadik', 'Ayşe', '100579259012', true, true], ['unvan-sadik', 'Can', '100579259013', false, false]]);
     }
   }
   for (const p of ['/api/app/families/items', '/api/app/families/monument?id=12']) {
@@ -1071,6 +1078,9 @@ test('Aile koleksiyonu ve Birlik Anıtı: parçalar, ekleme ve değiştirme, par
     ['/api/app/families/items', { ...piece, active: false }],
     ['/api/app/families/items/grant', { id: '12', item: 'rozet-bayram', reason: 'Bayram etkinliğinin birincisi' }],
     ['/api/app/families/items/revoke', { id: '12', item: 'anit-kule', reason: 'Anıt puanı hileyle toplandı' }],
+    // A member's piece: to one of the family's members and back, by their 12-digit ID (`member`).
+    ['/api/app/families/items/grant', { id: '12', item: 'unvan-sadik', reason: 'Ailesinin etkinliğinde birinci', member: '100579259012' }],
+    ['/api/app/families/items/revoke', { id: '12', item: 'unvan-sadik', reason: 'Hileli katkı', member: '100579259012' }],
   ] as const;
   for (const [p, body] of writes) {
     for (const [h, who] of [[ops, 'ops@test.local'], [users, 'aile@test.local']] as const) {
@@ -1092,9 +1102,18 @@ test('Aile koleksiyonu ve Birlik Anıtı: parçalar, ekleme ve değiştirme, par
     ['/api/app/families/items', { ...piece, scope: 'member', source: 'staff' }, 409, 'Bir parçanın ailenin mi kişinin mi olduğu değişmez; yeni parça ekle'],
     ['/api/app/families/items', { ...piece, source: 'chest', requirement: 7 }, 400, 'Sandık parçasının koşulu sandık türüdür (1–4)'],
     ['/api/app/families/items/grant', writes[2][1], 409, 'Bu parça ailede zaten var'],
-    ['/api/app/families/items/grant', { ...writes[2][1], item: 'unvan-sadik' }, 404, 'Bu aile parçası yok'],
+    ['/api/app/families/items/grant', { ...writes[2][1], item: 'yok-boyle' }, 404, 'Bu parça yok'],
+    ['/api/app/families/items/grant', writes[2][1], 409, 'Bu parça kapalı: önce Koleksiyon sekmesinden açın'],
+    ['/api/app/families/items/grant', { ...writes[4][1], member: '' }, 400, 'Üyenin 12 haneli ID’sini yaz'],
+    ['/api/app/families/items/grant', { ...writes[4][1], member: '100579259099' }, 404, 'Bu ID bu ailenin üyesi değil'],
+    ['/api/app/families/items/grant', writes[4][1], 409, 'Bu parça bu üyede zaten var'],
     ['/api/app/families/items/revoke', writes[3][1], 404, 'Bu parça ailede yok'],
+    ['/api/app/families/items/revoke', writes[5][1], 404, 'Bu parça bu üyede yok'],
     ['/api/app/families/items/revoke', { ...writes[3][1], reason: 'ab' }, 400, 'Gerekçe 3–300 harf olmalı'],
+    // The item form's three the app used to change silently: refused now, in its words.
+    ['/api/app/families/items', { ...piece, description: 'x'.repeat(161) }, 400, 'Açıklama en çok 160 harf olmalı'],
+    ['/api/app/families/items', { ...piece, days: 400 }, 400, 'Süre 1–365 gün olmalı (boş: kalıcı)'],
+    ['/api/app/families/items', { ...piece, sort: 20_000 }, 400, 'Sıra 0–10.000 olmalı'],
   ] as const) {
     refuse = { status, error };
     const no = await call('POST', p, body, users);

@@ -9,8 +9,9 @@
 // Aile Faz 4 (the app's family-compete.mjs): Aile Mücadelesi between two families as staff see it (status, days,
 // score and its parts, a dispute and who wrote it), a result kept or voided and a challenge stopped, with a reason.
 // Aile Faz 5 (the app's family-eco.mjs): the collection's pieces (the family's and the members': where each comes from,
-// for how long, whether a member keeps it), a piece given to a family or taken back with a reason, and a family's
-// Birlik Anıtı months (its points and the stages reached, when).
+// for how long, whether a member keeps it), a piece given to a family or to one of its members (by their 12-digit ID)
+// or taken back with a reason, the pieces its members hold, and a family's Birlik Anıtı months (its points and the
+// stages reached, when).
 // People are shown by their 12-digit ID, never by the account's internal id.
 
 /** The five ranks, highest first (the app's family-rules.mjs FAMILY_RANKS). */
@@ -785,7 +786,7 @@ export const ITEM_SOURCES = [
   ['chest', 'family', 'Aile Hazinesi', 'Hazinede bu sandığı açan aileye: her açılışta o sandığın parçalarından ailede olmayan sıradaki (Sıra küçük önce).'],
   ['staff', 'family', 'Yönetim', 'Yalnız yönetim verir: ailenin penceresi › Koleksiyon ve Anıt › Parça ver.'],
   ['member_level', 'member', 'Kişisel seviye', 'Üye ailedeki kişisel seviyesine (katkı puanıyla) ulaşınca, dakikalık sayımda.'],
-  ['staff', 'member', 'Yönetim', 'Yalnız yönetim verir (kişiye parça vermek panelde henüz yok).'],
+  ['staff', 'member', 'Yönetim', 'Yalnız yönetim verir: ailenin penceresi › Koleksiyon ve Anıt › Üyelerin parçaları › Parça ver (üye seçilir).'],
 ];
 /** The sources a holder's piece may have: [source, name, how]. */
 export const sourceOptions = (scope) => ITEM_SOURCES.filter(([, s]) => s === scope).map(([k, , name, how]) => [k, name, how]);
@@ -897,10 +898,9 @@ export function withItemScope(v, scope) {
 }
 /**
  * POST /api/app/families/items's body from the form: every field (the app writes the whole piece), in the app's
- * order; or { error } when the app would refuse it, keep something else without saying (a description cut at 160, a
- * length or an order out of bounds read as kalıcı or 0), or the piece would never reach anyone (a week's place past
- * the first three) or show as a word. `taken`: the codes there already, when adding; `was`: the piece being changed;
- * `kinds`: the app's kinds.
+ * order; or { error } when the app would refuse it (a description past 160, a length out of 1–365, an order out of
+ * 0–10.000 too), or the piece would never reach anyone (a week's place past the first three) or show as a word.
+ * `taken`: the codes there already, when adding; `was`: the piece being changed; `kinds`: the app's kinds.
  */
 export function itemBody(v, { taken = [], was = null, kinds = null } = {}) {
   const id = String(v?.id ?? '').trim().toLowerCase();
@@ -971,11 +971,15 @@ export function monumentRow(s, now = Date.now()) {
   };
 }
 
-/** Where a family's piece came from, from the app's key: its level, a week, a challenge won, an Anıt stage, a chest, staff. */
+/**
+ * Where a piece came from, from the app's key: a family's its level, a week, a challenge won, an Anıt stage, a chest,
+ * staff; a member's their own level or staff.
+ */
 export function ownedSourceText(o) {
   const k = String(o?.source ?? '');
   let m;
   if (k === 'level') return 'Aile seviyesi';
+  if (k === 'member_level') return 'Kişisel seviye';
   if (k === 'staff') return 'Yönetim verdi';
   if ((m = /^week:(\d{4}-\d{2}-\d{2})$/.exec(k))) return `Haftalık sıralama (${dayText(m[1])} haftası)`;
   if (/^challenge:/.test(k)) return 'Aile Mücadelesi kazandı';
@@ -1003,13 +1007,40 @@ export const mayRevokePiece = (o, may) => !!may && !!o && !o.revoked;
 export const wornAs = (equipped, item) => Object.entries(equipped ?? {}).filter(([, v]) => v && v.id === item).map(([k]) => itemKindText(k)).join(', ');
 /** The pieces "Parça ver" offers: the family's, switched on, that it doesn't hold now (run out or taken back ones too). */
 export const grantOptions = (items, owned, now = Date.now()) => (items ?? []).filter((x) => x.scope === 'family' && x.active !== false && !(owned ?? []).some((o) => o.item?.id === x.id && holds(o, now)));
-/** POST /api/app/families/items/grant's and …/revoke's body: { id, item, reason } (3–300 characters); or { error }. */
-export function pieceBody(id, item, reason) {
+/**
+ * POST /api/app/families/items/grant's and …/revoke's body: { id, item, reason } (3–300 characters), and `member` (the
+ * member's 12-digit ID) for a member's piece; or { error }. `member` undefined: a family's piece.
+ */
+export function pieceBody(id, item, reason, member) {
+  const forMember = member !== undefined;
+  const no = forMember ? String(member ?? '').replace(/\D/g, '') : '';
+  if (forMember && no.length !== 12) return { error: 'Üyeyi seçin (12 haneli ID)' };
   if (!item) return { error: 'Bir parça seçin' };
   const r = String(reason ?? '').trim();
   const bad = tooLong(r, 3, 300, 'Gerekçe');
   if (bad) return { error: bad };
-  return { id: String(id), item: String(item), reason: r };
+  return forMember ? { id: String(id), item: String(item), reason: r, member: no } : { id: String(id), item: String(item), reason: r };
 }
+
+// ---- The members' pieces (the monument answer's `memberOwned`) ---------------------------------------------------
+/** The member as staff see them: name and 12-digit ID (the app's `person.id` is the ID on their profile, never the account's). */
+export const memberWho = (o) => ({ name: o?.person?.name ?? '—', no: o?.person?.id ?? null });
+/**
+ * Whether the member holds it now, as the app's `valid`: not taken back, not run out, and given in this family or
+ * kept from another (a piece that doesn't keep stays with the family it came from).
+ */
+export const memberHolds = (o, now = Date.now()) => holds(o, now) && (o.here !== false || o.item?.keeps === true);
+/** [label, badge tone, what it means]: taken back, run out, left with the family it came from, or held. */
+export function memberState(o, now = Date.now()) {
+  if (o?.revoked) return ['Geri alındı', 'bad', 'Yönetim geri aldı'];
+  if (!holds(o, now)) return ['Süresi doldu', 'warn', 'Parçanın süresi bitti'];
+  if (!memberHolds(o, now)) return ['Burada geçmez', '', 'Önceki ailesinden; aileden ayrılınca kalmayan parça o ailede kaldı (üye oraya dönerse geri gelir)'];
+  return ['Üyede', 'ok', 'Üyenin koleksiyonunda'];
+}
+/** The members "Parça ver" may give to: the ones with a 12-digit ID (the app finds a member by it). */
+export const memberOptions = (members) => (members ?? []).filter((m) => /^\d{12}$/.test(String(m?.no ?? '')));
+/** The pieces "Parça ver" offers a member (`no`): members' pieces, switched on, that they don't hold now. */
+export const memberGrantOptions = (items, memberOwned, no, now = Date.now()) =>
+  (items ?? []).filter((x) => x.scope === 'member' && x.active !== false && !(memberOwned ?? []).some((o) => o.person?.id === no && o.item?.id === x.id && memberHolds(o, now)));
 /** The note over the tab when the ecosystem is off in the app ('' when on, or an app that doesn't say). */
 export const ecoOffText = (f) => (f?.eco === false ? 'Aile ekosistemi kapalı — Canlı ayarlar › Aile ekosistemi' : '');
