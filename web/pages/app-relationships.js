@@ -3,7 +3,9 @@
 // 12-digit ID, never the server's ids. The numbers (proposal hours, ages, …) are Canlı ayarlar › İlişki; the proposal
 // gifts are marked in Hediyeler ("İlişki teklifinde kullanılır"). Faz 2: each relationship's Kalp Seviyesi and İlişki
 // Deneyimi (İDP), the level distribution, and a correction of a couple's İDP with its reason (spec §28: audited on both
-// sides). The hearts' pictures are designed in Hediyeler › Bağ işaretleri › Kalp Seviyesi.
+// sides). The hearts' pictures are designed in Hediyeler › Bağ işaretleri › Kalp Seviyesi. Faz 3: Çift Sıralaması to
+// watch (each board as the app shows it, with every couple's parts), the closed weeks and months with their awards, and
+// closing a finished period by hand (it closes once; the server's own minute does the same).
 import { Badge, Button, Card, Kpi, Loading, Modal, Page, Table, act, dateTimeTr, html, num, post, useApi, useApp, useState } from '../lib.js';
 
 const STATUS = [
@@ -95,8 +97,97 @@ export function AppRelationships() {
         </div>`}
       `}</${Loading}>
     </${Card}>
+    <${Ranks} canClose=${can('app.users')} />
     ${fix && html`<${XpFix} rel=${fix} onClose=${() => setFix(null)} onDone=${() => (setFix(null), list.reload(), stats.reload())} />`}
   </${Page}>`;
+}
+
+const BOARDS = [
+  ['week', 'Haftalık'],
+  ['month', 'Aylık'],
+  ['all', 'Tüm Zamanlar'],
+  ['rising', 'Yükselen (7 gün)'],
+  ['long', 'En Uzun'],
+];
+const PARTS = [
+  ['days', 'Aktif gün'],
+  ['room', 'Oda'],
+  ['chat', 'Sohbet'],
+  ['task', 'Görev'],
+  ['event', 'Etkinlik'],
+  ['gift', 'Hediye'],
+];
+const scoreText = (board, v) => (board === 'week' || board === 'month' ? `${num(v)} puan` : board === 'long' ? `${num(v)} gün` : `${num(v)} İDP`);
+
+/** Çift Sıralaması: a board now or a closed period, the closings, closing a finished one by hand. */
+function Ranks({ canClose }) {
+  const [board, setBoard] = useState('week');
+  const [period, setPeriod] = useState('');
+  const [closing, setClosing] = useState(false);
+  const data = useApi(`/api/app/relationships/rankings?board=${board}${period ? `&period=${period}` : ''}`);
+  const periodic = board === 'week' || board === 'month';
+  return html`<${Card}
+    title="Çift Sıralaması"
+    actions=${html`<div class="row gap">
+      <select value=${board} onChange=${(e) => (setPeriod(''), setBoard(e.target.value))}>${BOARDS.map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>
+      ${canClose && html`<${Button} onClick=${() => setClosing(true)}>Dönemi kapat</${Button}>`}
+    </div>`}
+  >
+    <p class="muted" style="margin-top:0">
+      Haftalık ve aylık puan 100 üzerinden: aktif gün 20, ortak oda 20, sohbet 15, görev 20, etkinlik 10, hediye 15 (haftada 30.000 jetonda tavan). Ağırlıklar ve hedefler Canlı ayarlar › İlişki'de. Yalnız iki partnerin de "Sıralamada görün" dediği aktif ilişkiler sıralanır; banlı hesap çıkar. Sıralama her dakika yeniden hesaplanır. Pazartesi 00:00 ve ayın 1'i 00:00 (İstanbul) dönem kendiliğinden kapanır: haftalık ilk 10 ve aylık ilk 3 rozet, çerçeve ya da özel kalp alır (yalnız görünüş, jeton ya da elmas yok).
+    </p>
+    <${Loading} state=${data}>${(d) => html`
+      ${d.closings?.length > 0 && html`<div class="row gap wrap" style="margin-bottom:10px">
+        <span class="muted">Kapanan dönemler:</span>
+        ${d.closings
+          .filter((c) => c.board === board)
+          .map((c) => html`<${Button} kind=${period === c.start ? 'primary' : ''} onClick=${() => setPeriod(period === c.start ? '' : c.start)}>${c.start} · ${num(c.couples)} çift · ${num(c.awards)} ödül${c.byHand ? ' · elle' : ''}</${Button}>`)}
+      </div>`}
+      <p class="muted">${period ? `Kapanmış dönem: ${period} (son sıralama)` : `Şu an${d.period ? ` · ${d.period.start} – ${d.period.end}` : ''}${d.hidden ? ` · ${num(d.hidden)} çift sıralamada görünmek istemiyor` : ''}`}</p>
+      <${Table}
+        rows=${d.rows}
+        dense
+        empty="Bu dönemde sıralamaya giren çift yok"
+        columns=${[
+          { key: 'rank', label: 'Sıra', render: (r) => html`<strong>${r.rank}</strong>${r.change !== undefined && r.change !== null && r.change !== 0 ? html` <small style=${r.change > 0 ? 'color:var(--ok)' : 'color:var(--muted, #888)'}>${r.change > 0 ? `▲${r.change}` : `▼${-r.change}`}</small>` : ''}` },
+          { key: 'a', label: 'Çift', render: (r) => html`${who(r.a)}<br />${who(r.b)}` },
+          ...(r0(d) ? [{ key: 'level', label: 'Kalp', render: (r) => (r.level ? `Lv${r.level}` : '—') }] : []),
+          { key: 'score', label: 'Puan', align: 'right', render: (r) => html`<strong>${scoreText(board, r.score)}</strong>` },
+          ...(periodic
+            ? [{ key: 'parts', label: 'Döküm', render: (r) => (r.parts ? html`<small class="muted">${PARTS.map(([k, l]) => `${l} ${num(r.parts[k] ?? 0)}`).join(' · ')}</small>` : '—') }]
+            : []),
+          ...(period ? [{ key: 'award', label: 'Ödül', render: (r) => r.award ?? '—' }] : []),
+        ]}
+      />
+    `}</${Loading}>
+    ${closing && html`<${CloseRank} board=${periodic ? board : 'week'} onClose=${() => setClosing(false)} onDone=${() => (setClosing(false), data.reload())} />`}
+  </${Card}>`;
+}
+const r0 = (d) => d.rows?.[0] && 'level' in d.rows[0];
+
+/** Closing a finished week (from its Monday) or month (from its 1st) by hand: once; a second close changes nothing. */
+function CloseRank({ board, onClose, onDone }) {
+  const [kind, setKind] = useState(board);
+  const [start, setStart] = useState('');
+  const [busy, setBusy] = useState(false);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(start);
+  const save = async () => {
+    setBusy(true);
+    const ok = await act(() => post('/api/app/relationships/rankings/close', { board: kind, period: start }), 'Dönem kapatıldı (zaten kapalıysa değişiklik olmaz)');
+    setBusy(false);
+    if (ok) onDone();
+  };
+  return html`<${Modal} title="Dönemi kapat" onClose=${onClose}>
+    <p class="muted" style="margin-top:0">Biten bir hafta ya da ayı şimdi kapatır: son sıralama kaydedilir, ödüller verilir, çiftlere bildirilir. Sunucu bunu dönem bitince kendiliğinden yapar; bu düğme yalnız kaçan bir kapanış için. Bir dönem bir kez kapanır.</p>
+    <div class="form">
+      <label class="field"><span>Dönem</span><select value=${kind} onChange=${(e) => setKind(e.target.value)}><option value="week">Hafta</option><option value="month">Ay</option></select></label>
+      <label class="field"><span>${kind === 'week' ? 'Haftanın pazartesisi' : 'Ayın 1’i'}</span><input type="date" value=${start} onInput=${(e) => setStart(e.target.value)} /></label>
+    </div>
+    <div class="row gap" style="justify-content:flex-end;margin-top:12px">
+      <${Button} onClick=${onClose}>Vazgeç</${Button}>
+      <${Button} kind="primary" disabled=${!valid || busy} onClick=${save}>${busy ? 'Kapatılıyor…' : 'Kapat'}</${Button}>
+    </div>
+  </${Modal}>`;
 }
 
 /** A correction of one relationship's İDP: an amount (+ or −) and the reason, recorded on both sides. */

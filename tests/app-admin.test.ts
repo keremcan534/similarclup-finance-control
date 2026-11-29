@@ -748,6 +748,20 @@ test('İlişkiler: Kullanıcılar yetkisiyle okunur; arama ve sayfa uygulamaya a
   assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
   assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.relationships.xp'"));
   assert.equal((await call('POST', '/api/app/relationships/xp', body, fin)).status, 403);
+  // Faz 3: Çift Sıralaması to watch, and closing a finished period by hand (audited here too).
+  for (const [method, path] of [['GET', '/api/admin/relationships/rankings'], ['POST', '/api/admin/relationships/rankings/close']]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
+  }
+  const board = await call('GET', '/api/app/relationships/rankings?board=week&period=2026-11-16', undefined, ops);
+  assert.equal(board.status, 200, JSON.stringify(board.json));
+  assert.equal(board.json.path, '/api/admin/relationships/rankings?board=week&period=2026-11-16');
+  const close = { board: 'week', period: '2026-11-16' };
+  assert.equal((await call('POST', '/api/app/relationships/rankings/close', close, ops)).status, 200);
+  assert.equal(seen.at(-1)!.path, '/api/admin/relationships/rankings/close');
+  assert.deepEqual(JSON.parse(seen.at(-1)!.body), close);
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.relationships.rankings.close'"));
+  assert.equal((await call('GET', '/api/app/relationships/rankings', undefined, fin)).status, 403);
+  assert.equal((await call('POST', '/api/app/relationships/rankings/close', close, fin)).status, 403);
 });
 
 test('Ses tanıtımı: Kullanıcılar yetkisiyle dinlenir ve kaldırılır; kaldırma denetim kaydına yazılır; ret cümlesi aynen', async () => {
