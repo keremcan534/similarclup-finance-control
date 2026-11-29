@@ -187,6 +187,12 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/families/score/reverse', 'app.users'],
   ['GET', '/api/admin/families/tasks', 'app.users'],
   ['POST', '/api/admin/families/tasks', 'app.users'],
+  // Aile Mücadelesi (the app's family-compete.mjs, Aile Faz 4) is the family programme's running too, as its points:
+  // the challenges (disputed first, then newest), a finished or disputed one's result kept or voided (void takes back
+  // its experience, prestige and the winner's badge), a challenge stopped before it ends (no rewards), each with a reason.
+  ['GET', '/api/admin/families/challenges', 'app.users'],
+  ['POST', '/api/admin/families/challenges/resolve', 'app.users'],
+  ['POST', '/api/admin/families/challenges/cancel', 'app.users'],
   ['POST', '/api/admin/agency/room', 'app.agencies'],
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],

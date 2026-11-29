@@ -145,6 +145,18 @@ const fakeApp = createServer(async (req, res) => {
       path: url.pathname + url.search,
     });
   }
+  // Aile Mücadelesi (the app's family-compete.mjs, Aile Faz 4): a disputed one (who disputed by name and 12-digit ID)
+  // and one running, its score live.
+  if (req.method === 'GET' && url.pathname === '/api/admin/families/challenges') {
+    const side = (id: string, name: string, score: number | null, parts: Record<string, number> | null) => ({ id, name, tag: '', emblem: 'cadir', color: 'turkuaz', score, parts });
+    return json(200, {
+      challenges: [
+        { id: '7', status: 'disputed', rawStatus: 'disputed', days: 3, startsOn: '2026-12-01', endsOn: '2026-12-04', from: side('12', 'Gece Kuşları', 420, { room: 180, chat: 100, peers: 30, tasks: 40, people: 60, gifts: 10 }), to: side('15', 'Sabah Yıldızları', 300, { room: 100, chat: 80, peers: 30, tasks: 0, people: 90, gifts: 0 }), winner: '12', createdAt: '2026-11-30T10:00:00.000Z', disputeUntil: null, dispute: { at: '2026-12-04T08:00:00.000Z', text: 'Karşı aile sahte hesaplarla sohbet etti' }, disputeBy: { name: 'Ayşe', no: '104829301457' }, resolveReason: null },
+        { id: '9', status: 'live', rawStatus: 'accepted', days: 7, startsOn: '2026-11-29', endsOn: '2026-12-06', from: side('20', 'Kervan', 95, { room: 40, chat: 20, peers: 0, tasks: 0, people: 30, gifts: 5 }), to: side('21', 'Yolcu', 60, { room: 0, chat: 30, peers: 0, tasks: 0, people: 30, gifts: 0 }), winner: null, createdAt: '2026-11-28T10:00:00.000Z', disputeUntil: null, dispute: null, disputeBy: null, resolveReason: null },
+      ],
+      path: url.pathname + url.search,
+    });
+  }
   // The other admin routes (Para çekme, Ajans ödemeleri, İadeler, Şanslı, Canlı ayarlar, raporlar): an echo.
   if (url.pathname.startsWith('/api/admin/')) return json(200, { ok: true, path: url.pathname + url.search });
   json(404, { error: 'Bulunamadı' });
@@ -908,6 +920,77 @@ test('Aile puanları ve görevler: okuma, düzeltme, geri alma, görev ekleme ve
     ['/api/app/families/score', writes[0][1], 404, 'Bu kişi bu ailede değil'],
     ['/api/app/families/score/reverse', writes[1][1], 409, 'Bu puan hareketi zaten geri alınmış'],
     ['/api/app/families/tasks', { ...writes[2][1], scope: 'family', metric: 'members' }, 400, 'Ortak görev kişiye katkı puanı vermez; birlik puanı yaz'],
+  ] as const) {
+    refuse = { status, error };
+    const no = await call('POST', p, body, users);
+    refuse = null;
+    assert.equal(no.status, status, p);
+    assert.equal(no.json.error, error, p);
+  }
+});
+
+// Aile Faz 4: Aile Mücadelesi (the challenges, a result kept or voided, a challenge stopped) is the family programme's
+// own running as its points: the page's staff (Kullanıcılar), not Şikâyetler' alone.
+test('Aile Mücadelesi: liste, itiraz kararı (geçerli / geçersiz) ve durdurma Kullanıcılar yetkisiyle; yazmalar denetim kaydında; ret cümlesi aynen', async () => {
+  for (const [method, path] of [
+    ['GET', '/api/admin/families/challenges'],
+    ['POST', '/api/admin/families/challenges/resolve'],
+    ['POST', '/api/admin/families/challenges/cancel'],
+  ]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
+  }
+  env.as('operations_manager', 'ops@test.local');
+  env.as('finance_manager', 'fin@test.local');
+  env.as('read_only', 'ro@test.local');
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('aile_ekibi', 'Aile ekibi', 'platform', '[\"app.users\"]') ON CONFLICT (key) DO NOTHING");
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('sikayet_ekibi', 'Şikâyet ekibi', 'platform', '[\"app.complaints\"]') ON CONFLICT (key) DO NOTHING");
+  env.as('aile_ekibi', 'aile@test.local');
+  env.as('sikayet_ekibi', 'sikayet@test.local');
+  const [ops, fin, ro, users, complaints] = await Promise.all(['ops@test.local', 'fin@test.local', 'ro@test.local', 'aile@test.local', 'sikayet@test.local'].map(loginAs));
+
+  for (const p of ['/api/app/families/challenges', '/api/app/families/challenges?status=disputed', '/api/app/families/challenges?status=accepted']) {
+    for (const h of [ops, users]) {
+      const r = await call('GET', p, undefined, h);
+      assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
+      assert.equal(r.json.path, `/api/admin${p.slice('/api/app'.length)}`, 'süzgeç uygulamaya olduğu gibi gider');
+      const [disputed, live] = r.json.challenges;
+      assert.deepEqual([disputed.status, disputed.rawStatus, disputed.winner, disputed.from.score, disputed.to.score], ['disputed', 'disputed', '12', 420, 300]);
+      // Who disputed by name and 12-digit ID; both sides' parts.
+      assert.deepEqual(disputed.disputeBy, { name: 'Ayşe', no: '104829301457' });
+      assert.equal(disputed.dispute.text, 'Karşı aile sahte hesaplarla sohbet etti');
+      assert.deepEqual(disputed.to.parts, { room: 100, chat: 80, peers: 30, tasks: 0, people: 90, gifts: 0 });
+      assert.deepEqual([live.status, live.rawStatus, live.from.score], ['live', 'accepted', 95]);
+    }
+    for (const h of [fin, ro, complaints]) assert.equal((await call('GET', p, undefined, h)).status, 403, p);
+  }
+
+  const writes = [
+    ['/api/app/families/challenges/resolve', { id: '7', outcome: 'keep', reason: 'Puanlar incelendi, hile yok' }],
+    ['/api/app/families/challenges/resolve', { id: '7', outcome: 'void', reason: 'Sahte hesaplarla sohbet puanı' }],
+    ['/api/app/families/challenges/cancel', { id: '9', reason: 'Ailelerden biri askıya alındı' }],
+  ] as const;
+  for (const [p, body] of writes) {
+    for (const [h, who] of [[ops, 'ops@test.local'], [users, 'aile@test.local']] as const) {
+      const r = await call('POST', p, body, h);
+      assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
+      assert.equal(seen.at(-1)!.path, `/api/admin${p.slice('/api/app'.length)}`);
+      assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+      assert.equal(seen.at(-1)!.user.email, who);
+      const log = env.db.get('SELECT actor, after FROM audit_logs WHERE action = ? ORDER BY id DESC LIMIT 1', `app${p.slice('/api/app'.length).replace(/\//g, '.')}`)!;
+      assert.ok(log.actor.includes(who), p);
+      assert.deepEqual(JSON.parse(log.after).body, body);
+    }
+    for (const h of [fin, ro, complaints]) assert.equal((await call('POST', p, body, h)).status, 403, p);
+  }
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.families.challenges.resolve'"));
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.families.challenges.cancel'"));
+
+  // The app's refusals come back with its own sentence.
+  for (const [p, body, status, error] of [
+    ['/api/app/families/challenges/resolve', writes[0][1], 409, 'Yalnız biten ya da itiraz edilen mücadeleye karar verilir'],
+    ['/api/app/families/challenges/resolve', { id: '99', outcome: 'void', reason: 'Yok' }, 404, 'Bu mücadele yok'],
+    ['/api/app/families/challenges/resolve', { id: '7', outcome: 'void', reason: 'ab' }, 400, 'Gerekçe 3–300 harf olmalı'],
+    ['/api/app/families/challenges/cancel', writes[2][1], 409, 'Bu mücadele zaten bitti; sonucuna karar verilebilir'],
   ] as const) {
     refuse = { status, error };
     const no = await call('POST', p, body, users);

@@ -625,7 +625,7 @@ test('Aileler: durum, içerik düzeltme ve reis atama gövdeleri; uygulamanın r
 test('Aileler sayfası: sekmeler, uçlar ve yetkiler; kişiler 12 haneli ID ile', async () => {
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
-  assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\], \['tasks', 'Görevler'\]\]\}/);
+  assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\], \['tasks', 'Görevler'\], \['challenges', 'Mücadeleler'\]\]\}/);
   for (const route of ['/api/app/families/overview', '/api/app/families/detail?id=', '/api/app/families/recount', '/api/app/families/status', '/api/app/families/edit', '/api/app/families/leader', '/api/app/families/create']) assert.ok(page.includes(route), route);
   assert.ok(page.includes('get(listQuery(filter'), 'liste sunucuda aranır, sayfa sayfa');
   // Moderation (status, content) with Şikâyetler's permission; the leader and the count with Kullanıcılar'.
@@ -886,4 +886,127 @@ test('Aileler › Puanlar ve Görevler sayfası: Kullanıcılar yetkisiyle sekme
   for (const label of ['Puan hareketleri', 'Puan düzelt', 'Daha eski', 'Gerekçe / yapan', 'Puan hareketi yok', '+ Görev ekle', 'En az üye', 'Tarihler', 'Görev yok']) assert.ok(page.includes(label), label);
   // A person is their name and 12-digit ID: no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event)\.id\}/);
+});
+
+// Aile Faz 4 (the app's family-compete.mjs): Aile Mücadelesi as staff see it (status, dates with the exclusive end,
+// score with the winner, both sides' parts, a dispute by name and ID) and which decision shows for which challenge.
+const ayseNo = { name: 'Ayşe', no: '104829301457' };
+const fight = {
+  id: '7',
+  status: 'disputed',
+  rawStatus: 'disputed',
+  days: 3,
+  startsOn: '2026-12-01',
+  endsOn: '2026-12-04',
+  from: { id: '12', name: 'Gece Kuşları', tag: 'GK', emblem: 'kilic', color: 'gece', score: 420, parts: { room: 180, chat: 100, peers: 30, tasks: 40, people: 60, gifts: 10 } },
+  to: { id: '15', name: 'Sabah Yıldızları', tag: '', emblem: 'yildiz', color: 'altin', score: 300, parts: { room: 100, chat: 80, peers: 30, tasks: 0, people: 90, gifts: 0 } },
+  winner: '12',
+  createdAt: '2026-11-30T10:00:00.000Z',
+  disputeUntil: null,
+  dispute: { at: '2026-12-04T08:00:00.000Z', text: 'Karşı aile sahte hesaplarla sohbet etti' },
+  disputeBy: ayseNo,
+  resolveReason: null,
+};
+
+test('Aileler › Mücadeleler: durumlar, süzgeç, tarihler (bitiş hariç), puan ve kazanan, parçalar, itiraz ve karar', () => {
+  // The app's statuses, each in Turkish; an unknown one as it is.
+  assert.deepEqual(
+    family.CHALLENGE_STATUSES.map(([k, l]: [string, string]) => `${k}:${l}`),
+    ['pending:Davet bekliyor', 'scheduled:Başlayacak', 'live:Sürüyor', 'done:Bitti', 'disputed:İtiraz edildi', 'void:Geçersiz', 'declined:Reddedildi', 'cancelled:İptal'],
+  );
+  assert.deepEqual(family.challengeStatusOf('yeni').slice(0, 2), ['yeni', 'yeni']);
+  // The filter: the stored statuses ("Süren" is accepted: scheduled and live), sent as the app's ?status=.
+  assert.deepEqual(family.CHALLENGE_FILTERS.map(([, l]: [string, string]) => l), ['Tümü', 'İtiraz edilen', 'Süren', 'Bekleyen', 'Biten', 'Geçersiz', 'İptal']);
+  assert.equal(family.challengeQuery(), '/api/app/families/challenges');
+  assert.equal(family.challengeQuery('disputed'), '/api/app/families/challenges?status=disputed');
+  assert.equal(family.challengeQuery('accepted'), '/api/app/families/challenges?status=accepted');
+  assert.equal(family.challengeQuery('live'), '/api/app/families/challenges', 'gösterilen durum süzgeç değil');
+  assert.deepEqual(['scheduled', 'live', 'done', 'pending'].map((status) => family.rawStatusOf({ status })), ['accepted', 'accepted', 'done', 'pending']);
+  assert.equal(family.rawStatusOf({ status: 'live', rawStatus: 'accepted' }), 'accepted');
+
+  // endsOn is the first day after it: the last day is the one before (month and year ends too).
+  assert.equal(family.lastDay('2026-12-04'), '2026-12-03');
+  assert.equal(family.lastDay('2027-01-01'), '2026-12-31');
+  assert.equal(family.lastDay('2026-03-01'), '2026-02-28');
+  assert.equal(family.lastDay(null), null);
+  assert.equal(family.challengeDates(fight), '01.12.2026 – 03.12.2026');
+  assert.equal(family.challengeDates({ ...fight, days: 1, endsOn: '2026-12-02' }), '01.12.2026', 'bir günlük');
+  assert.equal(family.challengeDates({ status: 'pending', days: 7, startsOn: null, endsOn: null }), 'kabul edilince ertesi gün başlar');
+  assert.equal(family.challengeDates({ status: 'declined', days: 7, startsOn: null, endsOn: null }), 'başlamadı');
+  assert.equal(family.daysText(fight), '3 gün');
+
+  // A family: its name, tag and Aile ID.
+  assert.equal(family.sideText(fight.from), 'Gece Kuşları [GK] · Aile ID 12');
+  assert.equal(family.sideText(fight.to), 'Sabah Yıldızları · Aile ID 15');
+  // The score: the winner marked while it counts (done, disputed); a draw; live; a voided result not counted.
+  assert.deepEqual(family.challengeScore(fight), { from: '420', to: '300', text: '420 – 300', winner: 'from', note: 'kazanan: Gece Kuşları' });
+  assert.equal(family.challengeScore({ ...fight, status: 'done', winner: '15' }).winner, 'to');
+  assert.deepEqual(family.challengeScore({ ...fight, status: 'done', winner: null, to: { ...fight.to, score: 420 } }), { from: '420', to: '420', text: '420 – 420', winner: null, note: 'berabere' });
+  assert.deepEqual(family.challengeScore({ ...fight, status: 'live', rawStatus: 'accepted', winner: null, from: { ...fight.from, score: 1250 } }), { from: '1.250', to: '300', text: '1.250 – 300', winner: null, note: 'canlı' });
+  const voided = family.challengeScore({ ...fight, status: 'void', rawStatus: 'void' });
+  assert.deepEqual([voided.winner, voided.note], [null, 'sonuç geçersiz'], 'geçersiz sayılanda kazanan yok');
+  assert.equal(family.challengeScore({ ...fight, status: 'scheduled', from: { ...fight.from, score: null }, to: { ...fight.to, score: null } }), null, 'başlamadan puan yok');
+
+  // Both sides' parts in the app's order, then the total; none before it starts.
+  const rows = family.partsRows(fight);
+  assert.deepEqual(rows.map((r: any) => r.label), ['Oda dakikası', 'Sohbet', 'Farklı üyeler', 'Görevler', 'Aktif üyeler', 'Hediye, en çok %10', 'Toplam']);
+  assert.deepEqual(rows.map((r: any) => [r.from, r.to]), [[180, 100], [100, 80], [30, 30], [40, 0], [60, 90], [10, 0], [420, 300]]);
+  assert.match(rows[5].how, /en çok %10/);
+  assert.deepEqual(family.partsRows({ ...fight, from: { ...fight.from, parts: null }, to: { ...fight.to, parts: null } }), []);
+  const later = family.partsRows({ ...fight, from: { ...fight.from, parts: { ...fight.from.parts, voice: 12 } } });
+  assert.deepEqual([later.at(-2).key, later.at(-2).label, later.at(-2).from, later.at(-2).to], ['voice', 'voice', 12, null], 'uygulamanın yeni parçası anahtarıyla');
+
+  // The dispute: its words, who wrote it (name and 12-digit ID) and when; the dispute window; staff's decision.
+  assert.deepEqual(family.disputeOf(fight), { text: 'Karşı aile sahte hesaplarla sohbet etti', by: 'Ayşe (ID 104829301457)', at: '04.12.2026 11:00' });
+  assert.equal(family.disputeOf({ ...fight, dispute: null }), null);
+  const now = Date.parse('2026-12-04T12:00:00.000Z');
+  assert.equal(family.disputeWindowText({ ...fight, status: 'done', disputeUntil: '2026-12-04T21:00:00.000Z' }, now), 'İtiraz süresi: 05.12.2026 00:00 kadar');
+  assert.equal(family.disputeWindowText({ ...fight, status: 'done', disputeUntil: '2026-12-04T09:00:00.000Z' }, now), 'İtiraz süresi doldu (04.12.2026 12:00)');
+  assert.equal(family.disputeWindowText(fight, now), '');
+  assert.equal(family.decisionText(fight), '');
+  assert.equal(family.decisionText({ ...fight, status: 'void', rawStatus: 'void', resolveReason: 'Sahte hesaplar' }), 'Geçersiz sayıldı: Sahte hesaplar');
+  assert.equal(family.decisionText({ ...fight, status: 'done', rawStatus: 'done', resolveReason: 'Hile yok' }), 'Sonuç geçerli sayıldı: Hile yok');
+  assert.equal(family.decisionText({ ...fight, resolveReason: 'Hile yok' }), 'Önceki karar: sonuç geçerli (Hile yok)');
+  assert.equal(family.decisionText({ status: 'cancelled', rawStatus: 'cancelled', resolveReason: 'Aile askıda' }), 'Yönetim durdurdu: Aile askıda');
+  assert.equal(family.decisionText({ status: 'cancelled', rawStatus: 'cancelled', resolveReason: null }), 'Ailelerce iptal edildi ya da davet cevaplanmadı');
+});
+
+test('Aileler › Mücadeleler: hangi karar hangi mücadelede; gerekçeli gövdeler (uygulamanın denetimi önce sayfada)', () => {
+  const show = (c: any, may = true) => Object.entries(family.challengeActions(c, may)).filter(([, v]) => v).map(([k]) => k);
+  // Finished or disputed: keep or void; an invite or an accepted one (started or not): stop.
+  assert.deepEqual(show(fight), ['keep', 'void']);
+  assert.deepEqual(show({ ...fight, status: 'done', rawStatus: 'done', dispute: null }), ['keep', 'void']);
+  assert.deepEqual(show({ ...fight, status: 'done', rawStatus: 'done', resolveReason: 'Hile yok' }), ['void'], 'sonucu geçerli sayılmışta yeniden "Sonuç geçerli" yok');
+  assert.deepEqual(show({ ...fight, resolveReason: 'Hile yok' }), ['keep', 'void'], 'sonra yeniden itiraz edilen');
+  for (const [status, rawStatus] of [['pending', 'pending'], ['scheduled', 'accepted'], ['live', 'accepted'], ['live', undefined]]) {
+    assert.deepEqual(show({ ...fight, status, rawStatus }), ['cancel'], `${status}`);
+  }
+  for (const status of ['void', 'declined', 'cancelled']) assert.deepEqual(show({ ...fight, status, rawStatus: status }), [], status);
+  assert.deepEqual(show(fight, false), [], 'yetkisiz: düğme yok');
+
+  assert.deepEqual(family.resolveBody('7', 'keep', '  Puanlar incelendi  '), { id: '7', outcome: 'keep', reason: 'Puanlar incelendi' });
+  assert.deepEqual(family.resolveBody(7, 'void', 'Sahte hesaplar'), { id: '7', outcome: 'void', reason: 'Sahte hesaplar' });
+  assert.equal(family.resolveBody('7', 'sil', 'Sahte hesaplar').error, 'Kararı seçin: sonuç geçerli ya da geçersiz');
+  assert.equal(family.resolveBody('7', 'void', 'ab').error, 'Gerekçe 3–300 karakter olmalı');
+  assert.equal(family.resolveBody('7', 'keep').error, 'Gerekçe 3–300 karakter olmalı', 'gerekçe zorunlu');
+  assert.deepEqual(family.stopBody('7', ' Aile askıda '), { id: '7', reason: 'Aile askıda' });
+  assert.equal(family.stopBody('7', 'x'.repeat(301)).error, 'Gerekçe 3–300 karakter olmalı');
+  assert.deepEqual(['keep', 'void', 'cancel'].map(family.challengeDone), ['Sonuç geçerli sayıldı', 'Mücadele geçersiz sayıldı; ödülleri geri alındı', 'Mücadele durduruldu']);
+});
+
+test('Aileler › Mücadeleler sayfası: sekme, süzgeç, uçlar, kararlar ve onay; aileler Aile ID ile, kişiler 12 haneli ID ile', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
+  assert.ok(page.includes("${tab === 'challenges' && html`<${FamilyChallenges} onOpenFamily=${setOpen} />`}"), 'satırdaki aile, ailenin penceresini açar');
+  assert.ok(page.includes('const list = useApi(challengeQuery(status));') && page.includes('CHALLENGE_FILTERS.map('), 'süzgeç uygulamanın sunucusunda');
+  assert.match(page, /function FamilyChallenges\(\{ onOpenFamily \}\) \{\r?\n  const \{ can \} = useApp\(\);\r?\n  const may = can\('app\.users'\);/);
+  assert.ok(page.includes('const a = challengeActions(c, may);'));
+  assert.ok(page.includes("post(kind === 'cancel' ? '/api/app/families/challenges/cancel' : '/api/app/families/challenges/resolve', body)"));
+  assert.ok(page.includes("kind === 'cancel' ? stopBody(c.id, reason) : resolveBody(c.id, kind, reason)"), 'gerekçe gönderilmeden önce sayfada denetlenir');
+  assert.ok(page.includes("if (kind === 'void' && !confirm(`${names} mücadelesi geçersiz sayılsın mı? Kazananın deneyimi, prestiji ve rozeti geri alınır.`)) return;"));
+  assert.ok(page.includes('if (e?.status === 404 || e?.status === 409) onDone(null);'), 'ret sonrası liste yeniden okunur');
+  assert.ok(page.includes('const c = open ? d.challenges.find((x) => x.id === open) : null;'), 'karardan sonra pencere mücadelenin yeni hâlini gösterir');
+  for (const label of ['Mücadeleler', 'Davet eden', 'Davet edilen', 'İtiraz / karar', 'Puanın parçaları', 'Sonuç geçerli', 'Geçersiz say', 'Durdur', 'Aileyi aç', 'Mücadele yok', 'Aile ID ${s.id}']) assert.ok(page.includes(label), label);
+  // A family by its name and Aile ID; a person by name and 12-digit ID (the dispute's): no account id is printed.
+  assert.doesNotMatch(page, /\$\{[a-z.]*(leader|actor|target|m|p|to|disputeBy|person)\.id\}/);
 });

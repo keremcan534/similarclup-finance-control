@@ -6,6 +6,8 @@
 // Aile Faz 2: the family's chat as staff read it (deleted lines too) and a line deleted with a reason.
 // Aile Faz 3 (the app's family-score.mjs): a family's points (its level, experience and union points, every movement
 // with its source), a correction by staff and a movement taken back; the task definitions of Görev merkezi.
+// Aile Faz 4 (the app's family-compete.mjs): Aile Mücadelesi between two families as staff see it (status, days,
+// score and its parts, a dispute and who wrote it), a result kept or voided and a challenge stopped, with a reason.
 // People are shown by their 12-digit ID, never by the account's internal id.
 
 /** The five ranks, highest first (the app's family-rules.mjs FAMILY_RANKS). */
@@ -563,3 +565,156 @@ export function toggleBody(t) {
   const { id, name, description, scope, metric, goal, each, akp, abp, minMembers, startsAt, endsAt, sort } = t;
   return { id, name, description: description ?? '', scope, metric, goal, each, akp, abp, minMembers, startsAt: startsAt ?? null, endsAt: endsAt ?? null, active: !t.active, sort };
 }
+
+// ---- Mücadeleler (the app's family-compete.mjs GET /api/admin/families/challenges, POST …/resolve, …/cancel; Aile Faz 4)
+/**
+ * [status, name, badge tone, what it means] as the app answers a challenge's `status`: the stored 'accepted' is
+ * 'scheduled' before its first day and 'live' from it (`rawStatus` keeps the stored one).
+ */
+export const CHALLENGE_STATUSES = [
+  ['pending', 'Davet bekliyor', 'info', 'Davet edilen aile henüz cevap vermedi (48 saatte cevaplanmazsa düşer).'],
+  ['scheduled', 'Başlayacak', 'info', 'Kabul edildi; ertesi gün 00:00’da (Türkiye saati) başlar.'],
+  ['live', 'Sürüyor', 'ok', 'Puanlar üyelerin bugüne kadar yaptıklarından, canlı.'],
+  ['done', 'Bitti', '', 'Sonuç yazıldı, ödüller verildi; aileler itiraz süresi içinde itiraz edebilir.'],
+  ['disputed', 'İtiraz edildi', 'bad', 'Ailelerden biri sonuca itiraz etti: yönetim karar verir.'],
+  ['void', 'Geçersiz', 'warn', 'Yönetim geçersiz saydı: mücadelenin ödülleri geri alındı.'],
+  ['declined', 'Reddedildi', '', 'Davet edilen aile kabul etmedi.'],
+  ['cancelled', 'İptal', '', 'Başlamadan iptal edildi ya da yönetim durdurdu; ödül yok.'],
+];
+export const challengeStatusOf = (s) => CHALLENGE_STATUSES.find(([k]) => k === s) ?? [s, s ?? '—', '', ''];
+/** The list's filter: [the app's stored status (its ?status=), label]; "Süren" is 'accepted' (begins tomorrow too). */
+export const CHALLENGE_FILTERS = [
+  ['', 'Tümü'],
+  ['disputed', 'İtiraz edilen'],
+  ['accepted', 'Süren'],
+  ['pending', 'Bekleyen'],
+  ['done', 'Biten'],
+  ['void', 'Geçersiz'],
+  ['cancelled', 'İptal'],
+];
+/** GET /api/app/families/challenges, filtered by a stored status (the app's newest 100, disputed first). */
+export function challengeQuery(status = '') {
+  const known = CHALLENGE_FILTERS.some(([k]) => k && k === status);
+  return `/api/app/families/challenges${known ? `?status=${status}` : ''}`;
+}
+/** The stored status: `rawStatus`, or the shown one's ('scheduled' and 'live' are 'accepted'). */
+export const rawStatusOf = (c) => c?.rawStatus ?? (c?.status === 'scheduled' || c?.status === 'live' ? 'accepted' : c?.status);
+
+/** "2026-12-04" as "04.12.2026" (a day, no time: the app's dates are Türkiye's days). */
+export const dayText = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('.') : '—');
+/** A challenge's last day: its `endsOn` is the first day after it (exclusive), so the day before; null for none. */
+export function lastDay(endsOn) {
+  const t = Date.parse(`${String(endsOn ?? '').slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(t) ? new Date(t - 864e5).toISOString().slice(0, 10) : null;
+}
+/** "01.12.2026 – 03.12.2026", "01.12.2026" (one day); before it is accepted: when it would start. */
+export function challengeDates(c) {
+  if (c?.startsOn && c?.endsOn) {
+    const first = dayText(c.startsOn);
+    const last = dayText(lastDay(c.endsOn));
+    return first === last ? first : `${first} – ${last}`;
+  }
+  return c?.status === 'pending' ? 'kabul edilince ertesi gün başlar' : 'başlamadı';
+}
+/** "3 gün". */
+export const daysText = (c) => (c?.days ? `${Number(c.days).toLocaleString('tr-TR')} gün` : '—');
+
+/** A family side as staff read it: "Gece Kuşları [GK] · Aile ID 12". */
+export const sideText = (s) => (s ? `${s.name || 'Aile'}${s.tag ? ` [${s.tag}]` : ''} · Aile ID ${s.id}` : '—');
+/** Which side won ('from', 'to'), or null (a draw, not finished, or a result voided). */
+export function winnerSide(c) {
+  if (!c?.winner || !['done', 'disputed'].includes(c.status)) return null;
+  return String(c.winner) === String(c.from?.id) ? 'from' : String(c.winner) === String(c.to?.id) ? 'to' : null;
+}
+/**
+ * The score "from – to" ({ from, to, text, winner, note }), or null before it starts (and for one stopped or declined):
+ * live while it runs, final after; the winner marked, a draw said, a voided one's result not counted.
+ */
+export function challengeScore(c) {
+  const a = c?.from?.score;
+  const b = c?.to?.score;
+  if ((a === null || a === undefined) && (b === null || b === undefined)) return null;
+  const n = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('tr-TR'));
+  const winner = winnerSide(c);
+  const finished = ['done', 'disputed'].includes(c.status);
+  const note = c.status === 'live' ? 'canlı' : c.status === 'void' ? 'sonuç geçersiz' : finished && !winner ? 'berabere' : winner ? `kazanan: ${c[winner].name || 'Aile'}` : '';
+  return { from: n(a), to: n(b), text: `${n(a)} – ${n(b)}`, winner, note };
+}
+
+/** A challenge score's parts (the app's challengeScoreOf): [key, name, how it is counted]. */
+export const CHALLENGE_PARTS = [
+  ['room', 'Oda dakikası', 'aile odasında dakika başına 1 (üye başına günde en çok 60)'],
+  ['chat', 'Sohbet', 'geçerli sohbet mesajı başına 2 (üye başına günde en çok 25 mesaj)'],
+  ['peers', 'Farklı üyeler', 'konuşulan farklı üye başına 3 (üye başına günde en çok 10)'],
+  ['tasks', 'Görevler', 'alınan görev ödülü başına 20'],
+  ['people', 'Aktif üyeler', 'mücadele günlerinde bir şey yapan her üye 30'],
+  ['gifts', 'Hediye, en çok %10', '100 jeton başına 1; puanın en çok %10’u (Canlı ayarlar)'],
+];
+/**
+ * Both sides' parts side by side, then the total: [{ key, label, how, from, to }]; [] while there are none (before it
+ * starts, stopped, declined). A part the app adds later shows by its key.
+ */
+export function partsRows(c) {
+  const a = c?.from?.parts;
+  const b = c?.to?.parts;
+  if (!a && !b) return [];
+  const keys = [...CHALLENGE_PARTS.map(([k]) => k), ...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])].filter((k, i, all) => all.indexOf(k) === i);
+  const v = (p, k) => (p && p[k] !== undefined && p[k] !== null ? Number(p[k]) : null);
+  const rows = keys.map((k) => {
+    const part = CHALLENGE_PARTS.find(([x]) => x === k);
+    return { key: k, label: part?.[1] ?? k, how: part?.[2] ?? '', from: v(a, k), to: v(b, k) };
+  });
+  return [...rows, { key: 'total', label: 'Toplam', how: '', from: c.from?.score ?? null, to: c.to?.score ?? null }];
+}
+
+/** "İtiraz: <text>", who wrote it (name and 12-digit ID) and when; null for none. */
+export function disputeOf(c) {
+  if (!c?.dispute) return null;
+  return { text: String(c.dispute.text ?? ''), by: c.disputeBy ? personText(c.disputeBy) : 'bir üye', at: when(c.dispute.at) };
+}
+/** Until when the families may dispute a finished challenge, or that the time is over; '' when it doesn't apply. */
+export function disputeWindowText(c, now = Date.now()) {
+  if (c?.status !== 'done' || !c.disputeUntil) return '';
+  return Date.parse(c.disputeUntil) > now ? `İtiraz süresi: ${when(c.disputeUntil)} kadar` : `İtiraz süresi doldu (${when(c.disputeUntil)})`;
+}
+/** Staff's decision on it, in words ('' for none); a cancel without a reason was the families' or a lapsed invite. */
+export function decisionText(c) {
+  const raw = rawStatusOf(c);
+  const r = c?.resolveReason ? String(c.resolveReason) : '';
+  if (raw === 'void') return r ? `Geçersiz sayıldı: ${r}` : 'Geçersiz sayıldı';
+  if (raw === 'done' && r) return `Sonuç geçerli sayıldı: ${r}`;
+  if (raw === 'disputed' && r) return `Önceki karar: sonuç geçerli (${r})`;
+  if (raw === 'cancelled') return r ? `Yönetim durdurdu: ${r}` : 'Ailelerce iptal edildi ya da davet cevaplanmadı';
+  return '';
+}
+
+/**
+ * What staff (`may`) can do with it: keep the result or void it (finished or disputed; a finished one already kept
+ * needs no second "Sonuç geçerli"), or stop it (an invite or an accepted one, started or not).
+ */
+export function challengeActions(c, may) {
+  const raw = rawStatusOf(c);
+  const ok = !!may && !!c;
+  return {
+    keep: ok && (raw === 'disputed' || (raw === 'done' && !c.resolveReason)),
+    void: ok && (raw === 'disputed' || raw === 'done'),
+    cancel: ok && (raw === 'pending' || raw === 'accepted'),
+  };
+}
+/** POST /api/app/families/challenges/resolve's body: { id, outcome: keep|void, reason } (3–300 characters); or { error }. */
+export function resolveBody(id, outcome, reason) {
+  if (outcome !== 'keep' && outcome !== 'void') return { error: 'Kararı seçin: sonuç geçerli ya da geçersiz' };
+  const r = String(reason ?? '').trim();
+  const bad = tooLong(r, 3, 300, 'Gerekçe');
+  if (bad) return { error: bad };
+  return { id: String(id), outcome, reason: r };
+}
+/** POST /api/app/families/challenges/cancel's body: { id, reason } (3–300 characters); or { error }. */
+export function stopBody(id, reason) {
+  const r = String(reason ?? '').trim();
+  const bad = tooLong(r, 3, 300, 'Gerekçe');
+  if (bad) return { error: bad };
+  return { id: String(id), reason: r };
+}
+/** The toast after a decision. */
+export const challengeDone = (kind) => ({ keep: 'Sonuç geçerli sayıldı', void: 'Mücadele geçersiz sayıldı; ödülleri geri alındı', cancel: 'Mücadele durduruldu' })[kind] ?? 'Kaydedildi';
