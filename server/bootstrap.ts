@@ -39,6 +39,7 @@ export const SYSTEM_ROLES: { key: string; name: string; scope: 'platform' | 'age
       'app.emojis',
       'app.shop',
       'app.levels',
+      'app.ranks',
       'app.withdrawals',
       'app.payouts',
       'app.host_bonus',

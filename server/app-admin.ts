@@ -82,6 +82,20 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/levels/save', 'app.levels'],
   ['POST', '/api/admin/levels/reset', 'app.levels'],
   ['GET', '/api/admin/levels/drops', 'app.levels'],
+  // Rütbe ayrıcalıkları (the app's rank-privileges-admin.mjs): the matrix (each tier's rights, quotas and settings),
+  // its versions, one person's Rütbe with their usage, a suspension of their Rütbe rights.
+  ['GET', '/api/admin/ranks/privileges', 'app.ranks'],
+  ['POST', '/api/admin/ranks/privileges/save', 'app.ranks'],
+  ['POST', '/api/admin/ranks/privileges/reset', 'app.ranks'],
+  ['GET', '/api/admin/ranks/privileges/versions', 'app.ranks'],
+  ['GET', '/api/admin/ranks/user', 'app.ranks'],
+  ['POST', '/api/admin/ranks/suspend', 'app.ranks'],
+  ['POST', '/api/admin/ranks/unsuspend', 'app.ranks'],
+  // A room's Rütbe karşılama mesajı taken down (moderation), with why.
+  ['POST', '/api/admin/ranks/welcome/remove', 'app.ranks'],
+  // Kademe eşyaları: the Mağaza frame, mic effect and entry effect each Rütbe tier wears.
+  ['GET', '/api/admin/ranks/items', 'app.ranks'],
+  ['POST', '/api/admin/ranks/items/save', 'app.ranks'],
   // Seviye ödülleri (the app's level-rewards.mjs): an item that goes into the bag of whoever reaches a VIP, Cömertlik
   // or Yankı level; adding one, taking one off (given items stay where they are).
   ['GET', '/api/admin/level-rewards', 'app.levels'],
@@ -130,7 +144,7 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Kullanıcılar: search, ban (and lifting it), room level, deleting, an invite's coins back
   ['GET', '/api/admin/users', 'app.users'],
   // An account by the ID on the person's profile in the app (their own number): every page's account fields
-  ['GET', '/api/admin/lookup', ['app.users', 'app.refunds', 'app.notices', 'app.agencies', 'app.agency_ledger', 'app.agency_staff', 'app.sanctions', 'app.sanctions_full', 'app.economy', 'app.jeton', 'app.jeton_load']],
+  ['GET', '/api/admin/lookup', ['app.users', 'app.refunds', 'app.notices', 'app.agencies', 'app.agency_ledger', 'app.agency_staff', 'app.sanctions', 'app.sanctions_full', 'app.economy', 'app.jeton', 'app.jeton_load', 'app.ranks']],
   ['POST', '/api/admin/users/delete', 'app.users'],
   ['POST', '/api/admin/users/room-level', 'app.users'],
   // Profil izleri (the app's profile-marks.mjs): a person's marks (who left each, until when, how it came off), and
@@ -162,9 +176,52 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/team', 'app.notices'],
   ['POST', '/api/admin/team', 'app.notices'],
   ['POST', '/api/admin/team/remove', 'app.notices'],
-  // Aileler (the app's families.mjs) and an agency's own room (agency-admin.mjs, 25 Nov 2026).
+  // Aileler (the app's families.mjs and family-admin.mjs, Aile Faz 1) and an agency's own room (agency-admin.mjs, 25 Nov
+  // 2026): the list (search, status, the ones with a problem), the overview, a family's members and history, naming its
+  // leader, the minute's count now, a family founded by staff. Its status (restricted, suspended) and rewriting or
+  // clearing what it wrote (its cover off) are moderation: Şikâyetler's staff.
   ['GET', '/api/admin/families', 'app.users'],
+  ['GET', '/api/admin/families/overview', 'app.users'],
+  ['GET', '/api/admin/families/detail', 'app.users'],
   ['POST', '/api/admin/families/create', 'app.users'],
+  ['POST', '/api/admin/families/leader', 'app.users'],
+  ['POST', '/api/admin/families/recount', 'app.users'],
+  ['POST', '/api/admin/families/status', 'app.complaints'],
+  ['POST', '/api/admin/families/edit', 'app.complaints'],
+  // A family's chat (Aile Faz 2) is moderation too: read with its deleted lines (who wrote and who deleted them), and a
+  // line deleted with a reason (the app's audit log keeps the words).
+  ['GET', '/api/admin/families/chat', 'app.complaints'],
+  ['POST', '/api/admin/families/chat/delete', 'app.complaints'],
+  // A family's points and Görev merkezi's tasks (the app's family-score.mjs, Aile Faz 3) are the family programme's own
+  // running, not moderation: the page's staff, as naming a leader or founding a family (and Kullanıcılar' room level).
+  // The score movements (newest first), a correction with a reason, a movement taken back with a reason; the task
+  // definitions, a task added or changed (switched on or off too).
+  ['GET', '/api/admin/families/score', 'app.users'],
+  ['POST', '/api/admin/families/score', 'app.users'],
+  ['POST', '/api/admin/families/score/reverse', 'app.users'],
+  ['GET', '/api/admin/families/tasks', 'app.users'],
+  ['POST', '/api/admin/families/tasks', 'app.users'],
+  // Aile Mücadelesi (the app's family-compete.mjs, Aile Faz 4) is the family programme's running too, as its points:
+  // the challenges (disputed first, then newest), a finished or disputed one's result kept or voided (void takes back
+  // its experience, prestige and the winner's badge), a challenge stopped before it ends (no rewards), each with a reason.
+  ['GET', '/api/admin/families/challenges', 'app.users'],
+  ['POST', '/api/admin/families/challenges/resolve', 'app.users'],
+  ['POST', '/api/admin/families/challenges/cancel', 'app.users'],
+  // The collection and Birlik Anıtı (the app's family-eco.mjs, Aile Faz 5) are the family programme's running too: the
+  // pieces (the family's and the members'; added, changed, switched on or off), a piece given to a family or taken back
+  // with a reason (taken off too where it is worn), a family's Anıt months and the pieces it holds.
+  ['GET', '/api/admin/families/items', 'app.users'],
+  ['POST', '/api/admin/families/items', 'app.users'],
+  ['POST', '/api/admin/families/items/grant', 'app.users'],
+  ['POST', '/api/admin/families/items/revoke', 'app.users'],
+  ['GET', '/api/admin/families/monument', 'app.users'],
+  // Aile güvenliği (the app's family-guard.mjs, Aile Faz 6) is the family programme's running too, as its points: the
+  // hourly scan's flags (one device, family hopping, a gift ring, task rewards in several families) with the person's
+  // appeal, a decision on one with a reason (hold their points in that family, release them, take back their recent
+  // points, clear it), the scan run now.
+  ['GET', '/api/admin/families/suspicions', 'app.users'],
+  ['POST', '/api/admin/families/suspicions/decide', 'app.users'],
+  ['POST', '/api/admin/families/suspicions/scan', 'app.users'],
   ['POST', '/api/admin/agency/room', 'app.agencies'],
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],
@@ -176,6 +233,20 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/banners/order', 'app.notices'],
   ['POST', '/api/admin/banners/remove', 'app.notices'],
   ['GET', '/api/admin/banners/stats', 'app.notices'],
+  // İlişki (the app's relationships.mjs): the relationships by the 12-digit ID and the numbers; people's data, so the
+  // staff who look into accounts.
+  ['GET', '/api/admin/relationships', 'app.users'],
+  ['GET', '/api/admin/relationships/stats', 'app.users'],
+  // A correction of a relationship's İDP, with its reason (the app audits it too).
+  ['POST', '/api/admin/relationships/xp', 'app.users'],
+  // Çift Sıralaması (Faz 3): every board and closed period, and closing a finished one by hand (audited there).
+  ['GET', '/api/admin/relationships/rankings', 'app.users'],
+  ['POST', '/api/admin/relationships/rankings/close', 'app.users'],
+  // Anılarımız (Faz 4): the written memories, and removing one with its reason (audited there too).
+  ['GET', '/api/admin/relationships/memories', 'app.users'],
+  ['POST', '/api/admin/relationships/memories/delete', 'app.users'],
+  // Şüpheli hareketler (Faz 6): read only.
+  ['GET', '/api/admin/relationships/suspicious', 'app.users'],
   // Oda sıralaması (the app's room-rank.mjs): its numbers are Canlı ayarlar's, so the same staff.
   ['GET', '/api/admin/room-rank', 'app.settings'],
   ['POST', '/api/admin/room-rank/recompute', 'app.settings'],
