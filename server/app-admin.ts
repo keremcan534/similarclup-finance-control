@@ -176,9 +176,52 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/team', 'app.notices'],
   ['POST', '/api/admin/team', 'app.notices'],
   ['POST', '/api/admin/team/remove', 'app.notices'],
-  // Aileler (the app's families.mjs) and an agency's own room (agency-admin.mjs, 25 Nov 2026).
+  // Aileler (the app's families.mjs and family-admin.mjs, Aile Faz 1) and an agency's own room (agency-admin.mjs, 25 Nov
+  // 2026): the list (search, status, the ones with a problem), the overview, a family's members and history, naming its
+  // leader, the minute's count now, a family founded by staff. Its status (restricted, suspended) and rewriting or
+  // clearing what it wrote (its cover off) are moderation: Şikâyetler's staff.
   ['GET', '/api/admin/families', 'app.users'],
+  ['GET', '/api/admin/families/overview', 'app.users'],
+  ['GET', '/api/admin/families/detail', 'app.users'],
   ['POST', '/api/admin/families/create', 'app.users'],
+  ['POST', '/api/admin/families/leader', 'app.users'],
+  ['POST', '/api/admin/families/recount', 'app.users'],
+  ['POST', '/api/admin/families/status', 'app.complaints'],
+  ['POST', '/api/admin/families/edit', 'app.complaints'],
+  // A family's chat (Aile Faz 2) is moderation too: read with its deleted lines (who wrote and who deleted them), and a
+  // line deleted with a reason (the app's audit log keeps the words).
+  ['GET', '/api/admin/families/chat', 'app.complaints'],
+  ['POST', '/api/admin/families/chat/delete', 'app.complaints'],
+  // A family's points and Görev merkezi's tasks (the app's family-score.mjs, Aile Faz 3) are the family programme's own
+  // running, not moderation: the page's staff, as naming a leader or founding a family (and Kullanıcılar' room level).
+  // The score movements (newest first), a correction with a reason, a movement taken back with a reason; the task
+  // definitions, a task added or changed (switched on or off too).
+  ['GET', '/api/admin/families/score', 'app.users'],
+  ['POST', '/api/admin/families/score', 'app.users'],
+  ['POST', '/api/admin/families/score/reverse', 'app.users'],
+  ['GET', '/api/admin/families/tasks', 'app.users'],
+  ['POST', '/api/admin/families/tasks', 'app.users'],
+  // Aile Mücadelesi (the app's family-compete.mjs, Aile Faz 4) is the family programme's running too, as its points:
+  // the challenges (disputed first, then newest), a finished or disputed one's result kept or voided (void takes back
+  // its experience, prestige and the winner's badge), a challenge stopped before it ends (no rewards), each with a reason.
+  ['GET', '/api/admin/families/challenges', 'app.users'],
+  ['POST', '/api/admin/families/challenges/resolve', 'app.users'],
+  ['POST', '/api/admin/families/challenges/cancel', 'app.users'],
+  // The collection and Birlik Anıtı (the app's family-eco.mjs, Aile Faz 5) are the family programme's running too: the
+  // pieces (the family's and the members'; added, changed, switched on or off), a piece given to a family or taken back
+  // with a reason (taken off too where it is worn), a family's Anıt months and the pieces it holds.
+  ['GET', '/api/admin/families/items', 'app.users'],
+  ['POST', '/api/admin/families/items', 'app.users'],
+  ['POST', '/api/admin/families/items/grant', 'app.users'],
+  ['POST', '/api/admin/families/items/revoke', 'app.users'],
+  ['GET', '/api/admin/families/monument', 'app.users'],
+  // Aile güvenliği (the app's family-guard.mjs, Aile Faz 6) is the family programme's running too, as its points: the
+  // hourly scan's flags (one device, family hopping, a gift ring, task rewards in several families) with the person's
+  // appeal, a decision on one with a reason (hold their points in that family, release them, take back their recent
+  // points, clear it), the scan run now.
+  ['GET', '/api/admin/families/suspicions', 'app.users'],
+  ['POST', '/api/admin/families/suspicions/decide', 'app.users'],
+  ['POST', '/api/admin/families/suspicions/scan', 'app.users'],
   ['POST', '/api/admin/agency/room', 'app.agencies'],
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],
