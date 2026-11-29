@@ -5,7 +5,8 @@
 // Deneyimi (İDP), the level distribution, and a correction of a couple's İDP with its reason (spec §28: audited on both
 // sides). The hearts' pictures are designed in Hediyeler › Bağ işaretleri › Kalp Seviyesi. Faz 3: Çift Sıralaması to
 // watch (each board as the app shows it, with every couple's parts), the closed weeks and months with their awards, and
-// closing a finished period by hand (it closes once; the server's own minute does the same).
+// closing a finished period by hand (it closes once; the server's own minute does the same). Faz 4: the written
+// memories (Anılarımız) to look over, and removing one with its reason (audited on both sides); today's shared tasks.
 import { Badge, Button, Card, Kpi, Loading, Modal, Page, Table, act, dateTimeTr, html, num, post, useApi, useApp, useState } from '../lib.js';
 
 const STATUS = [
@@ -51,6 +52,7 @@ export function AppRelationships() {
         note=${d.stats.legacy ? 'Birden çok Çift bağı olanların diğer bağları: Bağlar sekmesinde Çift olarak durur, kalp ve sıralama almaz.' : ''}
       />
       ${d.stats.todayXp !== undefined && html`<${Kpi} label="Bugün kazanılan İDP" value=${num(d.stats.todayXp)} sub=${`${num(d.stats.todayCouples)} çift`} />`}
+      ${d.stats.tasksToday !== undefined && html`<${Kpi} label="Bugün biten ortak görev" value=${num(d.stats.tasksToday)} sub=${`${num(d.stats.taskCouples)} çift · bu hafta ${num(d.stats.tasksWeek)}`} />`}
     </div>
     ${d.levels && html`<${Card} title="Kalp Seviyesi dağılımı" actions=${html`<a class="btn secondary" href="#/app-gifts">Kalp görselleri</a>`}>
       <p class="muted" style="margin-top:0">Eşikler ve unvanlar Canlı ayarlar › İlişki'de. Kalp görselleri Hediyeler › Bağ işaretleri › Kalp Seviyesi'nde; yüklenmeyen seviyede uygulama kendi çizdiği kalbi gösterir.</p>
@@ -98,6 +100,7 @@ export function AppRelationships() {
       `}</${Loading}>
     </${Card}>
     <${Ranks} canClose=${can('app.users')} />
+    <${Memories} canDelete=${can('app.users')} />
     ${fix && html`<${XpFix} rel=${fix} onClose=${() => setFix(null)} onDone=${() => (setFix(null), list.reload(), stats.reload())} />`}
   </${Page}>`;
 }
@@ -164,6 +167,54 @@ function Ranks({ canClose }) {
   </${Card}>`;
 }
 const r0 = (d) => d.rows?.[0] && 'level' in d.rows[0];
+
+/** Anılarımız: the memories couples wrote (the server's own cards aren't listed), newest first; removal with a reason. */
+function Memories({ canDelete }) {
+  const [offset, setOffset] = useState(0);
+  const [del, setDel] = useState(null);
+  const list = useApi(`/api/app/relationships/memories?offset=${offset}`);
+  return html`<${Card} title="Yazılı anılar">
+    <p class="muted" style="margin-top:0">Çiftlerin Anılarımız'a yazdıkları (Kalp Seviyesi 3 ve üstü). Bir partner yazar, öteki onaylar; iletişim bilgisi süzgeçten geçer. Anılar yalnız ikisine görünür; ikisi de "Ortak anıları paylaş" derse profilden onaylı olanlar görünür. Kurallara aykırı bir anıyı gerekçe yazarak kaldırın; denetim kaydına yazılır.</p>
+    <${Loading} state=${list}>${(d) => html`
+      <${Table}
+        rows=${d.memories}
+        dense
+        empty="Henüz yazılı anı yok"
+        columns=${[
+          { key: 'at', label: 'Tarih', render: (m) => dateTimeTr(m.at) },
+          { key: 'by', label: 'Yazan', render: (m) => html`${who(m.by)}<br /><small class="muted">partner: ${m.partner.name} · ID ${m.partner.publicNo ?? '—'}</small>` },
+          { key: 'body', label: 'Anı', render: (m) => html`<span style=${m.deleted ? 'text-decoration:line-through;opacity:.6' : ''}>${m.body}</span>` },
+          { key: 'state', label: 'Durum', render: (m) => (m.deleted ? html`<${Badge} s="passive" label=${m.deleted.by === 'staff' ? 'Yönetim kaldırdı' : 'Çift kaldırdı'} />` : m.approved ? html`<${Badge} s="ok" label="Onaylı" />` : html`<${Badge} s="warning" label="Onay bekliyor" />`) },
+          ...(canDelete ? [{ key: 'del', label: '', render: (m) => (m.deleted ? '' : html`<${Button} onClick=${() => setDel(m)}>Kaldır</${Button}>`) }] : []),
+        ]}
+      />
+      ${(offset > 0 || d.next !== null) && html`<div class="row gap" style="margin-top:10px">
+        <${Button} disabled=${offset === 0} onClick=${() => setOffset(Math.max(0, offset - 50))}>Önceki</${Button}>
+        <${Button} disabled=${d.next === null} onClick=${() => setOffset(d.next)}>Sonraki</${Button}>
+      </div>`}
+    `}</${Loading}>
+    ${del && html`<${DeleteMemory} m=${del} onClose=${() => setDel(null)} onDone=${() => (setDel(null), list.reload())} />`}
+  </${Card}>`;
+}
+
+function DeleteMemory({ m, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    const ok = await act(() => post('/api/app/relationships/memories/delete', { id: m.id, reason: reason.trim() }), 'Anı kaldırıldı');
+    setBusy(false);
+    if (ok) onDone();
+  };
+  return html`<${Modal} title="Anıyı kaldır" onClose=${onClose}>
+    <p class="muted" style="margin-top:0">"${m.body}" iki partnerin anılarından kalkar. Geri alınamaz; denetim kaydına yazılır.</p>
+    <label class="field"><span>Gerekçe (en az 5 karakter)</span><input value=${reason} maxlength="300" onInput=${(e) => setReason(e.target.value)} placeholder="Ör. Hakaret içeriyor" /></label>
+    <div class="row gap" style="justify-content:flex-end;margin-top:12px">
+      <${Button} onClick=${onClose}>Vazgeç</${Button}>
+      <${Button} kind="primary" disabled=${reason.trim().length < 5 || busy} onClick=${save}>${busy ? 'Kaldırılıyor…' : 'Kaldır'}</${Button}>
+    </div>
+  </${Modal}>`;
+}
 
 /** Closing a finished week (from its Monday) or month (from its 1st) by hand: once; a second close changes nothing. */
 function CloseRank({ board, onClose, onDone }) {

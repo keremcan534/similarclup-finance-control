@@ -762,6 +762,18 @@ test('İlişkiler: Kullanıcılar yetkisiyle okunur; arama ve sayfa uygulamaya a
   assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.relationships.rankings.close'"));
   assert.equal((await call('GET', '/api/app/relationships/rankings', undefined, fin)).status, 403);
   assert.equal((await call('POST', '/api/app/relationships/rankings/close', close, fin)).status, 403);
+  // Faz 4: the written memories, and removing one (audited here too).
+  for (const [method, path] of [['GET', '/api/admin/relationships/memories'], ['POST', '/api/admin/relationships/memories/delete']]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
+  }
+  const mem = await call('GET', '/api/app/relationships/memories?offset=50', undefined, ops);
+  assert.equal(mem.status, 200, JSON.stringify(mem.json));
+  assert.equal(mem.json.path, '/api/admin/relationships/memories?offset=50');
+  const gone = { id: 12, reason: 'Hakaret içeriyor' };
+  assert.equal((await call('POST', '/api/app/relationships/memories/delete', gone, ops)).status, 200);
+  assert.deepEqual(JSON.parse(seen.at(-1)!.body), gone);
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.relationships.memories.delete'"));
+  assert.equal((await call('GET', '/api/app/relationships/memories', undefined, fin)).status, 403);
 });
 
 test('Ses tanıtımı: Kullanıcılar yetkisiyle dinlenir ve kaldırılır; kaldırma denetim kaydına yazılır; ret cümlesi aynen', async () => {
