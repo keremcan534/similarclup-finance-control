@@ -182,6 +182,9 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/relationships/stats', 'app.users'],
   // A correction of a relationship's İDP, with its reason (the app audits it too).
   ['POST', '/api/admin/relationships/xp', 'app.users'],
+  // Çift Sıralaması (Faz 3): every board and closed period, and closing a finished one by hand (audited there).
+  ['GET', '/api/admin/relationships/rankings', 'app.users'],
+  ['POST', '/api/admin/relationships/rankings/close', 'app.users'],
   // Oda sıralaması (the app's room-rank.mjs): its numbers are Canlı ayarlar's, so the same staff.
   ['GET', '/api/admin/room-rank', 'app.settings'],
   ['POST', '/api/admin/room-rank/recompute', 'app.settings'],
