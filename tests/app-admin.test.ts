@@ -418,6 +418,8 @@ test('operasyon sayfaları: operasyon yöneticisi evet, finans yöneticisi ve sa
     '/api/app/events?status=review&q=gala',
     '/api/app/events/categories',
     '/api/app/events/report?days=30',
+    '/api/app/intro-screens',
+    '/api/app/intro-screens/stats?days=7',
   ];
   for (const p of reads) {
     const r = await call('GET', p, undefined, ops);
@@ -442,6 +444,9 @@ test('operasyon sayfaları: operasyon yöneticisi evet, finans yöneticisi ve sa
     ['/api/app/events/reward', { id: 5, sku: 'fr-neon', days: 7 }],
     ['/api/app/events/categories', { name: 'Gala', icon: 'sparkles', theme: 'sade', sort: 0, active: true }],
     ['/api/app/events/categories/remove', { id: 'gala' }],
+    ['/api/app/intro-screens', { title: 'Hafta Sonu Şenliği', art: 'sahne', eventFrom: '2026-12-01', eventTo: '2026-12-26', seconds: 5, skipAfter: 0, perDay: 0, enabled: false }],
+    ['/api/app/intro-screens/toggle', { id: '2', enabled: true }],
+    ['/api/app/intro-screens/remove', { id: '2' }],
   ] as const) {
     assert.equal((await call('POST', p, body, fin)).status, 403, `fin ${p}`);
     const r = await call('POST', p, body, ops);
@@ -458,6 +463,15 @@ test('operasyon sayfaları: operasyon yöneticisi evet, finans yöneticisi ve sa
   assert.equal(((await u.json()) as any).url, `${appBase}/api/media/f/notice/u1/new`);
   assert.deepEqual(stored.get('notice-1')?.body, ICON);
   assert.equal((await up(fin)).status, 403);
+  // Açılış Ekranı's poster: the same team.
+  const poster = (h: Record<string, string>) => fetch(`${base}/api/app/upload?kind=intro`, { method: 'POST', headers: { ...h, 'content-type': 'image/png' }, body: ICON });
+  const pu = await poster(ops);
+  assert.equal(pu.status, 200);
+  assert.equal(((await pu.json()) as any).url, `${appBase}/api/media/f/intro/u1/new`);
+  assert.equal((await poster(fin)).status, 403);
+  for (const [method, path] of [['GET', '/api/admin/intro-screens'], ['POST', '/api/admin/intro-screens'], ['POST', '/api/admin/intro-screens/toggle'], ['POST', '/api/admin/intro-screens/remove'], ['GET', '/api/admin/intro-screens/stats']]) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.notices', `${method} ${path}`);
+  }
   // The app's pictures (a ticket's photo, a reported room's) open for the operations manager too.
   assert.equal((await fetch(`${base}/api/app/media/f/ticket/u1/x.png`, { headers: ops })).status, 200);
 });
