@@ -31,14 +31,18 @@ export function AppVerify() {
   if (!meta?.app_link) return html`<${Page} title="Doğrulamalar"><div class="empty">Uygulama bağlantısı ayarlı değil (FC_APP_URL, FC_APP_API_KEY).</div></${Page}>`;
   const edit = can('app.verify');
 
+  /** A woman's face check: approving it also says she is a woman (cix verify.mjs syncWoman). */
+  const asWoman = (c) => c.kind === 'face' && c.user?.gender === 'Kadın';
   const decide = async (c, choice) => {
     const who = `${c.user?.name ?? 'Kişi'}${c.user?.publicNo ? ` (ID ${c.user.publicNo})` : ''}`;
     const v = await ask(
-      choice === 'approve' ? 'Onayla' : choice === 'man' ? 'Reddet ve cinsiyeti Erkek yap' : 'Reddet',
+      choice === 'approve' ? (asWoman(c) ? 'Kadın olarak onayla' : 'Onayla') : choice === 'man' ? 'Reddet ve cinsiyeti Erkek yap' : 'Reddet',
       {
         text:
           choice === 'approve'
-            ? `${who}: doğrulama onaylanır. Kadın hesapsa profilinde kadın görünür ve kadın hesap özellikleri açılır; rozet profil fotoğrafı aynıysa gelir.`
+            ? asWoman(c)
+              ? `${who}: bu kişinin kadın olduğunu onaylıyorsun (sebep ne olursa olsun: aynı yüz şüphesi, sağlayıcı incelemesi ya da yapay zekâ). Profilinde kadın görünür, kadın hesap özellikleri açılır; rozet profil fotoğrafı aynıysa gelir. Fotoğrafa ve Didit'teki selfie'ye bakmadan onaylama.`
+              : `${who}: doğrulama onaylanır; rozet profil fotoğrafı aynıysa gelir.`
             : choice === 'man'
               ? `${who}: doğrulama reddedilir, hesabın cinsiyeti Erkek olur (kişi değiştiremez). Kadın hesap özellikleri kapanır. Bu hesabın sonraki doğrulamaları hep buraya düşer.`
               : `${who}: doğrulama reddedilir. Kişi yeniden deneyebilir; kadın hesapsa sonraki denemeleri hep buraya düşer.`,
@@ -82,7 +86,7 @@ export function AppVerify() {
                 render: (c) =>
                   edit &&
                   html`<div class="row gap">
-                    ${c.status !== 'pending' && c.status !== 'approved' && html`<${Button} kind="primary" onClick=${() => decide(c, 'approve')}>Onayla</${Button}>`}
+                    ${c.status !== 'pending' && c.status !== 'approved' && html`<${Button} kind="primary" onClick=${() => decide(c, 'approve')}>${asWoman(c) ? 'Kadın olarak onayla' : 'Onayla'}</${Button}>`}
                     ${c.status !== 'pending' && c.status !== 'declined' && html`<${Button} onClick=${() => decide(c, 'reject')}>Reddet</${Button}>`}
                     ${c.kind === 'face' && c.status !== 'pending' && c.user?.gender === 'Kadın' && html`<${Button} kind="danger" onClick=${() => decide(c, 'man')}>Reddet ve cinsiyeti Erkek yap</${Button}>`}
                     ${c.status === 'approved' && html`<${Button} onClick=${() => reset(c)}>Sıfırla</${Button}>`}
