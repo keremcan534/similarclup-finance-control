@@ -186,6 +186,8 @@ function RuleEditor({ isNew, rule, config, versionId, onClose, onSaved }) {
     for (const k of ['min', 'max', 'condition']) if (!out[k]) delete out[k];
     if (out.scope === 'transaction') {
       delete out.party_type, delete out.measure, delete out.line_kind, delete out.party_ids;
+      // A type the panel no longer has (an older version's, e.g. the retired Lucky types) is dropped on save.
+      out.tx_types = out.tx_types.filter((t) => (meta.tx_types[out.tx_kind] ?? []).includes(t));
       out.stage = Number(out.stage);
       const b = { type: out.beneficiary.type };
       if (out.beneficiary.from) b.from = out.beneficiary.from;
@@ -234,7 +236,7 @@ function RuleEditor({ isNew, rule, config, versionId, onClose, onSaved }) {
       ${sel('Kapsam', c.scope, (v) => set('scope', v), [['transaction', 'İşlem bazlı (her işlemde)'], ['period', 'Dönemsel (hakediş hesaplanırken)']])}
       ${c.scope === 'transaction'
         ? html`
-          ${sel('İşlem tipi', c.tx_kind, (v) => setC((s) => ({ ...s, tx_kind: v, tx_types: [], base: v === 'wallet' ? 'coin_value' : 'net_collected' })), [['wallet', 'Jeton hareketi (hediye, arama, oyun, Lucky)'], ['financial', 'Para hareketi (satın alma)']])}
+          ${sel('İşlem tipi', c.tx_kind, (v) => setC((s) => ({ ...s, tx_kind: v, tx_types: [], base: v === 'wallet' ? 'coin_value' : 'net_collected' })), [['wallet', 'Jeton hareketi (hediye, arama, oyun)'], ['financial', 'Para hareketi (satın alma)']])}
           <fieldset class="field wide"><span>Uygulanacak işlem türleri</span><div class="row gap wrap">${types.map(
             (t) => html`<label class="chip ${c.tx_types.includes(t) ? 'on' : ''}"><input type="checkbox" style="display:none" checked=${c.tx_types.includes(t)} onChange=${(e) => set('tx_types', e.target.checked ? [...c.tx_types, t] : c.tx_types.filter((x) => x !== t))} />${typeLabel(t)}</label>`,
           )}</div></fieldset>
@@ -299,7 +301,7 @@ export function Approvals() {
     const r = await ask(approve ? 'Onayla' : 'Reddet / geri çek', { label: 'Not', required: !approve, ok: approve ? 'Onayla' : 'Reddet' });
     if (r && (await act(() => post(`/api/approvals/${a.id}/decide`, { approve, note: r.reason }), approve ? 'Onaylandı ve uygulandı' : 'Reddedildi'))) s.reload();
   };
-  return html`<${Page} title="Onay bekleyenler" subtitle="Kritik işlemler (kural yürürlüğü, dönem kapatma, Lucky olasılık tablosu) ikinci bir yetkilinin onayıyla uygulanır.">
+  return html`<${Page} title="Onay bekleyenler" subtitle="Kritik işlemler (kural yürürlüğü, dönem kapatma) ikinci bir yetkilinin onayıyla uygulanır.">
     <${Tabs} tabs=${[['pending', 'Bekleyen'], ['all', 'Tümü']]} value=${status} onChange=${setStatus} />
     <${Loading} state=${s}>${(d) => html`<${Table}
       columns=${[

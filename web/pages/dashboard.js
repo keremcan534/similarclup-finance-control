@@ -61,7 +61,6 @@ export function Dashboard() {
             <dt>Kanal kesintisi</dt><dd>${money(-BigInt(d.revenue.channel_fees), cur)}</dd>
             <dt><strong>Net tahsilat</strong></dt><dd><strong>${money(d.revenue.net_collected, cur)}</strong></dd>
           </dl>
-          <p class="muted" style="margin-top:8px">Lucky Gift ödül jetonları gider sayılmaz: ${num(d.lucky.reward_coins)} ödül / ${num(d.lucky.spent_coins)} harcanan jeton${d.lucky.reward_value !== null ? ` (bilgi amaçlı değer ${money(d.lucky.reward_value, cur)})` : ''}.</p>
         </${Card}>
       </div>
       <${DataQuality} d=${d} />

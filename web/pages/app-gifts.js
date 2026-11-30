@@ -9,8 +9,7 @@
 // of the gift (web/gift-fields.js has their rules); the mark's kind is one of the second tab's, İz türleri
 // (app-mark-kinds.js). The gift's form opens a kind's editor over itself ("+ Yeni iz türü", "Resim yükle" for a kind
 // without its picture) and selects what was saved; "İz türlerini yönet" shows the tab with the form kept, hidden, as
-// typed. An app server from before kinds answers none: the tab says so and the kind is typed, in hours, as before. The
-// upload parts are shared with Şanslı hediye ayarı (app-lucky.js).
+// typed. An app server from before kinds answers none: the tab says so and the kind is typed, in hours, as before.
 import { Badge, Button, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, get, html, num, post, searchable, showError, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import { SORTS, SortBar, sortedIds, useDragOrder } from '../order.js';
 import { SHELVES, rankName, durationText, extraFields, globalBox, globalNote, globalProblem, kindOptions, markForm, markOf, markPriceProblem, markText, markWarnings, plainOnly, sameMark, unknownKind } from '../gift-fields.js';

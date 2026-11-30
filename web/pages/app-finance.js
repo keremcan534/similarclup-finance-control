@@ -1,7 +1,7 @@
 // Uygulama › finance pages: the Similar Club app's own money work, through its admin API (server/app-admin.ts passes
 // each call on as the signed-in panel user; the app checks and records every one). Para çekme and Ajans ödemeleri
 // never send money: the money goes from the bank, the page records it. İadeler takes back a store purchase's coins;
-// Canlı ayarlar changes what the app does at once, for everyone (Şanslı hediyeler is app-lucky.js).
+// Canlı ayarlar changes what the app does at once, for everyone.
 import { Badge, Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, html, num, personOf, post, showError, toast, useApi, useApp, usePrompt, useState } from '../lib.js';
 
 const usd = (n) => `$${num(n, 2)}`;
@@ -289,7 +289,7 @@ export const SETTING_SECTIONS = [
   ['aile-gelisim', 'Aile gelişimi ve rekabet', '📈', ['Aile gelişimi', 'Aile görevleri', 'Aile sandıkları', 'Aile rekabeti', 'Aile ekosistemi'], 'Aile puanları, seviyeler, görevler, sandıklar, mücadele, hazine'],
   ['baglar', 'Bağlar ve koruma', '🔗', ['Bağlar', 'Koruma'], 'Bağ sınırları ve puanları, koruma'],
   ['iliski', 'İlişki', '💗', ['İlişki'], 'Teklif, İlişki Deneyimi, Kalp Seviyesi, çift sıralaması'],
-  ['oyun', 'Oyun ve duyurular', '🎲', ['Oyun Salonu', 'API oyunları', 'Şanslı çanta', 'Kazanç duyurusu', 'Global hediye'], 'Oyunlar, şanslı çanta, kazanç ve global hediye duyuruları'],
+  ['oyun', 'API oyunları ve duyurular', '🎲', ['API oyunları', 'Global hediye'], 'API oyunları, global hediye duyuruları'],
   ['profil', 'Profil', '🪪', ['Profil rozetleri', 'Profil izleri'], 'Madalya, unvan, profil izleri'],
   ['sistem', 'Sistem ve güvenlik', '🛡️', ['Acil durum', 'Zorunlu sürüm', 'SMS', 'Yönetim'], 'Acil durum, zorunlu sürüm, SMS, yönetim sitesi'],
 ];
@@ -551,48 +551,22 @@ function SettingEditor({ s, onClose, onSave }) {
   </${Modal}>`;
 }
 
-// ---- Raporlar ve durum ----------------------------------------------------------------------------------
-const PERIOD_LABEL = { today: 'Bugün', week: 'Son 7 gün', month: 'Son 30 gün', kept: 'Kayıtlı süre (180 gün)' };
+// ---- Sunucu durumu ----------------------------------------------------------------------------------
 export function AppReports() {
-  const [tab, setTab] = useState('casino');
-  const casino = useApi(tab === 'casino' ? '/api/app/casino/report' : null);
-  const alerts = useApi(tab === 'status' ? '/api/app/alerts' : null);
-  const sync = useApi(tab === 'status' ? '/api/app/finance-sync' : null);
-  const [period, setPeriod] = useState('week');
-  return html`<${Page} title="Uygulama raporları" subtitle="Oyun Salonu'nun kasası ve oyunları; uygulama sunucusunun uyarıları ve bu panele veri gönderimi.">
-    <${Tabs} tabs=${[['casino', 'Oyun Salonu'], ['status', 'Sunucu durumu']]} value=${tab} onChange=${setTab} />
-    ${tab === 'casino' && html`<${Loading} state=${casino}>${(c) => {
-      const names = Object.fromEntries(Object.values(c.periods).flatMap((p) => p.games.map((g) => [g.id, g.name])));
-      return html`
-      <div class="kpis">
-        <${Kpi} label="Oynanan (başlangıçtan)" value=${num(c.book.wagered)} sub="oyun jetonu" />
-        <${Kpi} label="Kasanın payı (%60)" value=${num(c.book.house)} />
-        <${Kpi} label="Ödül havuzu" value=${num(c.book.pool)} sub=${`açılış avansı ${num(c.book.seed)}`} />
-        <${Kpi} label="Ödenen kazanç" value=${num(c.book.paid)} />
-        ${Object.entries(c.jackpots ?? {}).map(([g, f]) => html`<${Kpi} label=${`Jackpot · ${names[g] ?? g}`} value=${num(f)} />`)}
-      </div>
-      <${Tabs} tabs=${Object.keys(c.periods).map((k) => [k, PERIOD_LABEL[k] ?? k])} value=${period} onChange=${setPeriod} />
-      ${c.periods[period] && html`<${Table} columns=${[
-        { key: 'name', label: 'Oyun' },
-        { key: 'rounds', label: 'Tur', align: 'right', render: (g) => num(g.rounds) },
-        { key: 'players', label: 'Oyuncu', align: 'right', render: (g) => num(g.players) },
-        { key: 'wagered', label: 'Oynanan', align: 'right', render: (g) => num(g.wagered) },
-        { key: 'paid', label: 'Ödenen', align: 'right', render: (g) => num(g.paid) },
-        { key: 'house', label: 'Kasa payı', align: 'right', render: (g) => num(g.house) },
-      ]} rows=${[...c.periods[period].games, { name: 'Toplam', rounds: c.periods[period].rounds, players: null, wagered: c.periods[period].wagered, paid: c.periods[period].paid, house: c.periods[period].house }]} />`}`;
-    }}</${Loading}>`}
-    ${tab === 'status' && html`
-      <${Card} title="Uyarılar"><${Loading} state=${alerts}>${(a) => html`<${Table} empty="Uyarı yok" columns=${[
-        { key: 'code', label: 'Kod' },
-        { key: 'message', label: 'Açıklama' },
-        { key: 'value', label: 'Değer', render: (w) => JSON.stringify(w.value) },
-        { key: 'threshold', label: 'Eşik', render: (w) => JSON.stringify(w.threshold) },
-      ]} rows=${a.warnings} />`}</${Loading}></${Card}>
-      <${Card} title="Bu panele veri gönderimi"><${Loading} state=${sync}>${(s) => html`<div class="kpis">
-        <${Kpi} label="Durum" value=${s.enabled ? 'Açık' : 'Kapalı'} />
-        <${Kpi} label="Geride kalan kayıt" value=${num(s.behind)} sub=${`son gönderilen #${num(s.lastId)}`} />
-        <${Kpi} label="Son başarılı tur" value=${s.lastOkAt ? dateTimeTr(s.lastOkAt) : '—'} />
-        <${Kpi} label="Bekleyen ret" value=${num(s.failed)} sub=${s.lastError ?? ''} />
-      </div>`}</${Loading}></${Card}>`}
+  const alerts = useApi('/api/app/alerts');
+  const sync = useApi('/api/app/finance-sync');
+  return html`<${Page} title="Sunucu durumu" subtitle="Uygulama sunucusunun uyarıları ve bu panele veri gönderimi.">
+    <${Card} title="Uyarılar"><${Loading} state=${alerts}>${(a) => html`<${Table} empty="Uyarı yok" columns=${[
+      { key: 'code', label: 'Kod' },
+      { key: 'message', label: 'Açıklama' },
+      { key: 'value', label: 'Değer', render: (w) => JSON.stringify(w.value) },
+      { key: 'threshold', label: 'Eşik', render: (w) => JSON.stringify(w.threshold) },
+    ]} rows=${a.warnings} />`}</${Loading}></${Card}>
+    <${Card} title="Bu panele veri gönderimi"><${Loading} state=${sync}>${(s) => html`<div class="kpis">
+      <${Kpi} label="Durum" value=${s.enabled ? 'Açık' : 'Kapalı'} />
+      <${Kpi} label="Geride kalan kayıt" value=${num(s.behind)} sub=${`son gönderilen #${num(s.lastId)}`} />
+      <${Kpi} label="Son başarılı tur" value=${s.lastOkAt ? dateTimeTr(s.lastOkAt) : '—'} />
+      <${Kpi} label="Bekleyen ret" value=${num(s.failed)} sub=${s.lastError ?? ''} />
+    </div>`}</${Loading}></${Card}>
   </${Page}>`;
 }

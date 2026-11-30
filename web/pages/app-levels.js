@@ -17,12 +17,12 @@ const NAME = Object.fromEntries(SYSTEMS);
 /** What counts as being active for the level drop (the app's levels-admin.mjs LAST_ACTIVE). */
 const ACTIVITY = {
   vip: 'mağazadan jeton yüklemek',
-  wealth: 'jeton harcamak (hediye, mağaza; oyun turları, zarf ve aktarımlar sayılmaz)',
+  wealth: 'jeton harcamak (hediye, mağaza; zarf ve aktarımlar sayılmaz)',
   charm: 'birinden hediye almak',
 };
 const POINTS = {
   vip: 'Puan: mağazadan yüklenen jeton (1 jeton = 1 puan). Bonus, kampanya ve Jeton Noktası jetonu sayılmaz.',
-  wealth: 'Puan: harcanan jeton (hediye, mağaza). Oyun turları, zarf, çanta ve jeton aktarımı sayılmaz.',
+  wealth: 'Puan: harcanan jeton (hediye, mağaza). Zarf ve jeton aktarımı sayılmaz.',
   charm: 'Puan: başkalarının hediyelerinden gelen elmas.',
 };
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -136,7 +136,7 @@ function Notes({ system }) {
     return html`<p class="note">Kademenin adı, fiyatı ya da günü değişince yeni uygulama yeni fiyatı ve günü gösterir. Eski APK'lar kendi içindeki kademeyi gösterdiği için bu kademeyi alamaz, "uygulamayı güncelle" görür. Kimse gördüğünden farklı bir fiyat ya da gün için ödemez. Süren rütbeler değişmez.</p>`;
   if (system === 'sub')
     return html`<p class="note">Ödenen fiyatı mağaza belirler (Play Console); buradaki fiyat yalnız uygulamada yazar, mağazadakiyle aynı tutulmalı. Gizlenen paket yeni uygulamada görünmez; eski APK'lar kendi içindeki paketleri göstermeye devam eder. Satışı gerçekten durdurmak için paketi Play Console'da da kapatın.</p>`;
-  return html`<p class="note">Sunucunun denetimleri (VIP hediyeleri, mağaza, oda şifresi, sessiz ziyaret, Oyun Salonu, Anlar) herkes için hemen yeni ayara uyar. Eski APK'lar seviyeyi kendi içindeki eşiklerle gösterir: eşik değişirse kişinin kendi telefonunda gördüğü seviye yeni APK'ya geçene kadar farklı olabilir.</p>`;
+  return html`<p class="note">Sunucunun denetimleri (VIP hediyeleri, mağaza, oda şifresi, sessiz ziyaret, Anlar) herkes için hemen yeni ayara uyar. Eski APK'lar seviyeyi kendi içindeki eşiklerle gösterir: eşik değişirse kişinin kendi telefonunda gördüğü seviye yeni APK'ya geçene kadar farklı olabilir.</p>`;
 }
 
 const cell = (label, input) => html`<label class="field" style="margin:0"><span class="sr-only">${label}</span>${input}</label>`;
@@ -314,7 +314,7 @@ function Perks({ system, doc, set, perks, edit, top, bottom }) {
       else d.perks.push({ key: p.key, from, on: true });
     });
   return html`<${Card} title="Haklar">
-    <p class="muted">Hazır haklar istediğiniz seviyeye bağlanır, açılır, kapatılır; sunucu da öyle uygular. "Kapı" olanlar (Oyun Salonu, Anlar, VIP hediyeleri ve mağaza eşyaları) kapatılamaz, yalnız seviyesi değişir. "Henüz yapılmadı" olanlar bir kez kodla yapılınca açılabilir.</p>
+    <p class="muted">Hazır haklar istediğiniz seviyeye bağlanır, açılır, kapatılır; sunucu da öyle uygular. "Kapı" olanlar (Anlar, VIP hediyeleri ve mağaza eşyaları) kapatılamaz, yalnız seviyesi değişir. "Henüz yapılmadı" olanlar bir kez kodla yapılınca açılabilir.</p>
     <div class="table-wrap"><table class="dense levels">
       <thead><tr><th>Hak</th><th>Durum</th><th>Açık</th>${system !== 'sub' && html`<th>Şu seviyeden</th>`}</tr></thead>
       <tbody>${list.map((p) => {

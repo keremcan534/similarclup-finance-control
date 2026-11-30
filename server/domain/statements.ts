@@ -12,7 +12,7 @@ import { convertMinor, fxRate } from './rates.ts';
 
 export type PartyType = 'agency' | 'bd' | 'publisher';
 const PARTY_TABLE: Record<PartyType, string> = { agency: 'agencies', bd: 'business_developers', publisher: 'publishers' };
-const EARNING_TYPES = "('gift_receive','call_earning','lucky_spend')";
+const EARNING_TYPES = "('gift_receive','call_earning')";
 
 export function party(db: Db, type: PartyType, id: number): Row {
   const p = db.get(`SELECT * FROM ${PARTY_TABLE[type]} WHERE id = ?`, id);

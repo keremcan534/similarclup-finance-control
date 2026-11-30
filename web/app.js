@@ -5,7 +5,6 @@ import { Rules, Approvals } from './pages/rules.js';
 import { Parties } from './pages/parties.js';
 import { Statements } from './pages/statements.js';
 import { Channels, Costs, Catalog } from './pages/costs.js';
-import { Lucky } from './pages/lucky.js';
 import { Expenses, Cash } from './pages/expenses.js';
 import { Reports } from './pages/reports.js';
 import { Simulation } from './pages/simulation.js';
@@ -20,7 +19,6 @@ import { AppLevelRewards } from './pages/app-level-rewards.js';
 import { AppShop } from './pages/app-shop.js';
 import { AppRocket } from './pages/app-rocket.js';
 import { AppPayouts, AppRefunds, AppReports, AppSettings, AppWithdrawals, SETTING_SECTIONS } from './pages/app-finance.js';
-import { AppLucky } from './pages/app-lucky.js';
 import { AppComplaints, AppEvents, AppNotices, AppSupport, AppUsers } from './pages/app-ops.js';
 import { AppAgencies, AppAgencyLevels } from './pages/app-agencies.js';
 import { AppAgencyStaff } from './pages/app-agency-staff.js';
@@ -59,7 +57,6 @@ const NAV = [
     ['app-emojis', 'Emojiler', 'app.emojis', AppEmojis, 'emoji çıkartma sticker paket lottie'],
     ['app-shop', 'Mağaza', 'app.shop', AppShop, 'mağaza çerçeve giriş efekti ejderha video svga isim plakası fiyat satış'],
     ['app-economy', 'Mağaza eşyaları (kişiye)', 'app.economy', AppEconomy, 'mağaza eşya çerçeve vip giriş efekti binek balon ver geri al kişi'],
-    ['app-lucky', 'Şanslı hediye ayarı', 'app.lucky', AppLucky, 'şanslı lucky çanta olasılık ödül yeni paket ikon video'],
     ['app-bonds', 'Bağlar', 'app.gifts', AppBonds, 'bağ ilişki çift kardeş seviye ikon svga resim hareketli işaret koltuk'],
     ['app-rocket', 'Oda roketi', 'app.rocket', AppRocket, 'roket oda hediye seviye hedef ödül kalkış çekiliş jeton'],
   ]],
@@ -97,13 +94,12 @@ const NAV = [
   ]],
   ['reports', 'Rapor ve maliyet', '📊', [
     ['reports', 'Raporlar', 'reports.view', Reports, 'rapor gelir gider kâr'],
-    ['app-reports', 'Oyun Salonu ve durum', 'app.reports', AppReports, 'oyun salonu casino kasa jackpot durum rapor uyarı'],
+    ['app-reports', 'Sunucu durumu', 'app.reports', AppReports, 'sunucu durum uyarı veri gönderimi eşitleme'],
     ['cash', 'Nakit ve bütçe', 'reports.view', Cash, 'nakit bütçe kasa'],
     ['simulation', 'Büyüme simülasyonu', 'simulation.use', Simulation, 'simülasyon büyüme tahmin'],
     ['costs', 'Sunucu ve servisler', 'costs.view', Costs, 'maliyet sunucu servis fatura'],
     ['capacity', 'Sunucu kapasitesi', 'costs.view', Capacity, 'sunucu kapasite oracle trafik kaç kişi simülasyon'],
     ['catalog', 'Oyun, hediye, PK maliyeti', 'costs.view', Catalog, 'maliyet katalog pk oyun hediye'],
-    ['lucky', 'Şanslı hediye maliyeti', 'lucky.view', Lucky, 'lucky gift şanslı maliyet'],
     ['expenses', 'Genel giderler', 'expenses.view', Expenses, 'gider masraf'],
   ]],
   // Canlı ayarlar by subject (app-finance.js SETTING_SECTIONS); app-settings stays the overview (old links work).

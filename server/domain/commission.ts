@@ -61,8 +61,6 @@ export const WALLET_TX_TYPES = [
   'call_earning',
   'game_entry',
   'game_result',
-  'lucky_spend',
-  'lucky_reward',
   'publisher_earning',
   'admin_adjustment',
   'reversal',

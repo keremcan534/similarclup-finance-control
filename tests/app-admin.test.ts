@@ -73,24 +73,6 @@ const fakeApp = createServer(async (req, res) => {
     return json(200, { url: `${appBase}/api/media/f/stickerart/u1/linked.png`, link: b.url, kind: 'image', type: 'image/png', bytes: 2000 });
   }
   if (req.method === 'POST' && url.pathname.startsWith('/api/admin/gifts')) return json(200, { gift: { id: 'a2', ...JSON.parse(body.toString('utf8') || '{}') } });
-  // Şanslı hediye ayarı: the packages and each one's icon and video (the app's lucky-art.mjs), and a file from a link.
-  if (req.method === 'GET' && url.pathname === '/api/admin/lucky') {
-    return json(200, {
-      config: { gifts: [{ id: 'lk1', name: 'Şans Yoncası', emoji: '🍀', price: 20, enabled: true, tiers: [{ mult: 0, weight: 100_000 }], since: 1 }], dailyPayoutLimit: 20_000_000, announceFrom: 50 },
-      version: 3,
-      art: [{ id: 'lk1', icon: `${appBase}/api/media/f/gifticon/u1/yonca.png`, iconLink: null, video: { url: '/api/fx/l/lk1.mp4?v=0123456789ab', bytes: 10, ms: 4000 }, videoLink: null, job: { status: 'failed', error: 'Saydam değil', preview: `${appBase}/api/media/f/giftsource/u1/onizleme.mp4` }, original: { icon: '/api/fx/art/gifts/lk1.webp' }, updatedAt: null }],
-      artLimits: { iconBytes: 2_000_000, iconMinPx: 128, iconMaxPx: 4096, videoBytes: 10_000_000, sourceBytes: 500_000_000, svgaBytes: 100_000_000, videoMinMs: 1000, videoMaxMs: 15000, fills: [0.45, 0.6, 0.8, 1] },
-      convert: true,
-      svga: true,
-      storage: true,
-      // As the other reads' echo (para sayfaları checks where each went).
-      path: url.pathname + url.search,
-    });
-  }
-  if (req.method === 'POST' && url.pathname === '/api/admin/lucky/fetch') {
-    const b = JSON.parse(body.toString('utf8'));
-    return json(200, { url: `${appBase}/api/media/f/giftsource/u1/linked.svga`, link: b.url, kind: 'giftsource', type: 'application/x-svga', bytes: 4000, video: 'source', svga: true });
-  }
   // Bağ işaretleri (the app's bond-looks.mjs): Çift's Lv3 design, and an SVGA turned into its two pictures.
   if (req.method === 'GET' && url.pathname === '/api/admin/bond-looks') {
     return json(200, {
@@ -204,7 +186,7 @@ const fakeApp = createServer(async (req, res) => {
     return json(200, { ok: true, reversed: action === 'reverse' ? 4 : 0, released: action === 'release' ? 6 : 0 });
   }
   if (req.method === 'POST' && url.pathname === '/api/admin/families/suspicions/scan') return json(200, { found: 2, fresh: 1, off: false, counts: { open: 3, held: 1 } });
-  // The other admin routes (Para çekme, Ajans ödemeleri, İadeler, Şanslı, Canlı ayarlar, raporlar): an echo.
+  // The other admin routes (Para çekme, Ajans ödemeleri, İadeler, Canlı ayarlar, sunucu durumu): an echo.
   if (url.pathname.startsWith('/api/admin/')) return json(200, { ok: true, path: url.pathname + url.search });
   json(404, { error: 'Bulunamadı' });
 });
@@ -352,8 +334,8 @@ test('para sayfaları: her biri kendi yetkisiyle; operasyon yöneticisi yalnız 
   const fin = await loginAs('fin@test.local');
   const ops = await loginAs('ops@test.local');
   const ro = await loginAs('ro@test.local');
-  const reads = ['/api/app/withdrawals?status=all', '/api/app/agency/payouts?status=ready', '/api/app/agency/settings', '/api/app/purchases?q=ab', '/api/app/wallet/audit?user=u1', '/api/app/lucky', '/api/app/live-settings', '/api/app/live-settings/history?limit=30', '/api/app/host-bonus?week=2026-11-16'];
-  const reports = ['/api/app/casino/report', '/api/app/alerts', '/api/app/finance-sync'];
+  const reads = ['/api/app/withdrawals?status=all', '/api/app/agency/payouts?status=ready', '/api/app/agency/settings', '/api/app/purchases?q=ab', '/api/app/wallet/audit?user=u1', '/api/app/live-settings', '/api/app/live-settings/history?limit=30', '/api/app/host-bonus?week=2026-11-16'];
+  const reports = ['/api/app/alerts', '/api/app/finance-sync'];
   for (const p of [...reads, ...reports]) {
     const r = await call('GET', p, undefined, fin);
     assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.json)}`);
@@ -371,7 +353,6 @@ test('para sayfaları: her biri kendi yetkisiyle; operasyon yöneticisi yalnız 
     ['/api/app/agency/payouts/decide', { payoutId: 4, action: 'pay', paymentRef: 'DEKONT-1' }],
     ['/api/app/purchases/refund', { purchase: 5 }],
     ['/api/app/purchases/voided-sync', {}],
-    ['/api/app/lucky/config', { config: { gifts: [] }, version: 2 }],
     ['/api/app/live-settings/rollback', { batch: 'b1', reason: 'Yanlış kur', baseV: 9 }],
     ['/api/app/host-bonus/pay', { week: '2026-11-16', reason: 'Bonus kapalı kalmıştı' }],
     ['/api/app/host-bonus/reverse', { id: 7, reason: 'Hileli hediye' }],
@@ -689,83 +670,6 @@ test('Hediyeler: Global hediye ve Profil izi uygulamaya aynen gider, en düşük
   assert.equal(low.json.error, 'Global hediye en az 300.000 jeton olmalı (bu 100.000 jeton)');
   assert.equal(cheap.status, 400);
   assert.match(cheap.json.error, /pahalı olmalı/);
-});
-
-test('Şanslı hediye ayarı: paketler, ikon ve video, bağlantıdan dosya kendi yetkisiyle; dosyaları bu sunucudan; uygulamanın reddi aynen', async () => {
-  env.as('finance_manager', 'fin@test.local');
-  env.as('operations_manager', 'ops@test.local');
-  // A role made in this panel with Şanslı hediye ayarı alone: its uploads and its packages' files open with it.
-  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('sansli', 'Şanslı ekibi', 'platform', '[\"app.lucky\"]') ON CONFLICT (key) DO NOTHING");
-  env.as('sansli', 'sansli@test.local');
-  const fin = await loginAs('fin@test.local');
-  const ops = await loginAs('ops@test.local');
-  const team = await loginAs('sansli@test.local');
-  // The packages with each one's art: the app's file addresses as this server's (icon, video, a refused one's preview,
-  // the app's own picture).
-  const r = await call('GET', '/api/app/lucky', undefined, team);
-  assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.equal(r.json.art[0].icon, '/api/app/media/f/gifticon/u1/yonca.png');
-  assert.equal(r.json.art[0].video.url, '/api/app/fx/l/lk1.mp4?v=0123456789ab');
-  assert.equal(r.json.art[0].job.preview, '/api/app/media/f/giftsource/u1/onizleme.mp4');
-  assert.equal(r.json.art[0].original.icon, '/api/app/fx/art/gifts/lk1.webp');
-  assert.equal(r.json.artLimits.iconMinPx, 128);
-  assert.equal((await call('GET', '/api/app/lucky', undefined, ops)).status, 403);
-  // A new package (the whole settings with it), its icon and video, taking them off: each as sent, each in the log.
-  const tiers = [{ mult: 0, weight: 84_500 }, { mult: 2, weight: 15_000 }, { mult: 1000, weight: 500 }];
-  for (const [path, body] of [
-    ['/api/app/lucky/config', { config: { gifts: [{ id: 'lk5', name: 'Altın Yonca', emoji: '☘️', price: 250, enabled: false, tiers }], dailyPayoutLimit: 20_000_000, announceFrom: 50 }, version: 3 }],
-    ['/api/app/lucky/art', { id: 'lk5', icon: `${appBase}/api/media/f/gifticon/u1/new`, iconLink: null, video: { url: `${appBase}/api/media/f/giftsource/u1/new`, kind: 'source', fill: 0.6 }, videoLink: null }],
-    ['/api/app/lucky/art', { id: 'lk5', video: null }],
-    ['/api/app/lucky/art/remove', { id: 'lk5' }],
-  ] as const) {
-    for (const h of [team, fin]) {
-      const out = await call('POST', path, body, h);
-      assert.equal(out.status, 200, `${path}: ${JSON.stringify(out.json)}`);
-      assert.equal(seen.at(-1)!.path, path.replace('/api/app/', '/api/admin/'));
-      assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
-    }
-    assert.equal((await call('POST', path, body, ops)).status, 403, `ops ${path}`);
-    const log = env.db.get('SELECT actor, after FROM audit_logs WHERE action = ? ORDER BY id DESC LIMIT 1', `app${path.slice('/api/app'.length).replace(/\//g, '.')}`);
-    assert.ok(log, path);
-    assert.match(log.actor, /fin@test\.local/);
-    assert.deepEqual(JSON.parse(log.after).body, body);
-  }
-  // A file from a link: the app downloads it as a gift's; the address to save as it gave it, its preview through here.
-  const link = { slot: 'video', url: 'https://alanadi.com/sansli/yonca.svga' };
-  const got = await call('POST', '/api/app/lucky/fetch', link, team);
-  assert.equal(got.status, 200, JSON.stringify(got.json));
-  assert.equal(got.json.url, `${appBase}/api/media/f/giftsource/u1/linked.svga`);
-  assert.equal(got.json.preview, '/api/app/media/f/giftsource/u1/linked.svga');
-  assert.equal(got.json.svga, true);
-  assert.equal(seen.at(-1)!.path, '/api/admin/lucky/fetch');
-  assert.deepEqual(JSON.parse(seen.at(-1)!.body), link);
-  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.lucky.fetch'"));
-  assert.equal((await call('POST', '/api/app/lucky/fetch', link, ops)).status, 403);
-  // Uploads as a gift's: the icon, a ready video and a source; the files open for the page (the package's video too).
-  for (const [kind, type] of [['gifticon', 'image/png'], ['giftvideo', 'video/mp4'], ['giftsource', 'application/x-svga']]) {
-    const up = await fetch(`${base}/api/app/upload?kind=${kind}`, { method: 'POST', headers: { ...team, 'content-type': type }, body: ICON });
-    assert.equal(up.status, 200, kind);
-    assert.deepEqual(JSON.parse(seen.at(-1)!.body), { kind, contentType: type, size: ICON.length });
-  }
-  assert.equal((await fetch(`${base}/api/app/upload?kind=shopframe`, { method: 'POST', headers: { ...team, 'content-type': 'image/png' }, body: ICON })).status, 403);
-  assert.equal((await fetch(`${base}/api/app/fx/l/lk1.mp4?v=0123456789ab`, { headers: { ...team, range: 'bytes=0-9' } })).status, 206);
-  assert.equal((await fetch(`${base}/api/app/media/f/gifticon/u1/yonca.png`, { headers: team })).status, 200);
-  // The app's refusals in its words: odds that don't add up, two packages with one name, an unsaved package's art.
-  for (const [path, body, error] of [
-    ['/api/app/lucky/config', { config: { gifts: [] }, version: 3 }, 'Altın Yonca: olasılıkların toplamı %99,5; %100 olmalı'],
-    ['/api/app/lucky/config', { config: { gifts: [] }, version: 3 }, '“Altın Yonca” adında iki paket var; her paketin adı ayrı olmalı'],
-    ['/api/app/lucky/art', { id: 'lk9', icon: 'x' }, 'Şanslı paket bulunamadı: önce paketi Şanslı hediye ayarında kaydet'],
-  ] as const) {
-    refuse = { status: error.includes('bulunamadı') ? 404 : 400, error };
-    const no = await call('POST', path, body, team);
-    refuse = null;
-    assert.equal(no.status, error.includes('bulunamadı') ? 404 : 400);
-    assert.equal(no.json.error, error);
-  }
-  refuse = { status: 409, error: 'Ayarlar bu arada değişti; yenileyip tekrar dene' };
-  const stale = await call('POST', '/api/app/lucky/config', { config: { gifts: [] }, version: 1 }, team);
-  refuse = null;
-  assert.equal(stale.status, 409);
 });
 
 test('Profil izleri: Kullanıcılar yetkisiyle görülür ve kaldırılır; kaldırma denetim kaydına yazılır', async () => {
@@ -1358,20 +1262,20 @@ test('İz türleri: Hediyeler yetkisiyle; dört uç uygulamaya aynen gider ve de
   env.as('operations_manager', 'ops@test.local');
   env.as('finance_manager', 'fin@test.local');
   env.as('read_only', 'ro@test.local');
-  // A role with Şanslı hediye ayarı alone: no İz türleri, no overlay upload.
-  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('sansli', 'Şanslı ekibi', 'platform', '[\"app.lucky\"]') ON CONFLICT (key) DO NOTHING");
-  env.as('sansli', 'sansli@test.local');
+  // A role with Emojiler alone: no İz türleri, no overlay upload.
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('emoji', 'Emoji ekibi', 'platform', '[\"app.emojis\"]') ON CONFLICT (key) DO NOTHING");
+  env.as('emoji', 'emoji@test.local');
   const ops = await loginAs('ops@test.local');
   const fin = await loginAs('fin@test.local');
   const ro = await loginAs('ro@test.local');
-  const lucky = await loginAs('sansli@test.local');
+  const other = await loginAs('emoji@test.local');
   // The list: the overlay's address as this server's.
   const r = await call('GET', '/api/app/mark-kinds', undefined, ops);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(seen.at(-1)!.path, '/api/admin/mark-kinds');
   assert.equal(r.json.kinds[0].art.url, '/api/app/media/f/markart/u1/cam.png');
   assert.equal(r.json.limits.faceMax, 0.2);
-  for (const h of [ro, lucky]) assert.equal((await call('GET', '/api/app/mark-kinds', undefined, h)).status, 403);
+  for (const h of [ro, other]) assert.equal((await call('GET', '/api/app/mark-kinds', undefined, h)).status, 403);
   // A new kind, a change (its picture taken off, its time back to the Canlı ayar's), turning it off, deleting it.
   for (const [path, body] of [
     ['/api/app/mark-kinds', { kind: 'camur', name: 'Çamur', art: `${appBase}/api/media/f/markart/u1/new`, minutes: 60, stack: 'refresh', enabled: true }],
@@ -1390,7 +1294,7 @@ test('İz türleri: Hediyeler yetkisiyle; dört uç uygulamaya aynen gider ve de
     assert.ok(log, path);
     assert.match(log.actor, /fin@test\.local/);
     assert.deepEqual(JSON.parse(log.after).body, body);
-    for (const h of [ro, lucky]) assert.equal((await call('POST', path, body, h)).status, 403, `${path}`);
+    for (const h of [ro, other]) assert.equal((await call('POST', path, body, h)).status, 403, `${path}`);
   }
   // The overlay streams to the app's storage as kind markart; only with Hediyeler.
   const up = await fetch(`${base}/api/app/upload?kind=markart`, { method: 'POST', headers: { ...ops, 'content-type': 'image/png' }, body: ICON });
@@ -1398,7 +1302,7 @@ test('İz türleri: Hediyeler yetkisiyle; dört uç uygulamaya aynen gider ve de
   assert.equal(((await up.json()) as { url: string }).url, `${appBase}/api/media/f/markart/u1/new`);
   assert.deepEqual(JSON.parse(seen.at(-1)!.body), { kind: 'markart', contentType: 'image/png', size: ICON.length });
   assert.deepEqual(stored.get('markart-1')!.body, ICON);
-  for (const h of [lucky, ro]) assert.equal((await fetch(`${base}/api/app/upload?kind=markart`, { method: 'POST', headers: { ...h, 'content-type': 'image/png' }, body: ICON })).status, 403);
+  for (const h of [other, ro]) assert.equal((await fetch(`${base}/api/app/upload?kind=markart`, { method: 'POST', headers: { ...h, 'content-type': 'image/png' }, body: ICON })).status, 403);
   // Its stored file opens for the page.
   assert.equal((await fetch(`${base}/api/app/media/f/markart/u1/cam.png`, { headers: ops })).status, 200);
   // The app's refusals in its words: the pixel check, a kind in use, one that isn't there, the checker down.
@@ -1432,17 +1336,17 @@ test('Bağ işaretleri: Hediyeler yetkisiyle; uçlar uygulamaya aynen gider, den
   }
   env.as('operations_manager', 'ops2@test.local');
   env.as('read_only', 'ro2@test.local');
-  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('sansli2', 'Şanslı ekibi 2', 'platform', '[\"app.lucky\"]') ON CONFLICT (key) DO NOTHING");
-  env.as('sansli2', 'sansli2@test.local');
+  env.db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('emoji2', 'Emoji ekibi 2', 'platform', '[\"app.emojis\"]') ON CONFLICT (key) DO NOTHING");
+  env.as('emoji2', 'emoji2@test.local');
   const ops = await loginAs('ops2@test.local');
   const ro = await loginAs('ro2@test.local');
-  const lucky = await loginAs('sansli2@test.local');
+  const other = await loginAs('emoji2@test.local');
   const r = await call('GET', '/api/app/bond-looks', undefined, ops);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(seen.at(-1)!.path, '/api/admin/bond-looks');
   // The pictures' addresses as this server's, for the page to show.
   assert.equal(r.json.looks[0].motion.url, '/api/app/media/f/shopframe/u1/kalp.webp');
-  for (const h of [ro, lucky]) assert.equal((await call('GET', '/api/app/bond-looks', undefined, h)).status, 403);
+  for (const h of [ro, other]) assert.equal((await call('GET', '/api/app/bond-looks', undefined, h)).status, 403);
   for (const [path, body] of [
     ['/api/app/bond-looks/save', { kind: 'cift', level: 5, art: `${appBase}/api/media/f/shopframe/u1/new.png`, size: 2 }],
     ['/api/app/bond-looks/clear', { kind: 'cift', level: 5 }],
@@ -1454,12 +1358,12 @@ test('Bağ işaretleri: Hediyeler yetkisiyle; uçlar uygulamaya aynen gider, den
     const log = env.db.get('SELECT actor FROM audit_logs WHERE action = ? ORDER BY id DESC LIMIT 1', `app${path.slice('/api/app'.length).replace(/\//g, '.')}`);
     assert.ok(log, path);
     assert.match(log.actor, /ops2@test\.local/);
-    for (const h of [ro, lucky]) assert.equal((await call('POST', path, body, h)).status, 403, path);
+    for (const h of [ro, other]) assert.equal((await call('POST', path, body, h)).status, 403, path);
   }
   // A picture goes to the app's storage as shopframe with Hediyeler too (Mağaza's kind).
   const up = await fetch(`${base}/api/app/upload?kind=shopframe`, { method: 'POST', headers: { ...ops, 'content-type': 'image/png' }, body: ICON });
   assert.equal(up.status, 200);
-  assert.equal((await fetch(`${base}/api/app/upload?kind=shopframe`, { method: 'POST', headers: { ...lucky, 'content-type': 'image/png' }, body: ICON })).status, 403);
+  assert.equal((await fetch(`${base}/api/app/upload?kind=shopframe`, { method: 'POST', headers: { ...other, 'content-type': 'image/png' }, body: ICON })).status, 403);
   // An SVGA: the app answers both pictures; the page gets them through this server too.
   const svga = await call('POST', '/api/app/bond-looks/svga', { source: `${appBase}/api/media/f/giftsource/u1/kalp.svga` }, ops);
   assert.equal(svga.status, 200, JSON.stringify(svga.json));
@@ -1467,7 +1371,7 @@ test('Bağ işaretleri: Hediyeler yetkisiyle; uçlar uygulamaya aynen gider, den
   assert.equal(svga.json.art, `${appBase}/api/media/f/shopframe/u1/bond-x.png`);
   assert.equal(svga.json.motionPreview, '/api/app/media/f/shopframe/u1/bond-x.webp');
   assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.bond-looks.svga'"));
-  assert.equal((await call('POST', '/api/app/bond-looks/svga', { source: 'x' }, lucky)).status, 403);
+  assert.equal((await call('POST', '/api/app/bond-looks/svga', { source: 'x' }, other)).status, 403);
 });
 
 test("uygulamanın PANEL_ROUTES'u: panelin çağırdığı her uç orada (uygulamanın deposu yanındaysa)", (t) => {
@@ -1685,10 +1589,35 @@ test('Seviye ve görev ödülleri: Seviyeler ve VIP yetkisiyle; ekleme ve kaldı
   assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.task-rewards'"));
 });
 
+test('kaldırılan oyunlar: Şanslı ve Lucky yetkileri her rolden, Lucky tabloları ve uyarısı veritabanından kalkar', () => {
+  const { db } = setup();
+  // A database from before 016 and 017: roles with the retired permissions, the Lucky tables, its alert and an approval.
+  db.run("INSERT INTO roles (key, name, scope, permissions) VALUES ('eski', 'Eski ekip', 'platform', '[\"app.gifts\",\"app.lucky\",\"lucky.view\",\"lucky.edit\",\"app.rocket\"]')");
+  db.run("UPDATE roles SET permissions = json_insert(permissions, '$[#]', 'app.lucky', '$[#]', 'lucky.view') WHERE key = 'finance_manager'");
+  for (const t of ['lucky_gift_configurations', 'lucky_gift_config_versions', 'lucky_gift_results']) db.run(`CREATE TABLE ${t} (id INTEGER PRIMARY KEY)`);
+  const rule = db.run("INSERT INTO alert_rules (kind, name, params, severity) VALUES ('lucky_reserve', 'Lucky ödül rezervi', '{}', 'warning')").id;
+  db.run("INSERT INTO alerts (rule_id, kind, severity, message, ref, dedupe_key) VALUES (?, 'lucky_reserve', 'warning', 'rezerv', 'lucky:CLOVER', 'k1')", rule);
+  db.run("INSERT INTO alerts (kind, severity, message, ref, dedupe_key) VALUES ('unusual_coin_movement', 'warning', 'sapma', 'lucky:CLOVER', 'k2')");
+  db.run("INSERT INTO alerts (kind, severity, message, ref, dedupe_key) VALUES ('unusual_coin_movement', 'warning', 'büyük', 'wallet:1', 'k3')");
+  const admin = db.value<number>("SELECT id FROM users WHERE email = 'admin@test.local'")!;
+  db.run("INSERT INTO approvals (action, entity, entity_id, payload, summary, requested_by) VALUES ('lucky.activate', 'lucky_gift_config_versions', '1', '{}', 'CLOVER v2', ?)", admin);
+  db.run("DELETE FROM schema_migrations WHERE name IN ('016_remove_lucky_permissions.sql', '017_drop_lucky_gift.sql')");
+  db.migrate();
+  assert.deepEqual(JSON.parse(db.value<string>("SELECT permissions FROM roles WHERE key = 'eski'")!), ['app.gifts', 'app.rocket']);
+  for (const r of db.all<{ key: string; permissions: string }>('SELECT key, permissions FROM roles')) {
+    assert.ok(!(JSON.parse(r.permissions) as string[]).some((p) => p === 'app.lucky' || p.startsWith('lucky.')), r.key);
+  }
+  assert.ok(JSON.parse(db.value<string>("SELECT permissions FROM roles WHERE key = 'finance_manager'")!).includes('app.rocket'));
+  assert.deepEqual(db.all("SELECT name FROM sqlite_master WHERE name LIKE 'lucky%'"), []);
+  assert.equal(db.value('SELECT COUNT(*) FROM alert_rules WHERE kind = ?', 'lucky_reserve'), 0);
+  assert.deepEqual(db.all('SELECT dedupe_key FROM alerts ORDER BY id').map((a) => a.dedupe_key), ['k3']);
+  assert.equal(db.value("SELECT status FROM approvals WHERE action = 'lucky.activate'"), 'cancelled');
+});
+
 test('daha önce kurulmuş rollere yeni yetki bir kez eklenir', () => {
   const { db } = setup();
   const ADDED: Record<string, string[]> = {
-    finance_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.levels', 'app.withdrawals', 'app.payouts', 'app.refunds', 'app.lucky', 'app.rocket', 'app.settings', 'app.reports', 'app.agencies', 'app.agency_ledger', 'app.host_bonus', 'app.ranks'],
+    finance_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.levels', 'app.withdrawals', 'app.payouts', 'app.refunds', 'app.rocket', 'app.settings', 'app.reports', 'app.agencies', 'app.agency_ledger', 'app.host_bonus', 'app.ranks'],
     operations_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.reports', 'app.users', 'app.complaints', 'app.support', 'app.notices', 'app.events'],
   };
   // A database made before 002–006, 008, 009, 010, 013 and 014: the roles without the app permissions.

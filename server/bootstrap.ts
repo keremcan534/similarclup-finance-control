@@ -9,7 +9,7 @@ import { hashAny, hashPassword } from './auth.ts';
 import { ALL_PERMISSIONS, DEFAULT_SETTINGS } from './context.ts';
 import type { Db } from './db.ts';
 
-const VIEW = ['dashboard.view', 'ledger.view', 'rules.view', 'parties.view', 'statements.view', 'costs.view', 'lucky.view', 'expenses.view', 'reports.view', 'alerts.view'];
+const VIEW = ['dashboard.view', 'ledger.view', 'rules.view', 'parties.view', 'statements.view', 'costs.view', 'expenses.view', 'reports.view', 'alerts.view'];
 
 export const SYSTEM_ROLES: { key: string; name: string; scope: 'platform' | 'agency'; permissions: string[] }[] = [
   { key: 'super_admin', name: 'Süper yönetici', scope: 'platform', permissions: ALL_PERMISSIONS },
@@ -44,7 +44,6 @@ export const SYSTEM_ROLES: { key: string; name: string; scope: 'platform' | 'age
       'app.payouts',
       'app.host_bonus',
       'app.refunds',
-      'app.lucky',
       'app.rocket',
       'app.settings',
       'app.reports',
@@ -61,7 +60,6 @@ export const SYSTEM_ROLES: { key: string; name: string; scope: 'platform' | 'age
       'dashboard.view',
       'parties.view',
       'costs.view',
-      'lucky.view',
       'reports.view',
       'alerts.view',
       'simulation.use',
@@ -148,7 +146,6 @@ export function bootstrap(db: Db, admin?: { email: string; password: string }): 
       add('commission_over_limit', 'Komisyon toplamı dağıtılabilir tutarı aşıyor', {}, 'critical');
       add('inconsistent_balance', 'Tutarsız bakiye / hesaplama sorunu', {}, 'critical');
       add('integration_down', 'Entegrasyon 6 saattir veri göndermiyor', { hours: '6' }, 'warning');
-      add('lucky_reserve', 'Lucky ödül rezervi', {}, 'warning');
       add('negative_result', 'Negatif işletme sonucu', {}, 'warning');
       add('due_payments', '7 gün içinde vadesi gelen ödemeler', { days: '7' }, 'info');
       add('invoice_mismatch', 'Fatura farkı %5 üzeri', { percent: '5' }, 'warning');
