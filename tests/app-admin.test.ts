@@ -1636,6 +1636,30 @@ test('Rütbe ayrıcalıkları: finans yöneticisinin yetkisiyle; kayıt, sıfır
   }
 });
 
+test('Doğrulamalar: kullanıcı yetkisiyle (app.verify); karar ve sıfırlama denetim kaydına yazılır', async () => {
+  env.as('operations_manager', 'ops@test.local');
+  env.as('finance_manager', 'fin@test.local');
+  env.as('read_only', 'ro@test.local');
+  const ops = await loginAs('ops@test.local');
+  const fin = await loginAs('fin@test.local');
+  const ro = await loginAs('ro@test.local');
+  const user = '6f1c2b8e-1d2a-4c3b-9e4f-5a6b7c8d9e0f';
+  for (const [method, path, body] of [
+    ['GET', '/api/app/verify?status=review', undefined],
+    ['POST', '/api/app/verify/decide', { id: 7, approve: true, note: 'Fotoğraflar aynı kişi' }],
+    ['POST', '/api/app/verify/decide', { id: 8, approve: false, note: 'Kadın değil' }],
+    ['POST', '/api/app/verify/decide', { id: 9, approve: false, note: 'Erkek', setGender: 'Erkek' }],
+    ['POST', '/api/app/verify/reset', { user, kind: 'face', note: 'Çalıntı fotoğraf' }],
+  ] as const) {
+    assert.equal((await call(method, path, body, ops)).status, 200, path);
+    assert.equal(seen.at(-1)!.path, path.replace('/api/app/', '/api/admin/'));
+    if (body) assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+    for (const h of [fin, ro]) assert.equal((await call(method, path, body, h)).status, 403, `yetkisiz: ${path}`);
+  }
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.verify.decide'"));
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.verify.reset'"));
+});
+
 test('Seviye ve görev ödülleri: Seviyeler ve VIP yetkisiyle; ekleme ve kaldırma denetim kaydına yazılır', async () => {
   env.as('finance_manager', 'fin@test.local');
   env.as('operations_manager', 'ops@test.local');

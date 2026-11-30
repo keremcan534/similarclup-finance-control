@@ -48,6 +48,7 @@ export const PERMISSIONS = {
   'app.rocket': 'Uygulama: Oda roketi (açık/kapalı, seviye hedefleri, şansla dağıtılan ödüller)',
   'app.settings': 'Uygulama: Canlı ayarlar (kur, kampanya, paketler, fiyatlar, acil durum)',
   'app.reports': 'Uygulama: Oyun Salonu raporu ve sunucu durumu',
+  'app.verify': 'Uygulama: yüz doğrulaması incelemesi (kadın doğrulaması, aynı yüz), onay, ret, cinsiyeti Erkek yapma, sıfırlama',
   'app.users': 'Uygulama: kullanıcı arama, askıya alma, oda seviyesi, hesap silme (kritik)',
   'app.complaints': 'Uygulama: şikâyetler ve şikâyet edilen odanın görselleri',
   'app.support': 'Uygulama: destek talepleri, yanıt ve durum',

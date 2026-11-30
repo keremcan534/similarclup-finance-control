@@ -1,0 +1,95 @@
+// Doğrulamalar (the app's verify.mjs, cix docs/YUZ_DOGRULAMA.md): the face checks that went to staff. Kadın yüz
+// doğrulaması (owners, 30 Nov 2026): a "Kadın" account counts as a woman only after its live selfie matched its profile
+// photo, its face is on no other account and the AI read the photo as female; when the AI can't say so, or the same
+// face may be on another account, staff decide here. "Reddet ve cinsiyeti Erkek yap" also marks the account so its
+// later checks always come here. Fields a server without them doesn't send are simply not shown.
+import { Button, Card, Loading, Page, Table, act, dateTimeTr, html, post, useApi, useApp, usePrompt, useState } from '../lib.js';
+
+const STATUS = [
+  ['review', 'İncelemede'],
+  ['declined', 'Reddedildi'],
+  ['approved', 'Onaylandı'],
+  ['pending', 'Bekliyor'],
+  ['', 'Hepsi'],
+];
+const KIND = { face: 'Yüz', id: 'Kimlik' };
+const ESTIMATE = { female: ['Yapay zekâ: kadın', 'ok'], male: ['Yapay zekâ: erkek', 'bad'], none: ['Yapay zekâ: yüz yok', 'warn'] };
+const pill = ([label, kind]) => html`<span class=${`badge ${kind}`}>${label}</span>`;
+
+/** The decide call's body for staff's choice (the panel's own test checks these three shapes). */
+export function decideBody(id, choice, note) {
+  const body = { id, approve: choice === 'approve', note };
+  if (choice === 'man') body.setGender = 'Erkek';
+  return body;
+}
+
+export function AppVerify() {
+  const { can, meta } = useApp();
+  const [status, setStatus] = useState('review');
+  const [ask, prompt] = usePrompt();
+  const data = useApi(meta?.app_link ? `/api/app/verify${status ? `?status=${status}` : ''}` : null, [status]);
+  if (!meta?.app_link) return html`<${Page} title="Doğrulamalar"><div class="empty">Uygulama bağlantısı ayarlı değil (FC_APP_URL, FC_APP_API_KEY).</div></${Page}>`;
+  const edit = can('app.verify');
+
+  const decide = async (c, choice) => {
+    const who = `${c.user?.name ?? 'Kişi'}${c.user?.publicNo ? ` (ID ${c.user.publicNo})` : ''}`;
+    const v = await ask(
+      choice === 'approve' ? 'Onayla' : choice === 'man' ? 'Reddet ve cinsiyeti Erkek yap' : 'Reddet',
+      {
+        text:
+          choice === 'approve'
+            ? `${who}: doğrulama onaylanır. Kadın hesapsa profilinde kadın görünür ve kadın hesap özellikleri açılır; rozet profil fotoğrafı aynıysa gelir.`
+            : choice === 'man'
+              ? `${who}: doğrulama reddedilir, hesabın cinsiyeti Erkek olur (kişi değiştiremez). Kadın hesap özellikleri kapanır. Bu hesabın sonraki doğrulamaları hep buraya düşer.`
+              : `${who}: doğrulama reddedilir. Kişi yeniden deneyebilir; kadın hesapsa sonraki denemeleri hep buraya düşer.`,
+        label: 'Not',
+        ok: choice === 'approve' ? 'Onayla' : 'Reddet',
+      },
+    );
+    if (!v) return;
+    if (await act(() => post('/api/app/verify/decide', decideBody(c.id, choice, v.reason)), choice === 'approve' ? 'Onaylandı' : 'Reddedildi')) data.reload();
+  };
+  const reset = async (c) => {
+    const v = await ask('Sıfırla', { text: 'Bu türün onaylı ve açık doğrulamaları reddedilir; kişi yeniden doğrulamalı. Yüz türünde rozet ve kadın doğrulaması kalkar.', label: 'Not', ok: 'Sıfırla' });
+    if (!v) return;
+    if (await act(() => post('/api/app/verify/reset', { user: c.user.id, kind: c.kind, note: v.reason }), 'Sıfırlandı')) data.reload();
+  };
+
+  const rows = data.data?.checks ?? [];
+  return html`<${Page}
+    title="Doğrulamalar"
+    subtitle="İncelemeye düşen yüz doğrulamaları: yapay zekâ kadın diyemedi, aynı yüz başka hesapta olabilir ya da hesap ekip kararı bekliyor. Selfie Didit konsolunda (oturum numarasıyla), profil fotoğrafı burada."
+    actions=${html`<select value=${status} onChange=${(e) => setStatus(e.target.value)}>${STATUS.map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>`}
+  >
+    ${prompt}
+    <${Card}>
+      ${data.loading
+        ? html`<${Loading} />`
+        : html`<${Table}
+            rows=${rows}
+            empty="İncelenecek doğrulama yok"
+            dense
+            columns=${[
+              { key: 'user', label: 'Kişi', render: (c) => html`${c.avatarUrl ? html`<img src=${c.avatarUrl} alt="" width="40" height="40" style="border-radius:8px;object-fit:cover;vertical-align:middle;margin-right:6px" />` : ''}${c.user?.name ?? '—'} <small class="muted">${c.user?.publicNo ? `ID ${c.user.publicNo}` : ''} ${c.user?.gender ?? ''}</small>` },
+              { key: 'kind', label: 'Tür', render: (c) => KIND[c.kind] ?? c.kind },
+              { key: 'label', label: 'Durum', render: (c) => html`${c.label}${c.womanVerified ? html` ${pill(['Kadın doğrulandı', 'ok'])}` : ''}${c.staffOnly ? html` ${pill(['Ekip kararı gerekli', 'warn'])}` : ''}` },
+              { key: 'reasons', label: 'Neden', render: (c) => html`${(c.reasonLabels ?? []).join(', ') || '—'}${c.genderEstimate && ESTIMATE[c.genderEstimate] ? html`<br />${pill(ESTIMATE[c.genderEstimate])}` : ''}${c.duplicateOf ? html`<br /><small>Aynı yüz: ${/^\d+$/.test(c.duplicateOf) ? `ID ${c.duplicateOf}` : c.duplicateOf}</small>` : ''}` },
+              { key: 'sessionId', label: 'Didit oturumu', render: (c) => html`<small class="muted">${c.sessionId ?? '—'}</small>` },
+              { key: 'at', label: 'Tarih', render: (c) => dateTimeTr(c.at) },
+              {
+                key: 'act',
+                label: '',
+                render: (c) =>
+                  edit &&
+                  html`<div class="row gap">
+                    ${c.status !== 'pending' && c.status !== 'approved' && html`<${Button} kind="primary" onClick=${() => decide(c, 'approve')}>Onayla</${Button}>`}
+                    ${c.status !== 'pending' && c.status !== 'declined' && html`<${Button} onClick=${() => decide(c, 'reject')}>Reddet</${Button}>`}
+                    ${c.kind === 'face' && c.status !== 'pending' && c.user?.gender === 'Kadın' && html`<${Button} kind="danger" onClick=${() => decide(c, 'man')}>Reddet ve cinsiyeti Erkek yap</${Button}>`}
+                    ${c.status === 'approved' && html`<${Button} onClick=${() => reset(c)}>Sıfırla</${Button}>`}
+                  </div>`,
+              },
+            ]}
+          />`}
+    </${Card}>
+  </${Page}>`;
+}
