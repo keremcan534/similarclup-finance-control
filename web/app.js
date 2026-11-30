@@ -26,6 +26,7 @@ import { AppAgencies, AppAgencyLevels } from './pages/app-agencies.js';
 import { AppAgencyStaff } from './pages/app-agency-staff.js';
 import { AppEconomy, AppJeton } from './pages/app-economy.js';
 import { AppSanctions } from './pages/app-sanctions.js';
+import { AppVerify } from './pages/app-verify.js';
 import { AppBonds } from './pages/app-bond-looks.js';
 import { AppJetonLoad } from './pages/app-jeton-load.js';
 import { AppHostBonus } from './pages/app-host-bonus.js';
@@ -46,6 +47,7 @@ const NAV = [
   ]],
   ['people', 'Kullanıcılar ve güvenlik', '👥', [
     ['app-users', 'Kullanıcılar', 'app.users', AppUsers, 'hesap üye kişi id kimlik ara bul askıya alma silme oda seviyesi davet profil izi kaka'],
+    ['app-verify', 'Doğrulamalar', 'app.verify', AppVerify, 'doğrulama yüz selfie kadın erkek cinsiyet rozet mavi aynı yüz kimlik didit inceleme onay ret'],
     ['app-sanctions', 'Yaptırımlar', 'app.sanctions', AppSanctions, 'ban yasak engel susturma mute cihaz banı itiraz ceza kademe yetki kanıt'],
     ['app-complaints', 'Şikâyetler', 'app.complaints', AppComplaints, 'şikayet rapor bildirim an yorum oda kapak aile'],
     ['app-support', 'Destek', 'app.support', AppSupport, 'destek talep yardım yanıt'],

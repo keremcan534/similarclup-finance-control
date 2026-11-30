@@ -70,6 +70,7 @@ export const SYSTEM_ROLES: { key: string; name: string; scope: 'platform' | 'age
       'app.shop',
       'app.reports',
       'app.users',
+      'app.verify',
       'app.complaints',
       'app.support',
       'app.notices',

@@ -142,6 +142,9 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Sunucu kapasitesi: the app's machine measured on it (its server-load.mjs), for the capacity calculator.
   ['GET', '/api/admin/capacity', 'costs.view'],
   // Kullanıcılar: search, ban (and lifting it), room level, deleting, an invite's coins back
+  ['GET', '/api/admin/verify', 'app.verify'],
+  ['POST', '/api/admin/verify/decide', 'app.verify'],
+  ['POST', '/api/admin/verify/reset', 'app.verify'],
   ['GET', '/api/admin/users', 'app.users'],
   // An account by the ID on the person's profile in the app (their own number): every page's account fields
   ['GET', '/api/admin/lookup', ['app.users', 'app.refunds', 'app.notices', 'app.agencies', 'app.agency_ledger', 'app.agency_staff', 'app.sanctions', 'app.sanctions_full', 'app.economy', 'app.jeton', 'app.jeton_load', 'app.ranks']],
