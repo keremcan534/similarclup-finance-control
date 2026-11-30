@@ -444,7 +444,7 @@ test('operasyon sayfaları: operasyon yöneticisi evet, finans yöneticisi ve sa
     ['/api/app/events/reward', { id: 5, sku: 'fr-neon', days: 7 }],
     ['/api/app/events/categories', { name: 'Gala', icon: 'sparkles', theme: 'sade', sort: 0, active: true }],
     ['/api/app/events/categories/remove', { id: 'gala' }],
-    ['/api/app/intro-screens', { title: '2026 Yıllık Gala', art: 'sahne', eventFrom: '2026-12-01', eventTo: '2026-12-26', seconds: 5, skipAfter: 0, perDay: 1, enabled: false }],
+    ['/api/app/intro-screens', { title: 'Hafta Sonu Şenliği', art: 'sahne', eventFrom: '2026-12-01', eventTo: '2026-12-26', seconds: 5, skipAfter: 0, perDay: 0, enabled: false }],
     ['/api/app/intro-screens/toggle', { id: '2', enabled: true }],
     ['/api/app/intro-screens/remove', { id: '2' }],
   ] as const) {

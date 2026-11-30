@@ -105,7 +105,7 @@ export function AppIntro() {
             ${showing ? html`<${IntroPhone} s=${showing} />` : html`<div class="ie-phone ie-none">Şu an gösterilen açılış ekranı yok. Uygulama doğrudan ana sayfayla açılır.</div>`}
             <div class="ie-now-text">
               <h3>${showing ? `Şu an gösterilen: ${showing.title}` : 'Şu an gösterilen yok'}</h3>
-              <p>Uygulama açılıp logo geçtikten sonra tam ekran çıkar. Sağ üstteki “Atla” her saniye bir azalır; sıfırda ya da Atla'ya basınca ana sayfa açılır. Görsel telefona yüklenemezse hiç gösterilmez, açılışı bekletmez.</p>
+              <p>Uygulama açılıp logo geçtikten sonra tam ekran çıkar; varsayılan olarak her açılışta, isteyen Atla'ya basar. Sağ üstteki “Atla” her saniye bir azalır; sıfırda ya da Atla'ya basınca ana sayfa açılır. Görsel telefona yüklenemezse hiç gösterilmez, açılışı bekletmez.</p>
               <p>Aynı anda birden çok açık ekran varsa <strong>en son yayına gireni</strong> gösterilir. Eski uygulama sürümleri açılış ekranını görmez.</p>
             </div>
           </div>
@@ -211,7 +211,7 @@ function IntroEditor({ screen, onClose, onSaved }) {
     showText: screen?.showText ?? true,
     seconds: screen?.seconds ?? 5,
     skipAfter: screen?.skipAfter ?? 0,
-    perDay: screen?.perDay ?? 1,
+    perDay: screen?.perDay ?? 0,
     startsAt: toLocal(screen?.startsAt),
     endsAt: toLocal(screen?.endsAt),
     enabled: screen?.enabled ?? false,
@@ -277,11 +277,11 @@ function IntroEditor({ screen, onClose, onSaved }) {
         <small class="muted">Önizleme: telefonda böyle görünür (Atla sayacı burada baştan başlar).</small>
       </div>
       <div class="form"><div class="grid2">
-        <label class="field wide"><span>Başlık * (2–60; yazılar açıksa afişin üstünde görünür)</span><input value=${s.title} maxlength="60" placeholder="ör. 2026 Yıllık Gala" onInput=${(e) => set({ title: e.target.value })} /></label>
+        <label class="field wide"><span>Başlık * (2–60; yazılar açıksa afişin üstünde görünür)</span><input value=${s.title} maxlength="60" placeholder="ör. Hafta Sonu Şenliği" onInput=${(e) => set({ title: e.target.value })} /></label>
         <label class="field"><span>Etkinlik başlangıç günü</span><input type="date" value=${s.eventFrom} onInput=${(e) => set({ eventFrom: e.target.value })} /></label>
         <label class="field"><span>Etkinlik bitiş günü</span><input type="date" value=${s.eventTo} onInput=${(e) => set({ eventTo: e.target.value })} /></label>
         <label class="field"><span>Geri sayım hedefi (boş: sayaç yok)</span><input type="datetime-local" value=${s.countdownTo} onInput=${(e) => set({ countdownTo: e.target.value })} /></label>
-        <label class="field"><span>Geri sayım yazısı (en çok 40)</span><input value=${s.countdownLabel} maxlength="40" placeholder="ör. Kutlama başlangıç geri sayımı" onInput=${(e) => set({ countdownLabel: e.target.value })} /></label>
+        <label class="field"><span>Geri sayım yazısı (en çok 40)</span><input value=${s.countdownLabel} maxlength="40" placeholder="ör. Başlangıca kalan" onInput=${(e) => set({ countdownLabel: e.target.value })} /></label>
         <label class="field"><span>Dokununca açılır</span><select value=${eventLink ? '/?etkinlik=' : linkKnown ? s.link : '__custom'} onChange=${(e) => set({ link: e.target.value === '__custom' ? '/' : e.target.value })}>${LINKS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}<option value="__custom">Başka bir yol…</option></select></label>
         ${eventLink && html`<label class="field"><span>Etkinliğin numarası</span><input class="num" inputmode="numeric" value=${s.link.slice('/?etkinlik='.length)} placeholder="ör. 12" onInput=${(e) => set({ link: `/?etkinlik=${e.target.value.replace(/\D/g, '').slice(0, 12)}` })} /></label>`}
         ${!eventLink && !linkKnown && html`<label class="field"><span>Uygulama içi yol (ör. /oda/123456)</span><input class="num" value=${s.link} maxlength="120" onInput=${(e) => set({ link: e.target.value.trim() })} /></label>`}
@@ -296,7 +296,7 @@ function IntroEditor({ screen, onClose, onSaved }) {
         <div class="field"><span>Yazıları göster (başlık ve günler)</span><label class="bm-switch"><input type="checkbox" checked=${s.showText} onChange=${(e) => set({ showText: e.target.checked })} /><span></span></label></div>
         <label class="field"><span>Ekranda kalma süresi</span><select value=${String(s.seconds)} onChange=${(e) => set({ seconds: Number(e.target.value), skipAfter: Math.min(s.skipAfter, Number(e.target.value)) })}>${[3, 4, 5, 6, 7, 8, 10, 12, 15].map((n) => html`<option value=${n}>${n} saniye</option>`)}</select></label>
         <label class="field"><span>Atla ne zaman çalışır</span><select value=${String(s.skipAfter)} onChange=${(e) => set({ skipAfter: Number(e.target.value) })}>${Array.from({ length: s.seconds + 1 }, (_, n) => html`<option value=${n}>${n === 0 ? 'Hemen' : `${n}. saniyeden sonra`}</option>`)}</select></label>
-        <label class="field"><span>Bir telefonda günde kaç kez</span><select value=${String(s.perDay)} onChange=${(e) => set({ perDay: Number(e.target.value) })}>${[1, 2, 3, 5, 10, 0].map((n) => html`<option value=${n}>${perDayText(n)}</option>`)}</select></label>
+        <label class="field"><span>Bir telefonda günde kaç kez</span><select value=${String(s.perDay)} onChange=${(e) => set({ perDay: Number(e.target.value) })}>${[0, 1, 2, 3, 5, 10].map((n) => html`<option value=${n}>${perDayText(n)}</option>`)}</select></label>
         <label class="field"><span>Gösterim başlangıcı (boş: hemen)</span><input type="datetime-local" value=${s.startsAt} onInput=${(e) => set({ startsAt: e.target.value })} /></label>
         <label class="field"><span>Gösterim bitişi (boş: süresiz)</span><input type="datetime-local" value=${s.endsAt} onInput=${(e) => set({ endsAt: e.target.value })} /></label>
         <div class="field"><span>Yayında (yeni ekran kapalı gelir)</span><label class="bm-switch"><input type="checkbox" checked=${s.enabled} onChange=${(e) => set({ enabled: e.target.checked })} /><span></span></label></div>
