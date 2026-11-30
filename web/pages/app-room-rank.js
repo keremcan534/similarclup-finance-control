@@ -1,7 +1,8 @@
 // Oda sıralaması (the owners' "Dinamik Oda Sıralama Sistemi", 29 Nov 2026): the app's Odalar › Popüler order. The app
 // counts every open room every minute (cix server/api/room-rank.mjs): this page shows each room's score and its six
 // parts, recounts now, and pins a room (by its owner's 12-digit ID) to a place at the top of the list, for good or until
-// a time. The numbers behind the score are Canlı ayarlar › Odalar ve etkinlikler › Oda sıralaması.
+// a time. The numbers behind the score are Canlı ayarlar › Oda sıralaması (a card per criterion); this page sums
+// them up on top ("Puan nasıl hesaplanır").
 import { Button, Card, Loading, Modal, Page, Table, ID_HINT, act, dateTimeTr, html, num, post, toast, useApi, useApp, useState } from '../lib.js';
 
 const PARTS = [
@@ -44,12 +45,14 @@ export function AppRoomRank() {
     title="Oda sıralaması"
     subtitle="Uygulamadaki Odalar › Popüler sırası. Her açık oda her dakika 100 puan üzerinden hesaplanır; sabitlenen odalar en başta durur."
     actions=${html`
-      <a class="btn secondary" href="#/app-settings-odalar">Oranları değiştir</a>
+      <a class="btn secondary" href="#/app-settings-siralama">Oranları değiştir</a>
       ${editable && html`<${Button} onClick=${recompute} disabled=${busy}>${busy ? 'Hesaplanıyor…' : 'Şimdi hesapla'}</${Button}>`}
       ${editable && html`<${Button} kind="primary" onClick=${() => setPin({})}>+ Oda sabitle</${Button}>`}
     `}
   >
     <${Loading} state=${data}>${(d) => html`
+      <${HowItCounts} r=${d.rules} />
+
       <${Card} title="Sabitlenen odalar">
         <p class="muted" style="margin-top:0">Sabitleme oda sahibine bağlıdır: oda kapanıp yeniden açılsa da yerinde kalır. Bitiş zamanı geçen sabitleme kendiliğinden düşer. Sabitlenen oda içinde kimse yokken de listede görünür. Eski uygulamalar listeyi kendi içinde kişi sayısına göre dizdiği için sabitlemeyi yalnız yeni uygulama gösterir.</p>
         <${Table}
@@ -77,7 +80,7 @@ export function AppRoomRank() {
 
       <${Card} title="Odaların puanı" actions=${html`<small class="muted">${d.computedAt ? `Son hesap: ${dateTimeTr(d.computedAt)}` : 'Henüz hesaplanmadı'}</small>`}>
         <p class="muted" style="margin-top:0">
-          Kriterlerin en çok puanı: ${PARTS.map(([k, name, max]) => `${name} ${d.rules[ON[k]] ? d.rules[max] : 'kapalı'}`).join(' · ')}. Konuşma ve yazılı sohbeti telefonlar dakikada bir bildirir; sunucu yalnız o anda odada olanlardan sayar.
+          Konuşma ve yazılı sohbeti telefonlar dakikada bir bildirir; sunucu yalnız o anda odada olanlardan sayar.
           ${!d.presence && ' Ses sunucusunun giriş-çıkış bildirimleri henüz gelmiyor: odadakiler ses sunucusuna sorularak sayılır.'}
         </p>
         <${Table}
@@ -100,6 +103,34 @@ export function AppRoomRank() {
     `}</${Loading}>
     ${pin && html`<${PinForm} initial=${pin} onClose=${() => setPin(null)} onDone=${() => (setPin(null), data.reload())} />`}
   </${Page}>`;
+}
+
+/**
+ * The score in one table (owners, 30 Nov 2026: which is the score and which are its factors?): each criterion, on or
+ * off, how it earns points with today's numbers, and its most; the total; who is never counted; and the mic rule.
+ */
+function HowItCounts({ r }) {
+  const fmt = (n) => num(n);
+  const rows = [
+    ['users', '1. Kullanıcı sayısı', `Odadaki her farklı kişi (dinleyiciler dahil) ${fmt(r.rankUsersPer)} puan`],
+    ['voice', '2. Sesli sohbet', `Son ${fmt(r.rankVoiceWindowMin)} dakikada en az ${fmt(r.rankVoiceMinSec)} saniye konuşan her kişi ${fmt(r.rankVoicePer)} puan`],
+    ['stay', '3. Odada kalma', `Odadakilerin ortalama kalma süresinin her dakikası ${fmt(r.rankStayPerMin)} puan`],
+    ['gifts', '4. Hediyeler', `Son ${fmt(r.rankGiftWindowMin)} dakikada odada gönderilen hediyelerin her ${fmt(r.rankGiftCoins)} jetonu 1 puan`],
+    ['chat', '5. Yazılı sohbet', `Son ${fmt(r.rankChatWindowMin)} dakikada sohbete yazan her kişi ${fmt(r.rankChatPer)} puan`],
+    ['returning', '6. Tekrar gelenler', `Son ${fmt(r.rankReturnWindowH)} saatte odaya gelmiş, en az ${fmt(r.rankReturnGapMin)} dakika ayrı kalıp dönen her kişi ${fmt(r.rankReturnPer)} puan`],
+  ].map(([k, name, how]) => ({ k, name, how, on: !!r[ON[k]], max: r[PARTS.find(([p]) => p === k)[2]] }));
+  const total = rows.filter((x) => x.on).reduce((a, x) => a + x.max, 0);
+  return html`<${Card} title="Puan nasıl hesaplanır" actions=${html`<a class="btn secondary" href="#/app-settings-siralama">Değiştir</a>`}>
+    <p class="muted" style="margin-top:0">Her açık oda her ${fmt(r.rankEverySec)} saniyede bir puanlanır. Puan altı kriterin toplamıdır; her kriter kendi en çok puanını aşamaz. Sabitlenen odalar puandan bağımsız olarak en üstte durur.</p>
+    <${Table} dense rows=${rows} columns=${[
+      { key: 'name', label: 'Kriter', render: (x) => html`<strong>${x.name}</strong>` },
+      { key: 'on', label: 'Durum', render: (x) => (x.on ? html`<span class="badge ok">Açık</span>` : html`<span class="badge">Kapalı</span>`) },
+      { key: 'how', label: 'Nasıl puan alır', render: (x) => html`<div style="white-space:normal;min-width:260px">${x.how}</div>` },
+      { key: 'max', label: 'En çok', align: 'right', render: (x) => (x.on ? html`<strong>${fmt(x.max)}</strong>` : html`<span class="muted">0</span>`) },
+    ]} />
+    <p style="margin-bottom:4px"><strong>Toplam en çok: ${fmt(total)} puan</strong></p>
+    <p class="muted" style="margin:0">Sayılmayanlar: ${fmt(r.rankMinStaySec)} saniyeden kısa kalanlar ve AFK olanlar (uygulama arka planda ya da ${fmt(r.rankAfkMin)} dakikadır ekrana dokunmamış). Mikrofonda AFK: ${r.rankAfkSeatMin ? `mikrofonu kapalı ve ${fmt(r.rankAfkSeatMin)} dakikadır dokunmayan kişi Balkon’a alınır, ${fmt(r.rankAfkSeatHoldMin ?? 0)} dakika mikrofona çıkamaz` : 'kapalı'}.</p>
+  </${Card}>`;
 }
 
 function PinForm({ initial, onClose, onDone }) {
