@@ -30,6 +30,7 @@ import { AppBonds } from './pages/app-bond-looks.js';
 import { AppJetonLoad } from './pages/app-jeton-load.js';
 import { AppHostBonus } from './pages/app-host-bonus.js';
 import { AppBanners } from './pages/app-banners.js';
+import { AppIntro } from './pages/app-intro.js';
 import { AppRoomRank } from './pages/app-room-rank.js';
 import { AppRelationships } from './pages/app-relationships.js';
 import { AppFamilies } from './pages/app-families.js';
@@ -67,6 +68,7 @@ const NAV = [
   ]],
   ['news', 'Duyuru ve etkinlik', '📣', [
     ['app-banners', 'Banner Yönetimi', 'app.notices', AppBanners, 'banner slider kaydırma odalar tanıtım reklam görsel yayın planı performans tıklama'],
+    ['app-intro', 'Açılış Ekranı', 'app.notices', AppIntro, 'açılış ekranı splash tam ekran afiş poster etkinlik tanıtım geri sayım atla çok yakında'],
     ['app-notices', 'Duyurular', 'app.notices', AppNotices, 'duyuru banner bildirim ekip mesaj'],
     ['app-events', 'Etkinlikler', 'app.events', AppEvents, 'etkinlik başvuru onay ret'],
   ]],
