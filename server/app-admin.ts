@@ -233,6 +233,12 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/banners/order', 'app.notices'],
   ['POST', '/api/admin/banners/remove', 'app.notices'],
   ['GET', '/api/admin/banners/stats', 'app.notices'],
+  // Açılış Ekranı (the app's intro-screens.mjs): the full-screen event poster at the app's start, the same staff.
+  ['GET', '/api/admin/intro-screens', 'app.notices'],
+  ['POST', '/api/admin/intro-screens', 'app.notices'],
+  ['POST', '/api/admin/intro-screens/toggle', 'app.notices'],
+  ['POST', '/api/admin/intro-screens/remove', 'app.notices'],
+  ['GET', '/api/admin/intro-screens/stats', 'app.notices'],
   // İlişki (the app's relationships.mjs): the relationships by the 12-digit ID and the numbers; people's data, so the
   // staff who look into accounts.
   ['GET', '/api/admin/relationships', 'app.users'],
@@ -353,6 +359,8 @@ const UPLOADS: Record<string, Permission[]> = {
   // Mağaza's frames, bubbles, icons; Hediyeler › Bağ işaretleri's pictures.
   shopframe: ['app.shop', 'app.gifts'],
   notice: ['app.notices'],
+  // Açılış Ekranı's poster (the app checks it is tall like a phone screen when it is saved).
+  intro: ['app.notices'],
   // A sanction's screenshot (Yaptırımlar › Kanıt).
   evidence: ['app.sanctions', 'app.sanctions_full'],
 };
