@@ -276,19 +276,88 @@ function saved(v) {
  * under "Diğer", so nothing is ever hidden. [key, name, icon, groups, what it is about].
  */
 export const SETTING_SECTIONS = [
-  ['para', 'Para ve kur', '💱', ['Jeton değeri', 'Çevirme kuru', 'Ödemeler', 'Para çekme sınırları', 'Jeton Noktası', 'VIP'], 'Jeton değeri, kurlar, elmas değeri, ödemeler, yayıncı bonusu, çekim sınırları, VIP koruma dönemi'],
-  ['magaza', 'Mağaza ve paketler', '🛍️', ['Hediyeler ve paketler', 'Çarşı süre paketleri', 'Kampanya', 'Yeni üye ödülleri', 'Çantam', 'Özel albüm'], 'Jeton paketleri, gizli hediye ve ürünler, Çarşı’nın 7 ve 15 günlük paketleri, kampanya, hoş geldin ve davet ödülleri, özel albüm'],
-  ['gorusme', 'Görüşme ve mesaj', '💬', ['Birebir ve eşleşme', 'Otomatik mesaj', 'SimilarClub Sistem'], 'Mesaj ve arama fiyatları, eşleşme, kalp seviyeleri, otomatik mesaj, sistem bildirimleri'],
-  ['odalar', 'Odalar ve etkinlikler', '🎙️', ['Odalar', 'Oda seviyeleri', 'Oda süslemesi', 'Etkinlikler'], 'Oda seviyeleri ve sınırları, patron koltuğu, DJ modu, oda süslemesi, etkinlik kuralları'],
-  // Oda sıralaması (owners, 30 Nov 2026: one long list was hard to read): a page of its own, a card per criterion in the
-  // score's order. 'Oda sıralaması' is the server's group before it split them.
-  ['siralama', 'Oda sıralaması', '🏆', ['Oda sıralaması · Genel', 'Oda sıralaması · 1. Kullanıcı sayısı', 'Oda sıralaması · 2. Sesli sohbet', 'Oda sıralaması · 3. Odada kalma', 'Oda sıralaması · 4. Hediyeler', 'Oda sıralaması · 5. Yazılı sohbet', 'Oda sıralaması · 6. Tekrar gelenler', 'Mikrofonda AFK', 'Oda sıralaması'], 'Odalar › Popüler sırasının puanı: genel ayarlar, altı puan kriteri (her biri açık mı, en çok kaç puan, nasıl sayıldığı) ve mikrofonda hareketsiz kalanı Balkon’a alma'],
-  ['aile', 'Aile ve bağlar', '👪', ['Aile', 'Aile görevleri', 'Aile sandıkları', 'Bağlar', 'Koruma'], 'Aile kuralları, görev puanları, sandıklar, temalar, bağlar ve koruma'],
-  ['iliski', 'İlişki', '💗', ['İlişki'], 'İlişki teklifi (süre, ret sonrası bekleme, yaş, hesap yaşı, mesaj, ücretsiz teklif), İlişki Deneyimi puanları ve günlük sınırları, Kalp Seviyesi eşikleri ve unvanları, Çift Sıralaması ağırlıkları, hedefleri ve ödülleri, ortak görevler, anılar ve yıldönümü günleri'],
-  ['oyun', 'Oyun ve şanslı hediyeler', '🎲', ['Oyun Salonu', 'Şanslı çanta', 'Kazanç duyurusu', 'Global hediye'], 'Oyun Salonu, şanslı çanta, kazanç ve global hediye duyuruları'],
-  ['profil', 'Profil', '🪪', ['Profil rozetleri', 'Profil izleri'], 'Madalya ve unvan kuralları, profil izlerinin süresi'],
-  ['sistem', 'Sistem ve güvenlik', '🛡️', ['Acil durum', 'Zorunlu sürüm', 'SMS', 'Yönetim'], 'Acil durum anahtarları ve duyuru, zorunlu sürüm, SMS sınırı, yönetim sitesi'],
+  // Owners, 30 Nov 2026 ("canlı ayarlara bakınca kaçasım geliyor"): every group under a subject (no "Diğer" pile), the
+  // big subjects split (Aile, Otomatik mesaj, Bağlar), short descriptions; big groups shown in smaller cards (SUBGROUPS).
+  ['para', 'Para ve kur', '💱', ['Jeton değeri', 'Çevirme kuru', 'Ödemeler', 'Para çekme sınırları', 'Jeton Noktası', 'Kimlik doğrulama', 'VIP'], 'Jeton değeri, kurlar, ödemeler, para çekme'],
+  ['magaza', 'Mağaza ve ödüller', '🛍️', ['Hediyeler ve paketler', 'Çarşı süre paketleri', 'Kampanya', 'Yeni üye ödülleri', 'Çantam', 'Özel albüm'], 'Jeton paketleri, Çarşı, kampanya, hoş geldin ödülleri'],
+  ['gorusme', 'Mesaj ve görüşme', '💬', ['Birebir ve eşleşme', 'SimilarClub Sistem'], 'Mesaj ve arama fiyatları, eşleşme, kalp seviyesi'],
+  ['otomatik', 'Otomatik mesaj', '🤖', ['Otomatik mesaj'], 'Yayıncıların otomatik mesaj ve hazır cevap kuralları'],
+  ['odalar', 'Odalar ve etkinlikler', '🎙️', ['Odalar', 'Oda seviyeleri', 'Oda süslemesi', 'Etkinlikler'], 'Oda kuralları, seviyeler, süsleme, etkinlikler'],
+  // Oda sıralaması: a card per criterion in the score's order. 'Oda sıralaması' is the server's group before it split them.
+  ['siralama', 'Oda sıralaması', '🏆', ['Oda sıralaması · Genel', 'Oda sıralaması · 1. Kullanıcı sayısı', 'Oda sıralaması · 2. Sesli sohbet', 'Oda sıralaması · 3. Odada kalma', 'Oda sıralaması · 4. Hediyeler', 'Oda sıralaması · 5. Yazılı sohbet', 'Oda sıralaması · 6. Tekrar gelenler', 'Mikrofonda AFK', 'Oda sıralaması'], 'Odalar › Popüler sırasının puanı, mikrofonda AFK'],
+  ['aile', 'Aile', '👪', ['Aile', 'Aile yetkileri', 'Aile Asistanı', 'Aile güvenliği'], 'Aile kurma, rütbeler, yetkiler, sohbet, güvenlik'],
+  ['aile-gelisim', 'Aile gelişimi ve rekabet', '📈', ['Aile gelişimi', 'Aile görevleri', 'Aile sandıkları', 'Aile rekabeti', 'Aile ekosistemi'], 'Aile puanları, seviyeler, görevler, sandıklar, mücadele, hazine'],
+  ['baglar', 'Bağlar ve koruma', '🔗', ['Bağlar', 'Koruma'], 'Bağ sınırları ve puanları, koruma'],
+  ['iliski', 'İlişki', '💗', ['İlişki'], 'Teklif, İlişki Deneyimi, Kalp Seviyesi, çift sıralaması'],
+  ['oyun', 'Oyun ve duyurular', '🎲', ['Oyun Salonu', 'API oyunları', 'Şanslı çanta', 'Kazanç duyurusu', 'Global hediye'], 'Oyunlar, şanslı çanta, kazanç ve global hediye duyuruları'],
+  ['profil', 'Profil', '🪪', ['Profil rozetleri', 'Profil izleri'], 'Madalya, unvan, profil izleri'],
+  ['sistem', 'Sistem ve güvenlik', '🛡️', ['Acil durum', 'Zorunlu sürüm', 'SMS', 'Yönetim'], 'Acil durum, zorunlu sürüm, SMS, yönetim sitesi'],
 ];
+/**
+ * Big groups in smaller cards, by the setting's key: [title, key pattern]. A key no pattern takes stays in a last card
+ * titled with the group alone, so nothing is ever hidden.
+ */
+export const SUBGROUPS = {
+  İlişki: [
+    ['Teklif', /^rel_(answer|refuse|min_|note|free)/],
+    ['İlişki Deneyimi (İDP) puanları', /^rel_(xp_|cap_|chat_min|room_unit|voice_min|gift_coins)/],
+    ['Kalp seviyeleri, yıldönümleri, hikâye', /^rel_(levels|level_titles|anniversaries|story_steps)$/],
+    ['Çift sıralaması', /^rel_rank_/],
+    ['Görevler ve anılar', /^rel_(tasks_on|task_|memory|motto)/],
+    ['Odada çift efektleri', /^rel_(mic_link|entry)/],
+    ['Şüpheli hareketler', /^rel_guard_/],
+  ],
+  'Otomatik mesaj': [
+    ['Haklar ve aralıklar', /^(auto_chat_off|auto_daily|quick_daily|opener_daily|auto_gap_minutes|auto_man_)/],
+    ['Kime öncelik verilir', /^(auto_quiet_cut|auto_new_|auto_reply_weight|auto_online_weight|auto_streamer_coef|auto_busy_pending|auto_active_minutes|auto_online_minutes)/],
+    ['Cevap ve kazanç', /^(reply_|message_notice_min)/],
+    ['Performans uyarısı', /^perf_warn_/],
+    ['Metinler ve şablonlar', /^(template_|auto_templates_default|auto_opener_pool|auto_quick_pool)/],
+  ],
+  'Birebir ve eşleşme': [
+    ['Mesaj', /^dm_/],
+    ['Arama', /^call_/],
+    ['Eşleşme', /^match_/],
+    ['Kalp seviyesi', /^heart_/],
+    ['Öne Çıkanlar ve selam', /^(featured_|greet_)/],
+  ],
+  Aile: [
+    ['Kurma, katılma, ayrılma', /^family_(found_|requests_max|rejoin|cashout|owner_streamer)/],
+    ['Rütbeler ve yönetim', /^family_(quota_|transfer|disband)/],
+    ['Aile sohbeti ve davet', /^family_(pins|voice_seconds|mute|link)/],
+    ['Kategoriler ve temalar', /^family_(categories|theme_)/],
+  ],
+  'Aile gelişimi': [
+    ['Açma ve katsayı', /^family_(growth_on|axp_pct)$/],
+    ['Katkı puanları ve günlük sınırlar', /^family_akp_/],
+    ['Aktiflik', /^family_(chat_min_chars|newbie_akp|active_)/],
+    ['Seviyeler', /^family_(level_|member_level_)/],
+  ],
+  'Oda seviyeleri': [
+    ['Seviye kuralları', /^room_(mic_min|boss_min|words_max)/],
+    ['Seviyeye göre kişi sınırı', /^room_cap_/],
+  ],
+  'Aile rekabeti': [
+    ['Açma ve prestij hedefleri', /^family_(compete_on|app_)/],
+    ['Haftanın aileleri', /^family_week_/],
+    ['Aile Mücadelesi', /^family_challenge_/],
+  ],
+};
+/** A group's settings in its cards: [[title, rows]] (one card for a group without SUBGROUPS). */
+export function cardsOf(group, rows) {
+  const subs = SUBGROUPS[group];
+  if (!subs) return [[group, rows]];
+  const used = new Set();
+  const out = [];
+  for (const [title, re] of subs) {
+    const mine = rows.filter((r) => !used.has(r.key) && re.test(r.key));
+    mine.forEach((r) => used.add(r.key));
+    if (mine.length) out.push([`${group} · ${title}`, mine]);
+  }
+  const rest = rows.filter((r) => !used.has(r.key));
+  if (rest.length) out.push([out.length ? `${group} · Diğer` : group, rest]);
+  return out;
+}
 const NAMED = new Set(SETTING_SECTIONS.flatMap(([, , , g]) => g));
 /** The groups of section `key` that the app has, in the list's order; 'diger': the ones no section names. */
 const groupsOf = (key, all) => (key === 'diger' ? all.filter((g) => !NAMED.has(g)) : (SETTING_SECTIONS.find(([k]) => k === key)?.[3] ?? []).filter((g) => all.includes(g)));
@@ -359,8 +428,14 @@ export function AppSettings({ section = null }) {
       ${d.safeMode && html`<p class="note bad">Uygulamanın sunucusu güvenli modda (LIVE_SAFE_MODE): kayıtlı ayarlar kullanılmıyor ve kaydedilemez.</p>`}
       ${section
         ? html`
-          ${groupsOf(section, all).length > 1 && html`<div class="row gap wrap" style="margin-bottom:10px">${groupsOf(section, all).map((g) => html`<a class="chip" href=${`#/${location.hash.replace(/^#\/?/, '').split('?')[0]}`} onClick=${(e) => (e.preventDefault(), document.getElementById(`grp-${g}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}>${g} <small class="muted">${d.settings.filter((s) => s.group === g).length}</small></a>`)}</div>`}
-          ${groupsOf(section, all).map((g) => html`<div id=${`grp-${g}`}>${groupCard(d, g)}</div>`)}
+          ${(() => {
+            // Every card of the subject, with a chip per card on top to jump to it (one subject may be one big group).
+            const cards = groupsOf(section, all).flatMap((g) => cardsOf(g, d.settings.filter((x) => x.group === g)));
+            const short = (t) => (groupsOf(section, all).length === 1 ? t.replace(/^[^·]+ · /, '') : t.replace(/^Oda sıralaması · /, ''));
+            return html`
+              ${cards.length > 1 && html`<div class="row gap wrap" style="margin-bottom:10px">${cards.map(([t, rows]) => html`<a class="chip" href=${`#/${location.hash.replace(/^#\/?/, '').split('?')[0]}`} onClick=${(e) => (e.preventDefault(), document.getElementById(`grp-${t}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}>${short(t)} <small class="muted">${rows.length}</small></a>`)}</div>`}
+              ${cards.map(([t, rows]) => html`<div id=${`grp-${t}`}>${groupCard(d, t, rows)}</div>`)}`;
+          })()}
           ${!groupsOf(section, all).length && html`<p class="muted">Bu konuda ayar yok.</p>`}`
         : html`
           <input type="search" placeholder="Ayarlarda ara: ör. kur, bonus, mikrofon, kampanya" value=${q} onInput=${(e) => setQ(e.target.value)} style="width:100%;max-width:560px;margin-bottom:14px" aria-label="Ayarlarda ara" />
@@ -379,7 +454,8 @@ export function AppSettings({ section = null }) {
                   return html`<a class="kpi" href=${`#/app-settings-${k}`} style="text-decoration:none;color:inherit">
                     <span class="kpi-l">${icon} ${name}</span>
                     <strong class="kpi-v num">${num(n)} ayar</strong>
-                    <small class="muted">${changed ? `${num(changed)} değiştirildi · ` : ''}${about}</small>
+                    <small class="muted">${about}${changed ? ` · ${num(changed)} değiştirildi` : ''}</small>
+                    <div class="row gap wrap" style="margin-top:6px">${gs.map((g) => html`<span class="chip" style="font-size:11px;padding:1px 7px">${g.replace(/^Oda sıralaması · /, '')}</span>`)}</div>
                   </a>`;
                 })}
               </div>
