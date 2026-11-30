@@ -282,7 +282,7 @@ export const SETTING_SECTIONS = [
   ['magaza', 'Mağaza ve ödüller', '🛍️', ['Hediyeler ve paketler', 'Çarşı süre paketleri', 'Kampanya', 'Yeni üye ödülleri', 'Çantam', 'Özel albüm'], 'Jeton paketleri, Çarşı, kampanya, hoş geldin ödülleri'],
   ['gorusme', 'Mesaj ve görüşme', '💬', ['Birebir ve eşleşme', 'SimilarClub Sistem'], 'Mesaj ve arama fiyatları, eşleşme, kalp seviyesi'],
   ['otomatik', 'Otomatik mesaj', '🤖', ['Otomatik mesaj'], 'Yayıncıların otomatik mesaj ve hazır cevap kuralları'],
-  ['odalar', 'Odalar ve etkinlikler', '🎙️', ['Odalar', 'Oda seviyeleri', 'Oda süslemesi', 'Etkinlikler'], 'Oda kuralları, seviyeler, süsleme, etkinlikler'],
+  ['odalar', 'Odalar ve etkinlikler', '🎙️', ['Odalar', 'Odaya giriş uyarısı', 'Oda seviyeleri', 'Oda süslemesi', 'Etkinlikler'], 'Oda kuralları, giriş uyarısı, seviyeler, süsleme, etkinlikler'],
   // Oda sıralaması: a card per criterion in the score's order. 'Oda sıralaması' is the server's group before it split them.
   ['siralama', 'Oda sıralaması', '🏆', ['Oda sıralaması · Genel', 'Oda sıralaması · 1. Kullanıcı sayısı', 'Oda sıralaması · 2. Sesli sohbet', 'Oda sıralaması · 3. Odada kalma', 'Oda sıralaması · 4. Hediyeler', 'Oda sıralaması · 5. Yazılı sohbet', 'Oda sıralaması · 6. Tekrar gelenler', 'Mikrofonda AFK', 'Oda sıralaması'], 'Odalar › Popüler sırasının puanı, mikrofonda AFK'],
   ['aile', 'Aile', '👪', ['Aile', 'Aile yetkileri', 'Aile Asistanı', 'Aile güvenliği'], 'Aile kurma, rütbeler, yetkiler, sohbet, güvenlik'],
