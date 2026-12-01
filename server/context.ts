@@ -42,6 +42,7 @@ export const PERMISSIONS = {
   'app.payouts': 'Uygulama: ajans ödemelerini onayla, ödendi işaretle, reddet (kritik)',
   'app.host_bonus': 'Uygulama: yayıncı haftalık bonusu (haftalar, ödenenler, atlanan haftayı öde, bonusu geri al; kritik)',
   'app.refunds': 'Uygulama: mağaza iadesi ve cüzdan denetimi',
+  'app.games': 'Uygulama: API oyunları (sağlayıcı ve oyun ekleme, açma/kapama, gizli anahtar, rapor; kritik: şans oyunu ve jeton)',
   'app.rocket': 'Uygulama: Oda roketi (açık/kapalı, seviye hedefleri, şansla dağıtılan ödüller)',
   'app.settings': 'Uygulama: Canlı ayarlar (kur, kampanya, paketler, fiyatlar, acil durum)',
   'app.reports': 'Uygulama: sunucu durumu (uyarılar, bu panele veri gönderimi)',

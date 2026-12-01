@@ -1643,3 +1643,26 @@ test('daha önce kurulmuş rollere yeni yetki bir kez eklenir', () => {
   const fin: string[] = JSON.parse(db.value<string>("SELECT permissions FROM roles WHERE key = 'finance_manager'")!);
   assert.ok(!fin.includes('app.users') && !fin.includes('app.support'));
 });
+
+test('API oyunları: yalnız app.games yetkisiyle (hiçbir rolde hazır değil); değişiklikler denetim kaydına yazılır', async () => {
+  const admin = await loginAs('admin@test.local');
+  env.as('operations_manager', 'ops@test.local');
+  env.as('finance_manager', 'fin@test.local');
+  env.as('read_only', 'ro@test.local');
+  const others = [await loginAs('ops@test.local'), await loginAs('fin@test.local'), await loginAs('ro@test.local')];
+  for (const [method, path, body] of [
+    ['GET', '/api/app/games', undefined],
+    ['POST', '/api/app/games/provider', { id: 'acme', name: 'Acme', launchUrl: 'https://acme.test/ac?token={token}', money: false, status: 'off' }],
+    ['POST', '/api/app/games/provider/secret', { id: 'acme' }],
+    ['POST', '/api/app/games/game', { id: 'acme-bulmaca', provider: 'acme', code: 'p1', name: 'Bulmaca', chance: false, status: 'staff', confirm: true, note: 'Avukat onayı var' }],
+    ['GET', '/api/app/games/report', undefined],
+  ] as const) {
+    assert.equal((await call(method, path, body, admin)).status, 200, path);
+    assert.equal(seen.at(-1)!.path, path.replace('/api/app/', '/api/admin/'));
+    if (body) assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+    for (const h of others) assert.equal((await call(method, path, body, h)).status, 403, `yetkisiz: ${path}`);
+  }
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.games.provider'"));
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.games.provider.secret'"));
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.games.game'"));
+});

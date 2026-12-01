@@ -18,6 +18,7 @@ import { AppRanks } from './pages/app-ranks.js';
 import { AppLevelRewards } from './pages/app-level-rewards.js';
 import { AppShop } from './pages/app-shop.js';
 import { AppRocket } from './pages/app-rocket.js';
+import { AppGames } from './pages/app-games.js';
 import { AppPayouts, AppRefunds, AppReports, AppSettings, AppWithdrawals, SETTING_SECTIONS } from './pages/app-finance.js';
 import { AppComplaints, AppEvents, AppNotices, AppSupport, AppUsers } from './pages/app-ops.js';
 import { AppAgencies, AppAgencyLevels } from './pages/app-agencies.js';
@@ -59,6 +60,7 @@ const NAV = [
     ['app-economy', 'Mağaza eşyaları (kişiye)', 'app.economy', AppEconomy, 'mağaza eşya çerçeve vip giriş efekti binek balon ver geri al kişi'],
     ['app-bonds', 'Bağlar', 'app.gifts', AppBonds, 'bağ ilişki çift kardeş seviye ikon svga resim hareketli işaret koltuk'],
     ['app-rocket', 'Oda roketi', 'app.rocket', AppRocket, 'roket oda hediye seviye hedef ödül kalkış çekiliş jeton'],
+    ['app-games', 'API oyunları', 'app.games', AppGames, 'oyun oyunlar api sağlayıcı provider cüzdan wallet anahtar secret bahis kazanç oyun jetonu şans bulmaca rapor'],
   ]],
   ['levels', 'Seviye ve VIP', '⭐', [
     ['app-levels', 'Seviyeler ve VIP', 'app.levels', AppLevels, 'seviye vip svip rütbe kademe cömertlik yankı cazibe abonelik eşik puan atış hak ödül çerçeve giriş efekti düşme gizle sessiz ziyaret'],
