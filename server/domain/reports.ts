@@ -138,22 +138,6 @@ export function expenseTotals(db: Db, acc: Acc, from: string, to: string) {
   return { total: Object.values(by).reduce((s, x) => s + x, 0n), by_category: by };
 }
 
-/** Lucky reward coins: memo only — not an expense; valued at the payout valuation when one exists. */
-export function luckyMemo(db: Db, acc: Acc, from: string, to: string) {
-  const r = db.get(
-    "SELECT COALESCE(SUM(spent_coins),0) AS spent, COALESCE(SUM(reward_coins),0) AS reward FROM lucky_gift_results WHERE reverses_id IS NULL AND occurred_at >= ? AND occurred_at < ?",
-    from,
-    to + 'T23:59:59.999Z',
-  )!;
-  const val = unitValuation(db, setting(db, 'coin_unit'), 'payout', to);
-  let value: bigint | null = null;
-  if (val) {
-    const c = db.get('SELECT decimals FROM currencies WHERE code = ?', val.currency)!;
-    value = acc.sum('lucky_memo', [{ currency: val.currency, d: to, total: Number(toMinor(mul(dec(r.reward), val.value), c.decimals)) }]);
-  }
-  return { spent_coins: r.spent, reward_coins: r.reward, net_coins: r.spent - r.reward, reward_value: value, valuation: val ? fmt(val.value) : null };
-}
-
 export function cashPosition(db: Db, acc: Acc, asOf: string) {
   const accounts = db.all(
     `SELECT a.id, a.name, a.currency, s.balance_minor, s.as_of FROM cash_accounts a
@@ -216,7 +200,6 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
   const svc = serviceCostTotals(db, acc, from, to);
   const cat = catalogCosts(db, acc, from, to);
   const exp = expenseTotals(db, acc, from, to);
-  const lucky = luckyMemo(db, acc, from, to);
   const cash = cashPosition(db, acc, asOf);
   const monthEndDay = monthEnd(asOf.slice(0, 7));
   const obl = obligations(db, acc, asOf, monthEndDay);
@@ -238,7 +221,6 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
     services: svc,
     catalog: cat,
     expenses: exp,
-    lucky,
     totals: {
       gross_sales: rev.gross_sales,
       collected: rev.gross_sales + rev.refunds,
@@ -358,7 +340,7 @@ export function agencyContribution(db: Db, from: string, to: string, onlyAgency:
     rows: agencies.map((a) => {
       const revenue = acc.sum(
         'agency_revenue',
-        db.all("SELECT value_currency AS currency, booked_on AS d, SUM(value_minor) AS total FROM wallet_transactions WHERE type IN ('gift_receive','call_earning','lucky_spend') AND agency_id = ? AND booked_on BETWEEN ? AND ? GROUP BY value_currency, booked_on", a.id, from, to),
+        db.all("SELECT value_currency AS currency, booked_on AS d, SUM(value_minor) AS total FROM wallet_transactions WHERE type IN ('gift_receive','call_earning') AND agency_id = ? AND booked_on BETWEEN ? AND ? GROUP BY value_currency, booked_on", a.id, from, to),
       );
       const allocs = db.all(
         `SELECT a.beneficiary_type AS bt, a.currency, a.booked_on AS d, SUM(a.amount_minor) AS total FROM commission_allocations a JOIN wallet_transactions w ON a.tx_kind = 'wallet' AND w.id = a.tx_id

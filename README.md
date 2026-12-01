@@ -1,10 +1,10 @@
 # Similarclup Finance Control
 
-Similar Club'ın gelirlerini, komisyonlarını, hakedişlerini, servis maliyetlerini, oyun ve Lucky Gift ekonomisini ve nakit yükümlülüklerini tek yerde hesaplayan **bağımsız** web paneli.
+Similar Club'ın gelirlerini, komisyonlarını, hakedişlerini, servis maliyetlerini, hediye ve PK ekonomisini ve nakit yükümlülüklerini tek yerde hesaplayan **bağımsız** web paneli.
 
 - **Ayrı çalışır.** Mobil uygulamanın (`cix`) koduna dokunmaz. Kendi veritabanı, sunucusu ve kullanıcıları vardır.
 - **Bağlantıya hazırdır.** Similar Club'tan veriyi API anahtarlı REST uç noktası, CSV veya manuel girişle alır.
-- **Kurallar veri olarak tutulur, koda gömülmez.** Komisyon oranları, matrahlar, kademeler, maaşlar, kanal kesintileri, servis tarifeleri, Lucky olasılıkları ve eşikler panelden yönetilir. Her değişiklik yeni sürüm olarak eklenir.
+- **Kurallar veri olarak tutulur, koda gömülmez.** Komisyon oranları, matrahlar, kademeler, maaşlar, kanal kesintileri, servis tarifeleri ve eşikler panelden yönetilir. Her değişiklik yeni sürüm olarak eklenir.
 - **Hesaplar deterministiktir.** Para hesabında hiçbir yerde kayan noktalı sayı kullanılmaz. Her sonucun hangi kural sürümüyle nasıl bulunduğu (hesap izi) saklanır.
 
 > Bu, gereksinim şartnamesinin çalışan ilk sürümüdür. Gerçek kullanımdan önce iş kuralları, muhasebe yaklaşımı ve mevzuat ayrıca doğrulanmalıdır. Bkz. [Eksikler ve varsayımlar](#eksikler-ve-varsayımlar).
@@ -33,7 +33,7 @@ Giriş e-postaları ve parolaları **rastgele üretilir** ve `data/giris-bilgile
 Demo veritabanında üstte "DEMO VERİSİ" şeridi görünür. Demodaki tüm oranlar ve tutarlar **örnektir**: mağaza kesintisi, KDV ve sözleşme şartları gerçek değildir.
 
 ```bash
-npm test          # 65 test: para/formül, komisyon motoru, hakediş, Lucky, HTTP/yetki/yedek, Uygulama sayfaları ve formları
+npm test          # para/formül, komisyon motoru, hakediş, HTTP/yetki/yedek, Uygulama sayfaları ve formları
 npm run typecheck
 npm run backup    # tutarlı anlık yedek + bütünlük ve denetim zinciri doğrulaması
 npm run restore -- data/backups/finance-....db   # sunucu durdurulmuşken
@@ -53,9 +53,8 @@ Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve m
 | Hakedişler | Dönem hesaplama → onay (hesaplayan kişi onaylayamaz) → ödeme kaydı. İtiraz, iptal, düzeltme/bonus/kesinti kayıtları ve devreden negatif bakiye de buradan yönetilir. |
 | Sunucu ve servisler | Sağlayıcı, tarife (sabit ücret, kota, birim fiyat, kademe, vergi), kullanım kaydı, fatura ve mutabakat. Kullanımı olmayan servis "veri yok" görünür, 0 sayılmaz. |
 | Oyun, hediye, PK | Lisans, üretim, aylık ve kullanım başı maliyetler ayrı izlenir. PK ödül maliyeti ve kalem bazında kârlılık gösterilir. |
-| Şanslı hediye maliyeti (Lucky Gift) | Sürümlü olasılık tablosu (toplam tam 1 olmalı), maksimum ödül, günlük, kişi başı ve bütçe limitleri.<br>Teorik ve gerçekleşen geri ödeme, çarpan dağılımı, sapma (z) değerleri ve rezerv uyarısı. Her sonuç rastgele değeri ve tablo sürümüyle saklanır. |
 | Genel giderler | Kategori, tedarikçi, sabit/değişken, vergi, tahakkuk ve vade bilgisiyle girilir. Tekrarlanan giderler (aylık, yıllık, N günde bir) desteklenir; ödeme ve iptal de buradadır. |
-| Raporlar | Gelir tablosu, nakit akışı, ajans katkısı, BD ve yayıncı raporları, birim ekonomi (kullanıcı başı, ARPPU, saatlik ses/video maliyeti), oyun ve hediye raporları. Raporlar CSV olarak indirilebilir. |
+| Raporlar | Gelir tablosu, nakit akışı, ajans katkısı, BD ve yayıncı raporları, birim ekonomi (kullanıcı başı, ARPPU, saatlik ses/video maliyeti), katalog (hediye, oyun, emoji) raporları. Raporlar CSV olarak indirilebilir. |
 | Nakit ve bütçe | Banka hesapları, bakiye girişleri, bütçe ve kâr hedefleri. |
 | Büyüme simülasyonu | 100, 500, 1.000, 5.000 ve 10.000 kullanıcılık senaryolar ile özel senaryo. Gelir, gider, net sonuç, nakit ihtiyacı, başa baş gelir ve oranı ile marjinal maliyet hesaplanır. Sonuçlar tahmin olarak işaretlenir. |
 | Uyarılar | 16 eşik türü vardır; önem derecesi, ilgili kayıt ve önerilen aksiyonla gösterilir. Kontroller saatte bir ve elle çalıştırılabilir. |
@@ -75,7 +74,7 @@ Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve m
 | Uygulama › İadeler ve cüzdan | Mağaza alımlarını arama ve iade etme (harcanmamış jeton ve kilitli elmas geri alınır), Google Play iadelerini okuma, bir hesabın cüzdan dökümü. |
 | Uygulama › Şanslı hediye ayarı | Uygulamadaki Şanslı paketleri: **Yeni paket** (en çok 20; kimliği kendiliğinden lk5, lk6… ya da elle, ad, emoji, fiyat 5–100.000, açık/kapalı), düzenleme, kapatma, çıkarma. Olasılık düzenleyici: her çarpan için yüzde (3 ondalık), **Ödül yok** kalanı kendiliğinden alır, toplam rozeti; toplam %100 değilse Kaydet kapalı. Her paketin kendi **ikonu ve videosu** (Hediyeler'deki gibi: PNG/WebP ikon, hazır MP4, WebM/MOV ya da SVGA, bağlantı yapıştırma, SVGA boyutu, arka planlı tam ekran, önizleme, çevrilemeyenin önizlemesi). Günlük ödül limiti, duyuru çarpanı; bugünkü ve toplam gönderim, geri ödeme, son gönderimler. Sayfada hukuk uyarısı (şans özelliği, satın alınan jetonla). |
 | Uygulama › Canlı ayarlar | Kur, jeton kampanyası, gizli hediye ve paketler, fiyatlar, sınırlar, acil durum anahtarları: önizleme, nedenle kayıt, geçmiş ve geri alma. |
-| Uygulama › Oyun Salonu ve durum | Oyun Salonu'nun kasası, jackpot'ları ve oyun başına dönem raporu; uygulama sunucusunun uyarıları ve bu panele veri gönderimi. |
+| Uygulama › Sunucu durumu | Uygulama sunucusunun uyarıları ve bu panele veri gönderimi. |
 | Uygulama › Kullanıcılar | Uygulamanın hesaplarını ad, kullanıcı adı, kimlik, e-posta ya da oda ID'siyle arama; askıya alma (1–30 gün ya da süresiz, nedenle) ve kaldırma, oda seviyesi, davet ödülünü geri alma, hesap silme, deneme hesaplarını silme. **Profil izleri**: kişinin son 50 izi (Kaka gibi; kim bıraktı, ne zaman, ne zaman biter, nasıl kalktı: temizleyen hediyeyle, yönetim, başka bir iz yerine geçti, engelle) ve görünenleri kaldırma (hepsi ya da bir tür, isteğe bağlı nedenle; uygulamanın denetim kaydına yazılır). |
 | Uygulama › Şikâyetler | Kişi, oda, mesaj, an, yorum ve aile şikâyetleri: sorun yok, işlem yapıldı, askıya alma, an/yorumu kaldırma; şikâyet edilen odanın süslemesi ve kapağı (kaldırma); şikâyet edilen kişinin profil izleri (Kullanıcılar yetkisiyle). |
 | Uygulama › Aileler | **Genel bakış**: toplam, aktif ve yeni aile, ailedeki kişi ve ortalama üye, günlük/haftalık aktif kişi, haftalık ayrılma oranı, kısıtlı/askıda, bekleyen dağıtma, liderlik sorunu, açık aile odası, hile taramasının bakılacak ve bekletilen kayıtları (kart Şüpheli sekmesini açar); **Şimdi say** (uygulamanın dakikalık sayımı hemen). **Aileler**: aile adı, Aile ID ya da reisin ID'siyle arama (uygulamanın sunucusunda), durum süzgeci, **Yalnız sorunlu** (vekil reis, dağılmakta, reisi 15+ gündür görünmeyen), 100'er satır ve **Daha fazla**. Ailenin penceresi: profil, üyeler (rütbe, ID, son görülme), geçmiş (uygulamada kimlerin gördüğüyle), bekleyen devir, şikâyet sayısı; **Durum değiştir** (Açık / Kısıtlı / Askıda, gerekçe, isteğe bağlı bitiş) ve **İçerik düzelt** (ad, etiket, slogan, açıklama, duyuru yeniden yazılır ya da temizlenir; kapak kaldırılır) Şikâyetler yetkisiyle; **Reis ata** (üyenin ID'si) ve **+ Aile oluştur** (ücretsiz) Kullanıcılar yetkisiyle. **Sohbet** sekmesi (Şikâyetler yetkisiyle): ailenin sohbeti yeniden eskiye, 100'er satır ve **Daha eski**; silinen satırlar da gri (ne zaman, kim sildi), yazan adı ve ID'siyle (ya da Aile Asistanı / Sistem), tür (Duyuru, Fotoğraf, Sesli mesaj, Oda, Hediye), 📌 sabitlenmiş; fotoğraf görülür, sesli mesaj dinlenir; **Sil** (gerekçe 3–300 karakter; ailede "Bu mesaj silindi" görünür, ailenin geçmişine ve denetim kaydına yazılır). **Puanlar** sekmesi (Kullanıcılar yetkisiyle): ailenin seviyesi (Lv. ve seviyenin adı, kapasite), deneyimi (AXP) ve sonraki seviyeye kalan, birlik puanı (ABP), geçiş deneyiminin yazıldığı an; yeni seviyeler kapalıysa (Canlı ayarlar › Aile gelişimi) uyarı; puan hareketleri yeniden eskiye, 100'er satır ve **Daha eski** (zaman, kim: adı ve ID'si ya da Aile, kaynak, AKP, AXP, ABP, gerekçe ve yapan; geri alınanlar gri: ne zaman, neden; Şüpheli’de puanları bekletilen kişinin hareketleri “bekliyor”: toplamlara henüz eklenmedi, geri almak onları iptal eder); **Puan düzelt** (AXP, ABP, üyenin 12 haneli ID'si ve AKP; eksi düşürür; gerekçe 3–300 karakter) ve satırda **Geri al** (gerekçeyle); ikisi de uygulamanın denetim kaydına yazılır. **Görevler** (Kullanıcılar yetkisiyle): Görev merkezinin bütün görevleri (ad, kod, tür: günlük / haftalık / ortak / özel dönem, ölçü, hedef, ödül AKP/ABP, en az üye, tarihler, açık / başlamadı / bitti / kapalı); **+ Görev ekle**, **Düzenle** (kod değişmez; tarihler bu bilgisayarın saatiyle) ve **Aç / Kapat** (alınmış ödüller kalır); uygulamanın reddedeceği (ortak görevde AKP, ödülsüz görev, tarihsiz özel dönem…) önce sayfada söylenir. **Mücadeleler** (Kullanıcılar yetkisiyle): Aile Mücadelelerinin son 100'ü, itiraz edilenler önce; süzgeç (Tümü, İtiraz edilen, Süren, Bekleyen, Biten, Geçersiz, İptal); davet eden ve davet edilen aile (adı, etiketi, Aile ID'si), durum (Davet bekliyor, Başlayacak, Sürüyor, Bitti, İtiraz edildi, Geçersiz, Reddedildi, İptal), tarihler (ilk ve son gün), puan (sürende canlı; kazanan işaretli, berabere), itirazın yazısı ve yazan (adı ve ID'si), yönetimin kararı. Satır mücadeleyi açar: iki ailenin puanının parçaları yan yana (oda dakikası, sohbet, farklı üyeler, görevler, aktif üyeler, hediye en çok %10), itiraz süresi, **Aileyi aç**. Biten ya da itiraz edilende **Sonuç geçerli** ve **Geçersiz say** (onayla: kazananın deneyimi, prestiji ve rozeti, katılım deneyimi de geri alınır); bekleyen ya da sürende **Durdur** (ödül yok); üçü de gerekçeyle (3–300 karakter; geçersiz sayma ve durdurmada iki ailenin sohbetinde görünür), uygulamanın denetim kaydına yazılır. **Koleksiyon** (Kullanıcılar yetkisiyle): ailelerin ve üyelerin koleksiyon parçaları (önizleme: uygulamanın 3B ikonu ya da emoji iki rengin geçişinde; ad, kod, tür, aile ya da kişi, kaynak ve koşulu: aile seviyesi, haftanın ilk üçü, mücadele kazanma, Birlik Anıtı aşaması, Aile Hazinesi sandığı, kişisel seviye ya da yönetim; süre ya da kalıcı, kişi parçasında aileden ayrılınca kalır mı, açık / kapalı); **+ Parça ekle**, **Düzenle** (kod ve aile/kişi değişmez; iki renk seçici) ve **Aç / Kapat**; uygulamanın reddedeceği (sandık 1–4, Anıt aşaması 1–5, süre 1–365 gün, açıklama en çok 160, sıra 0–10.000…) ve telefonda işe yaramayacak olan (ikon adı olmayan kelime, haftanın ilk üçünden sonraki sıra) önce sayfada söylenir. Ailenin penceresinde **Koleksiyon ve Anıt** sekmesi (Kullanıcılar yetkisiyle): ailenin parçaları yeniden eskiye (ne zamandan, ne zamana kadar ya da kalıcı, nereden geldiği, takılıysa nerede; geri alınan ve süresi dolan gri), **Parça ver** (ailenin olmayan, açık bir aile parçası; gerekçeyle) ve satırda **Geri al** (gerekçeyle; takılıysa çıkarılır); üyelerin parçaları (kişi adı ve ID’si, ne zamandan, ne zamana kadar, takılı, geri alınan; önceki ailesinden gelen “başka aileden”, aileden ayrılınca kalmayan parça burada geçmez; en yeni 300, daha fazlası varsa söylenir), **Parça ver** (üye pencerenin üyelerinden seçilir: adı ve 12 haneli ID’si; üyede olmayan, açık bir kişi parçası; gerekçeyle) ve satırda **Geri al**; hepsi uygulamanın denetim kaydına yazılır; Birlik Anıtı’nın son 12 ayı (ay, puan, ulaşılan aşama: Temel Taşı, Birlik Sütunları, Aile Mührü, Işık Kulesi, Birlik Anıtı; her aşamanın tamamlandığı an); uygulamada aile ekosistemi kapalıysa uyarı. **Şüpheli** (Kullanıcılar yetkisiyle): uygulamanın saatlik hile taramasının bulduğu kayıtlar (aynı cihazdan birden çok üye, sık aile değiştirme, karşılıklı büyük hediye, birçok ailede görev ödülü), son 200 (daha fazlası varsa söylenir), itiraz yazılmış bekletilenler önce; süzgeç (Tümü, Bakılacak, Bekletilen, Temizlenen, Geri alınan) ve tür süzgeci; satırda ne görüldüğü Türkçe (ör. “Bu ailenin 3 üyesi son 30 günde aynı telefonu kullandı”, karşılıklı hediyede öbür kişinin ID’si ve iki yönün jetonu), kişi (adı ve 12 haneli ID’si), aile (adı, etiketi, Aile ID’si; **Aileyi aç**), ilk ve son görülme, durum, kişinin itirazı ve zamanı, kimin ne zaman hangi gerekçeyle karar verdiği. Kararlar gerekçeyle (3–300 karakter), yalnız uygulamanın o durumda izin verdikleri: **Beklet** (kişinin o ailedeki yeni puanları yazılır ama eklenmez, bekler: Puanlar sekmesinde “bekliyor”; o sürede haftalık prestije ve Birlik Anıtı’na sayılmaz; kendi görev ödülleri de bekler; kişi uygulamada görür ve itiraz yazar), **Serbest bırak** (yalnız bekletilende; bekleyen puanlar eklenir, kaç hareket eklendiği söylenir; kayıt yeniden bakılacak), **Puanları geri al** (son 1–30 günün puan hareketleri, bekleyenlerin hepsi iptal; onayla), **Temizle** (bekleyen puanlar eklenir); bekleyenler kişinin o ailede bekletilen başka kaydı yoksa eklenir. Temizlenen ya da geri alınan kayıt 30 gün kapalı kalır; tarama sonra aynı durumu hâlâ görürse kayıt yeniden bakılacak olur. Hepsi uygulamanın denetim kaydına yazılır. **Şimdi tara** (uygulamanın taraması hemen; kaç yeni kayıt ve toplam kaç kayıt görüldüğü; tarama kapalıysa bunu söyler). Tarama açık/kapalı ve eşikler uygulamanın Canlı ayarlar › Aile güvenliği’nde. |
@@ -115,7 +114,6 @@ Content-Type: application/json
 | `gift` | Hediye gönderme |
 | `call` | Sesli veya görüntülü arama (dakika ve jeton) |
 | `game` | Oyun girişi ve sonucu |
-| `lucky` | Lucky Gift sonucu (tabloya göre doğrulanır) |
 | `bonus_grant`, `promotion`, `coin_spend` | Jeton verme ve harcama |
 | `usage` | Servis kullanımı |
 | `publisher` | Yayıncı ile ajans eşleştirmesi |
@@ -126,7 +124,6 @@ Content-Type: application/json
 - **Hatalı olay diğerlerini durdurmaz.** Her olay için ayrı sonuç döner: `created`, `duplicate` veya `error`.
 - **Bilinmeyen yayıncı id'si** "Eşleşmemiş" yayıncı olarak açılır ve uyarı üretir.
 - **Kapalı döneme ait gecikmiş olaylar** ilk açık güne kaydedilir. Geçmiş dönem sonuçları değişmez.
-- **Lucky sonucunu bu platform çeksin isterseniz:** `POST /api/ingest/lucky/draw` kullanın. Çekiliş CSPRNG ile yapılır, limitler uygulanır ve sonuç kaydedilir.
 
 ## Similar Club'ı yönetme
 
@@ -155,9 +152,8 @@ Hangi panel kullanıcısının hangi sayfayı kullanacağını bu panelin roller
 | `app.withdrawals` | Uygulama › Para çekme | Süper yönetici, finans yöneticisi |
 | `app.payouts` | Uygulama › Ajans ödemeleri | Süper yönetici, finans yöneticisi |
 | `app.refunds` | Uygulama › İadeler ve cüzdan | Süper yönetici, finans yöneticisi |
-| `app.lucky` | Uygulama › Şanslı hediye ayarı (paketler, olasılıklar, ikon ve video yükleme) | Süper yönetici, finans yöneticisi |
 | `app.settings` | Uygulama › Canlı ayarlar | Süper yönetici, finans yöneticisi |
-| `app.reports` | Uygulama › Oyun Salonu ve durum | Süper yönetici, finans yöneticisi, operasyon yöneticisi |
+| `app.reports` | Uygulama › Sunucu durumu | Süper yönetici, finans yöneticisi, operasyon yöneticisi |
 | `app.users` | Uygulama › Kullanıcılar (profil izlerini görme ve kaldırma dahil; Şikâyetler'deki "Profil izleri" de bu yetkiyle) ve Aileler (liste, genel bakış, aile penceresi, reis atama, sayım, aile kurma, ailenin puanları: düzeltme ve geri alma, görevler, mücadeleler: itiraz kararı ve durdurma, koleksiyon: parçalar, aileye ve üyeye parça verme ve geri alma, Birlik Anıtı, şüpheli: hile taramasının kayıtları ve kararlar, şimdi tarama) | Süper yönetici, operasyon yöneticisi |
 | `app.complaints` | Uygulama › Şikâyetler; Aileler'de ailenin durumu, içerik düzeltme ve aile sohbeti (okuma, gerekçeyle silme) | Süper yönetici, operasyon yöneticisi |
 | `app.support` | Uygulama › Destek | Süper yönetici, operasyon yöneticisi |
@@ -200,7 +196,6 @@ server/                Node.js (TypeScript, derleme yok), bağımlılıksız HTT
   domain/commission.ts Kural doğrulama, aşamalı hesaplama, iade ters kaydı, çakışma tespiti
   domain/statements.ts Hakediş: komisyon + dönemsel kurallar + maaş + garanti + düzeltme + devir
   domain/costs.ts      Tarife × kullanım, fatura mutabakatı, tekrarlanan giderler
-  domain/lucky.ts      Olasılık tabloları, doğrulama, sunucu çekilişi, ekonomik analiz
   domain/reports.ts    Gelir tablosu, nakit, yükümlülük, birim ekonomi, kalem raporları
   domain/alerts.ts     Eşik kontrolleri
   domain/simulation.ts Senaryo ve başa baş
@@ -223,7 +218,6 @@ tests/                 node:test
 - Hakediş ve ödeme: payout_statements, statement_lines, payout_adjustments, payouts
 - Servis maliyetleri: service_providers, cost_tariffs, service_usage_records, service_invoices, reconciliations
 - Katalog ve PK: catalog_items, pk_events
-- Lucky Gift: lucky_gift_configurations, lucky_gift_config_versions, lucky_gift_results
 - Gider: expense_categories, expense_records
 - Nakit, bütçe ve tahmin: cash_accounts, cash_snapshots, budgets, forecasts
 - Uyarılar: alert_rules, alerts
@@ -270,7 +264,6 @@ Veri büyüdüğünde PostgreSQL'e geçmek mümkündür. Bunun için `db.ts` ve 
 
 - Her kaynak tek bir kalemde sayılır.
 - Komisyonlar defterden alınır. Hakediş satırlarından yalnız komisyon dışı kalemler eklenir.
-- Lucky ödül jetonu gider sayılmaz, yalnız bilgi olarak gösterilir. Ekonomik maliyet, harcandıklarında oluşan yayıncı payında görünür.
 
 **Eksik veri:**
 
@@ -281,8 +274,8 @@ Veri büyüdüğünde PostgreSQL'e geçmek mümkündür. Bunun için `db.ts` ve 
 
 **Değiştirilemez kayıtlar:**
 
-- Defter, komisyon dağılımı, Lucky sonucu, ödeme ve düzeltme kayıtları ile denetim kaydı veritabanı tetikleyicileriyle korunur: `UPDATE` ve `DELETE` reddedilir.
-- Taslak dışındaki kural ve Lucky sürümleri değiştirilemez.
+- Defter, komisyon dağılımı, ödeme ve düzeltme kayıtları ile denetim kaydı veritabanı tetikleyicileriyle korunur: `UPDATE` ve `DELETE` reddedilir.
+- Taslak dışındaki kural sürümleri değiştirilemez.
 - Onaylı hakediş satırları donar.
 
 **Kimlik doğrulama ve oturum:**
@@ -294,7 +287,7 @@ Veri büyüdüğünde PostgreSQL'e geçmek mümkündür. Bunun için `db.ts` ve 
 
 **Yetki ve görev ayrılığı:**
 
-- Kural yürürlüğü, dönem kapatma ve Lucky tablosu ikinci bir yetkilinin onayıyla uygulanır. Hesaplayan kişi hakedişi onaylayamaz.
+- Kural yürürlüğü ve dönem kapatma ikinci bir yetkilinin onayıyla uygulanır. Hesaplayan kişi hakedişi onaylayamaz.
 - Ajans kullanıcıları yalnız kendi ajansını ve yayıncılarını görür; bu kısıt sunucuda uygulanır.
 
 **API anahtarları ve dışa aktarma:**
@@ -312,7 +305,7 @@ Veri büyüdüğünde PostgreSQL'e geçmek mümkündür. Bunun için `db.ts` ve 
 | 4 | Geçmiş işlemler eski sürümle | ✔ Her pay sürüm ve izle saklanır (test) |
 | 5–6 | Ajans/BD/yayıncı hakedişi; maaş, garanti, prim | ✔ (test: `statements.test.ts`) |
 | 7 | Servis maliyeti manuel/otomatik | ✔ Manuel, CSV ve API (`usage` olayı). Sağlayıcıların kendi API'lerinden otomatik çekme henüz yok. |
-| 8–11 | Oyun/hediye/PK/Lucky ayrı; gelir–gider–tahakkuk–nakit ayrımı; kullanıcı ve servis başı maliyet; fatura mutabakatı | ✔ |
+| 8–11 | Oyun/hediye/PK ayrı; gelir–gider–tahakkuk–nakit ayrımı; kullanıcı ve servis başı maliyet; fatura mutabakatı | ✔ |
 | 12 | Eksik veri, API hatası ve tahminin görünmesi | ✔ Veri kalitesi paneli, "tahmini/veri yok" etiketleri |
 | 13 | Uyarılar | ✔ Panelde. E-posta gönderimi için SMTP henüz yok. |
 | 14 | Geçmiş kayıtlar iz bırakmadan değiştirilemez | ✔ Tetikleyiciler ve hash zinciri (test) |

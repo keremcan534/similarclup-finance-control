@@ -14,7 +14,6 @@ import { FINANCIAL_TX_TYPES, PERIOD_VARIABLES, TX_VARIABLES, WALLET_TX_TYPES, fi
 import { cancelExpense, generateRecurring, payExpense, reconcileInvoice, serviceCosts } from './domain/costs.ts';
 import { decide, requestAction, requestPeriodClose, requestRuleActivation, retireRule } from './domain/governance.ts';
 import { EVENT_TYPES, ingestEvent, ingestEvents, reverseTransaction } from './domain/ledger.ts';
-import { createLuckyVersion, drawLucky, expectedMultiplier, luckyAnalysis } from './domain/lucky.ts';
 import { agencyContribution, catalogReport, dailySeries, drill, summary, unitEconomics } from './domain/reports.ts';
 import { PRESET_USERS, SIM_INPUTS, runSimulation } from './domain/simulation.ts';
 import { addAdjustment, approveStatement, calculateAll, calculateStatement, cancelStatement, partyFinance, recordPayout, setDispute, type PartyType } from './domain/statements.ts';
@@ -409,26 +408,6 @@ export function buildRouter(cfg: AppConfig) {
     },
     { public: true },
   );
-  r.post(
-    '/api/ingest/lucky/draw',
-    (req, ctx) => {
-      if (!ctx.integration) throw new HttpError(401, 'Geçerli X-Api-Key gerekli', 'unauthenticated');
-      const code = reqStr(req.body?.config_code, 'config_code', 100);
-      const user = reqStr(req.body?.user_ref, 'user_ref', 100);
-      const key = reqStr(req.body?.idempotency_key, 'idempotency_key', 200);
-      const prev = ctx.db.get('SELECT * FROM lucky_gift_results WHERE idempotency_key = ?', key);
-      if (prev) return { duplicate: true, ...prev };
-      const d = drawLucky(ctx, code, user);
-      const res = ingestEvent(
-        ctx,
-        { type: 'lucky', idempotency_key: key, config_code: code, version: d.version, user_ref: user, publisher_ref: req.body?.publisher_ref, spent_coins: ctx.db.value('SELECT gift_cost_coins FROM lucky_gift_config_versions v JOIN lucky_gift_configurations c ON c.id = v.config_id WHERE c.code = ? AND v.version = ?', code, d.version), random_value: d.random_value, multiplier: d.multiplier, reward_coins: d.reward_coins, capped_by: d.capped_by, occurred_at: ctx.now().toISOString() },
-        'api',
-      );
-      if (res.status === 'error') throw bad(res.error!, res.details);
-      return { duplicate: false, ...d };
-    },
-    { public: true },
-  );
   r.post('/api/import/csv', (req, ctx) => {
     const kind = oneOf(req.body?.kind, 'kind', ['events', 'usage', 'expenses', 'publishers'] as const);
     need(ctx, kind === 'expenses' ? 'expenses.edit' : kind === 'usage' ? 'costs.edit' : 'ledger.write');
@@ -591,7 +570,7 @@ export function buildRouter(cfg: AppConfig) {
 
   // ---- approvals ---------------------------------------------------------------------------
   r.get('/api/approvals', (req, ctx) => {
-    if (!['rules.activate', 'periods.close', 'lucky.edit', 'rules.edit'].some((p) => can(ctx, p))) need(ctx, 'rules.activate');
+    if (!['rules.activate', 'periods.close', 'rules.edit'].some((p) => can(ctx, p))) need(ctx, 'rules.activate');
     const status = req.query.get('status') ?? 'pending';
     return {
       rows: ctx.db.all(
@@ -950,46 +929,6 @@ export function buildRouter(cfg: AppConfig) {
     return { rows: ctx.db.all('SELECT * FROM reconciliations ORDER BY id DESC LIMIT 500') };
   });
 
-  // ---- Lucky Gift --------------------------------------------------------------------------
-  r.get('/api/lucky', (_req, ctx) => {
-    need(ctx, 'lucky.view');
-    return {
-      rows: ctx.db.all('SELECT * FROM lucky_gift_configurations ORDER BY code').map((c) => ({
-        ...c,
-        versions: ctx.db.all('SELECT * FROM lucky_gift_config_versions WHERE config_id = ? ORDER BY version DESC', c.id).map((v) => {
-          const odds = JSON.parse(v.odds);
-          return { ...v, odds, expected_multiplier: fmt(expectedMultiplier(odds), 6) };
-        }),
-      })),
-    };
-  });
-  r.post('/api/lucky/:code/versions', (req, ctx) => {
-    need(ctx, 'lucky.edit');
-    return createLuckyVersion(ctx, reqStr(req.params.code, 'code', 60).toUpperCase(), req.body ?? {});
-  });
-  r.post('/api/lucky/versions/:id/activate', (req, ctx) => {
-    need(ctx, 'lucky.edit');
-    const v = ctx.db.get('SELECT v.*, c.code FROM lucky_gift_config_versions v JOIN lucky_gift_configurations c ON c.id = v.config_id WHERE v.id = ?', Number(req.params.id));
-    if (!v) throw notFound('Lucky sürümü');
-    if (v.status !== 'draft') throw conflict('Yalnız taslak sürüm yürürlüğe alınabilir');
-    return requestAction(ctx, 'lucky.activate', 'lucky_gift_config_versions', v.id, { version_id: v.id }, `${v.code} v${v.version} olasılık tablosu yürürlüğe alınsın`);
-  });
-  r.get('/api/lucky/analysis', (req, ctx) => {
-    need(ctx, 'lucky.view');
-    const { from, to } = range(req, ctx);
-    return { rows: luckyAnalysis(ctx.db, from, to + 'T23:59:59.999Z') };
-  });
-  r.get('/api/lucky/results', (req, ctx) => {
-    need(ctx, 'lucky.view');
-    const { limit, offset } = page(req);
-    return {
-      rows: ctx.db.all(
-        `SELECT r.*, c.code, v.version FROM lucky_gift_results r JOIN lucky_gift_config_versions v ON v.id = r.config_version_id JOIN lucky_gift_configurations c ON c.id = v.config_id
-          ORDER BY r.id DESC LIMIT ${limit} OFFSET ${offset}`,
-      ),
-    };
-  });
-
   // ---- expenses --------------------------------------------------------------------------
   r.get('/api/expenses', (req, ctx) => {
     need(ctx, 'expenses.view');
@@ -1049,7 +988,6 @@ export function buildRouter(cfg: AppConfig) {
     agencies: (ctx, from, to) => agencyContribution(ctx.db, from, to, agencyScope(ctx)),
     unit: (ctx, from, to) => unitEconomics(ctx.db, from, to),
     catalog: (ctx, from, to) => catalogReport(ctx.db, from, to),
-    lucky: (ctx, from, to) => ({ rows: luckyAnalysis(ctx.db, from, to + 'T23:59:59.999Z') }),
     series: (ctx, from, to) => dailySeries(ctx.db, from, to),
     bds: (ctx, from, to) => ({
       rows: ctx.db.all("SELECT id FROM business_developers WHERE status = 'active'").map((b) => {

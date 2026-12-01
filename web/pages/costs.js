@@ -273,7 +273,7 @@ export function Catalog() {
       ]}
       fields=${[
         { name: 'kind', label: 'Tür', type: 'select', options: [['game', 'Oyun'], ['gift', 'Hediye'], ['emoji', 'Emoji'], ['animation', 'Animasyon']], required: true },
-        { name: 'code', label: 'Kod (Similar Club öğe kodu)', required: true, immutable: true, hint: 'Oyun: slot, jackpot, olympus, fish, rocket, super777, jungle, goldtree, foodwheel, magiccard, pinata, ruzgar-gulu… · Hediye: hediyenin kimliği (örn. g4) · Mağaza eşyası: ürün kodu' },
+        { name: 'code', label: 'Kod (Similar Club öğe kodu)', required: true, immutable: true, hint: 'Oyun: API oyununun kimliği · Hediye: hediyenin kimliği (örn. g4) · Mağaza eşyası: ürün kodu' },
         { name: 'name', label: 'Ad', required: true },
         { name: 'provider', label: 'Sağlayıcı' },
         { name: 'coin_price', label: 'Jeton fiyatı', type: 'number', def: '0' },

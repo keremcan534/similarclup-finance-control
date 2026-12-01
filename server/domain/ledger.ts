@@ -9,10 +9,9 @@ import { actorId, audit, currency, setting, type Ctx } from '../context.ts';
 import { HttpError, bad, conflict, datetime, int, notFound, reqStr, str } from '../lib/http.ts';
 import { dec, divRound, fromMinor, mul, parseMinor, pctOf, toMinor } from '../lib/money.ts';
 import { applyCommissions, reverseCommissions } from './commission.ts';
-import { recordLuckyResult } from './lucky.ts';
 import { bookingDate, channelFeeVersion, convertMinor, taxConfig, unitValuation } from './rates.ts';
 
-export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'call', 'game', 'lucky', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend'] as const;
+export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'call', 'game', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend'] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 export type EventResult = { key: string; status: 'created' | 'duplicate' | 'error'; ids?: number[]; error?: string; details?: unknown };
 
@@ -273,41 +272,6 @@ function grant(ctx: Ctx, e: any, b: Base, type: 'bonus_grant' | 'promotion' | 'c
   return [id];
 }
 
-function lucky(ctx: Ctx, e: any, b: Base): number[] {
-  const { db } = ctx;
-  const r = recordLuckyResult(ctx, {
-    key: b.key,
-    config_code: reqStr(e.config_code, 'config_code', 100),
-    version: int(e.version, 'version', { min: 1 }),
-    user_ref: reqStr(e.user_ref, 'user_ref', 100),
-    spent_coins: coins(e.spent_coins, 'spent_coins'),
-    random_value: reqStr(e.random_value, 'random_value', 40),
-    multiplier: reqStr(e.multiplier, 'multiplier', 20),
-    reward_coins: coins(e.reward_coins, 'reward_coins'),
-    occurred_at: b.occurred_at,
-    source: b.source,
-    capped_by: str(e.capped_by, 'capped_by', { max: 20 }),
-  });
-  const unit = setting(db, 'coin_unit');
-  const pub = e.publisher_ref ? publisherFor(ctx, String(e.publisher_ref)) : null;
-  const spend = insertWallet(db, b, {
-    key: `${b.key}:spend`,
-    type: 'lucky_spend',
-    user_ref: e.user_ref,
-    publisher_id: pub?.id ?? null,
-    agency_id: pub?.agency_id ?? null,
-    unit,
-    units: -r.spent_coins,
-    item_ref: e.config_code,
-    meta: { lucky_result_id: r.id },
-  });
-  const ids = [spend];
-  if (r.reward_coins > 0)
-    ids.push(insertWallet(db, b, { key: `${b.key}:reward`, type: 'lucky_reward', user_ref: e.user_ref, unit, units: r.reward_coins, item_ref: e.config_code, meta: { lucky_result_id: r.id } }));
-  applyCommissions(db, 'wallet', spend);
-  return ids;
-}
-
 function usage(ctx: Ctx, e: any, b: Base): number[] {
   const { db } = ctx;
   const p = db.get('SELECT id FROM service_providers WHERE code = ?', reqStr(e.provider_code, 'provider_code', 100));
@@ -362,7 +326,7 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
     const { db } = ctx;
     if (type === 'publisher') return { key, status: 'created', ids: db.tx(() => publisherEvent(ctx, e)) };
     const table = ['purchase', 'refund', 'chargeback'].includes(type) ? 'financial_transactions' : 'wallet_transactions';
-    const probeKey = { gift: `${key}:send`, call: `${key}:charge`, game: `${key}:entry`, lucky: `${key}:spend` }[type as string] ?? key;
+    const probeKey = { gift: `${key}:send`, call: `${key}:charge`, game: `${key}:entry` }[type as string] ?? key;
     if (type !== 'usage') {
       const dup = existing(db, table, probeKey, hash);
       if (dup) return { key, status: 'duplicate', ids: [dup.id] };
@@ -383,8 +347,6 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
           return call(ctx, e, b);
         case 'game':
           return game(ctx, e, b);
-        case 'lucky':
-          return lucky(ctx, e, b);
         case 'bonus_grant':
         case 'promotion':
         case 'coin_spend':

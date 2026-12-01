@@ -5,7 +5,6 @@ import { currency, setting, today, type Ctx } from '../context.ts';
 import { bad } from '../lib/http.ts';
 import { dec, fmt, fromMinor, isDecString, toMinor } from '../lib/money.ts';
 import { monthEnd, monthStart } from './costs.ts';
-import { luckyAnalysis } from './lucky.ts';
 import { summary } from './reports.ts';
 
 export const ALERT_KINDS: Record<string, { label: string; params: string[]; action: string }> = {
@@ -20,7 +19,6 @@ export const ALERT_KINDS: Record<string, { label: string; params: string[]; acti
   commission_over_limit: { label: 'Komisyon toplamı dağıtılabilir tutarı aşıyor', params: [], action: 'Komisyon kurallarının toplam oranını düzeltin, sonra yeniden hesaplayın' },
   integration_down: { label: 'Entegrasyon bağlantısı koptu', params: ['hours'], action: 'Entegrasyon ayarlarını ve sağlayıcı durumunu kontrol edin' },
   invoice_mismatch: { label: 'Fatura ile sistem hesabı farkı', params: ['percent'], action: 'Kullanım kayıtlarını ve tarifeyi faturayla karşılaştırın' },
-  lucky_reserve: { label: 'Lucky Gift ödül rezervi azaldı', params: [], action: 'Ödül bütçesini artırın veya olasılık tablosunu gözden geçirin' },
   unusual_coin_movement: { label: 'Olağandışı jeton hareketi', params: ['units'], action: 'İşlemi ve kullanıcıyı inceleyin' },
   inconsistent_balance: { label: 'Tutarsız bakiye / çözülmemiş hesaplama', params: [], action: 'Hesaplama sorunlarını çözün' },
   negative_result: { label: 'Negatif işletme sonucu', params: [], action: 'Gelir-gider raporunu inceleyin' },
@@ -120,18 +118,10 @@ function evaluateRule(db: Db, r: any, day: string, cache: { month?: ReturnType<t
         .all("SELECT * FROM reconciliations WHERE status = 'difference' AND kind = 'service_invoice'")
         .filter((r2) => r2.system_minor === 0 || Math.abs(r2.difference_minor) * 100 > Math.abs(r2.system_minor) * Number(p.percent))
         .map((r2) => ({ message: `${r2.ref} (${r2.period}) fatura farkı ${fmt(fromMinor(r2.difference_minor, currency(db, r2.currency).decimals))} ${r2.currency}`, ref: r2.ref, key: `rec:${r2.id}` }));
-    case 'lucky_reserve':
-      return luckyAnalysis(db, '0000-01-01', '9999-12-31')
-        .filter((l) => l.reserve_warning)
-        .map((l) => ({ message: `${l.name} v${l.version}: kalan ödül bütçesi ${l.reserve_left} jeton, rezerv ${l.reserve_coins}`, ref: `lucky:${l.code}`, key: `${l.code}:${l.version}` }));
     case 'unusual_coin_movement': {
       const units = Number(p.units);
       const big = db.all('SELECT id, type, user_ref, units FROM wallet_transactions WHERE booked_on = ? AND ABS(units) >= ? ORDER BY ABS(units) DESC LIMIT 20', day, units);
-      const odd = luckyAnalysis(db, day, day + 'T23:59:59.999Z').flatMap((l) => l.distribution.filter((d) => d.unusual && d.count >= 5).map((d) => ({ l, d })));
-      return [
-        ...big.map((b) => ({ message: `${b.type} işleminde ${b.units} jeton (kullanıcı ${b.user_ref ?? '-'})`, ref: `wallet:${b.id}`, key: `w:${b.id}` })),
-        ...odd.map(({ l, d }) => ({ message: `${l.name}: ${d.multiplier}x çarpanı beklenenden sapmalı (${d.count} / beklenen ${d.expected_count}, z=${d.z})`, ref: `lucky:${l.code}`, key: `lz:${l.code}:${d.multiplier}:${day}` })),
-      ];
+      return big.map((b) => ({ message: `${b.type} işleminde ${b.units} jeton (kullanıcı ${b.user_ref ?? '-'})`, ref: `wallet:${b.id}`, key: `w:${b.id}` }));
     }
     case 'inconsistent_balance': {
       const issues = db.value<number>("SELECT COUNT(*) FROM calculation_issues WHERE status = 'open'") ?? 0;

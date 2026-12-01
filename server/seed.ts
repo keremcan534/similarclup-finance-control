@@ -8,7 +8,6 @@ import { config } from './config.ts';
 import type { Ctx } from './context.ts';
 import { openDb } from './db.ts';
 import { ingestEvent } from './domain/ledger.ts';
-import { createLuckyVersion, activateLuckyVersion, drawLucky } from './domain/lucky.ts';
 import { approveStatement, calculateAll, recordPayout } from './domain/statements.ts';
 import { generateRecurring, payExpense, reconcileInvoice } from './domain/costs.ts';
 import { evaluateAlerts } from './domain/alerts.ts';
@@ -90,9 +89,9 @@ db.tx(() => {
     db.run("INSERT INTO commission_rule_versions (rule_id, version, config, valid_from, status, activated_by, activated_at) VALUES (?, 1, ?, ?, 'active', ?, ?)", id, JSON.stringify(c), twoMonthsAgo + 'T00:00:00.000Z', adminId, now.toISOString());
   };
   const base = { scope: 'transaction', tx_kind: 'wallet', currency: 'TRY', rounding: 'half_even', refund: 'reverse_proportional' };
-  rule('PUB_GIFT', 'Yayıncı hediye payı', 'publisher', { ...base, tx_types: ['gift_receive', 'lucky_spend'], beneficiary: { type: 'publisher', from: 'tx_publisher' }, base: 'coin_value', method: { type: 'percent', percent: '40' }, stage: 1 });
+  rule('PUB_GIFT', 'Yayıncı hediye payı', 'publisher', { ...base, tx_types: ['gift_receive'], beneficiary: { type: 'publisher', from: 'tx_publisher' }, base: 'coin_value', method: { type: 'percent', percent: '40' }, stage: 1 });
   rule('PUB_CALL', 'Yayıncı arama payı', 'publisher', { ...base, tx_types: ['call_earning'], beneficiary: { type: 'publisher', from: 'tx_publisher' }, base: 'coin_value', method: { type: 'percent', percent: '50' }, stage: 1 });
-  rule('AGENCY_STD', 'Ajans komisyonu', 'agency', { ...base, tx_types: ['gift_receive', 'call_earning', 'lucky_spend'], beneficiary: { type: 'agency', from: 'tx_agency' }, base: 'coin_value', method: { type: 'percent', percent: '10' }, stage: 1 });
+  rule('AGENCY_STD', 'Ajans komisyonu', 'agency', { ...base, tx_types: ['gift_receive', 'call_earning'], beneficiary: { type: 'agency', from: 'tx_agency' }, base: 'coin_value', method: { type: 'percent', percent: '10' }, stage: 1 });
   rule('BD_STD', 'BD komisyonu (kalan üzerinden)', 'bd', { ...base, tx_types: ['gift_receive', 'call_earning'], beneficiary: { type: 'bd', from: 'agency_bd' }, base: 'remaining', method: { type: 'percent', percent: '4' }, stage: 2 });
   rule('AGENCY_TIER', 'Ajans hedef primi', 'agency', { scope: 'period', party_type: 'agency', measure: 'eligible_revenue', method: { type: 'tiered', mode: 'whole', tiers: [{ from: '0', percent: '0' }, { from: '5000', percent: '2' }, { from: '20000', percent: '3' }] }, currency: 'TRY', rounding: 'half_even', line_kind: 'bonus' });
   rule('BD_NEW_AGENCY', 'BD yeni ajans primi', 'bd', { scope: 'period', party_type: 'bd', measure: 'new_agencies', method: { type: 'formula', expr: 'base * 2500' }, currency: 'TRY', rounding: 'half_even', line_kind: 'bonus' });
@@ -126,8 +125,6 @@ db.tx(() => {
   item('gift', 'ROSE', 'Gül', 10, 0, 0, 0, '0.001');
   item('gift', 'CAR', 'Spor araba (animasyon)', 2000, 0, 1500000, 0, '0.02', iso(25));
   item('gift', 'CROWN', 'Taç', 500, 250000, 0, 0, '0.005');
-  item('game', 'LUDO', 'Ludo', 0, 0, 0, 450000, '0.01');
-  item('game', 'SLOT', 'Casino slot (VIP2)', 0, 0, 0, 900000, '0.02');
   item('emoji', 'EMOJI_PACK1', 'Hareketli emoji paketi', 0, 120000, 0, 0, '0');
   db.run("INSERT INTO pk_events (code, name, kind, starts_at, ends_at, reward_type, reward_cost_minor, currency) VALUES ('PK-HAFTA', 'Haftalık takım PK', 'cross_room', ?, ?, 'Çerçeve + jeton', 350000, 'TRY')", day(9), day(8));
 
@@ -153,27 +150,6 @@ db.tx(() => {
   addUser('izleyici', 'Salt okunur (demo)', 'read_only', 'Salt okunur');
 });
 
-// Lucky Gift config (example odds; theoretical return 0.93).
-const lv = createLuckyVersion(ctx, 'CLOVER', {
-  name: 'Şans Yoncası (demo)',
-  gift_cost_coins: 100,
-  odds: [
-    { multiplier: '0', probability: '0.62' },
-    { multiplier: '1', probability: '0.25' },
-    { multiplier: '2', probability: '0.08' },
-    { multiplier: '5', probability: '0.04' },
-    { multiplier: '10', probability: '0.0085' },
-    { multiplier: '100', probability: '0.0015' },
-  ],
-  max_reward_coins: 10000,
-  daily_reward_limit_coins: 300000,
-  per_user_daily_limit_coins: 20000,
-  total_budget_coins: 2000000,
-  reserve_coins: 500000,
-});
-db.run("UPDATE lucky_gift_config_versions SET valid_from = ? WHERE id = ?", twoMonthsAgo + 'T00:00:00.000Z', lv.id);
-activateLuckyVersion({ ...ctx, now: () => new Date(twoMonthsAgo + 'T00:00:00.000Z') }, lv.id);
-
 // Events across the last ~55 days.
 const users = Array.from({ length: 140 }, (_, i) => `user${1000 + i}`);
 const publishers = Array.from({ length: 12 }, (_, i) => `u${100 + i}`);
@@ -195,7 +171,7 @@ for (let d = 55; d >= 0; d--) {
     const user = pick(users);
     ev({ type: 'purchase', idempotency_key: key, occurred_at: day(d, 8 + (b % 12)), user_ref: user, channel: ch, amount, currency: 'TRY', coins, product_ref: ref });
     if (rnd() < 0.03) ev({ type: 'refund', idempotency_key: `ref-${n}`, original_key: key, occurred_at: day(Math.max(d - 1, 0), 22), reason: 'Kullanıcı talebi (demo)' });
-    // Spend most of the coins as gifts, some on calls, games and Lucky.
+    // Spend most of the coins as gifts, some on calls.
     let left = coins;
     let g = 0;
     while (left >= 10 && g < 6) {
@@ -205,16 +181,6 @@ for (let d = 55; d >= 0; d--) {
       g++;
     }
     if (rnd() < 0.25) ev({ type: 'call', idempotency_key: `call-${n}`, occurred_at: day(d, 20), user_ref: user, publisher_ref: pick(publishers.slice(0, 6)), kind: rnd() < 0.4 ? 'video' : 'voice', minutes: String(3 + Math.floor(rnd() * 25)), coins: 150 });
-    if (rnd() < 0.2) ev({ type: 'game', idempotency_key: `game-${n}`, occurred_at: day(d, 21), user_ref: user, game_ref: pick(['LUDO', 'SLOT']), entry_coins: 50, payout_coins: rnd() < 0.4 ? 90 : 0 });
-  }
-  for (let l = 0; l < 6; l++) {
-    // Draw with the platform's own engine, then record — the same path an integration uses.
-    const at = day(d, 10 + l);
-    const lctx = { ...ctx, now: () => new Date(at) };
-    const player = pick(users);
-    ev({ type: 'purchase', idempotency_key: `ord-lucky-${d}-${l}`, occurred_at: at, user_ref: player, channel: 'google', amount: '10.00', currency: 'TRY', coins: 100, product_ref: 'pack_100' });
-    const r = drawLucky(lctx, 'CLOVER', player);
-    ev({ type: 'lucky', idempotency_key: `lucky-${d}-${l}`, occurred_at: at, config_code: 'CLOVER', user_ref: player, publisher_ref: pick(publishers), spent_coins: 100, random_value: r.random_value, multiplier: r.multiplier, reward_coins: r.reward_coins, capped_by: r.capped_by });
   }
   if (d % 7 === 0) ev({ type: 'bonus_grant', idempotency_key: `bonus-${d}`, occurred_at: day(d, 7), user_ref: pick(users), coins: 200, campaign_ref: 'giris-odulu' });
 }

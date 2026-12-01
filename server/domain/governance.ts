@@ -3,14 +3,12 @@
 import { actorId, audit, need, setting, today, type Ctx } from '../context.ts';
 import { bad, conflict, forbidden, notFound } from '../lib/http.ts';
 import { findConflicts, type RuleConfig } from './commission.ts';
-import { activateLuckyVersion } from './lucky.ts';
 
 type Handler = { perm: string; run: (ctx: Ctx, payload: any) => unknown };
 
 const HANDLERS: Record<string, Handler> = {
   'rule.activate': { perm: 'rules.activate', run: (ctx, p) => activateRuleVersion(ctx, p.version_id, p.valid_from) },
   'period.close': { perm: 'periods.close', run: (ctx, p) => closePeriod(ctx, p.period_id) },
-  'lucky.activate': { perm: 'lucky.edit', run: (ctx, p) => activateLuckyVersion(ctx, p.version_id) },
 };
 
 /**
