@@ -74,6 +74,13 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Seviyeler ve VIP (the app's levels-admin.mjs): every system's settings, the change preview, saving (a drop asks
   // for a confirm first), back to today's values, the level drops.
   // Oda roketi (the app's room-rocket.mjs): on / off, the levels' goals and prizes, the last launches.
+  // API oyunları (the app's game-providers.mjs): providers (a new one's secret answered once), their games, on/off,
+  // a new secret, the report. Not in any role by default: the super admin gives it (chance games, coins).
+  ['GET', '/api/admin/games', 'app.games'],
+  ['POST', '/api/admin/games/provider', 'app.games'],
+  ['POST', '/api/admin/games/provider/secret', 'app.games'],
+  ['POST', '/api/admin/games/game', 'app.games'],
+  ['GET', '/api/admin/games/report', 'app.games'],
   ['GET', '/api/admin/rocket', 'app.rocket'],
   ['POST', '/api/admin/rocket/config', 'app.rocket'],
   ['POST', '/api/admin/rocket/video', 'app.rocket'],
