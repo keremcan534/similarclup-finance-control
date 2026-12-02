@@ -398,16 +398,44 @@ function RoomPictures({ room, onClose }) {
 const T_STATUS = [
   ['waiting', 'Bekleyen'],
   ['answered', 'Yanıtlandı'],
+  ['ai', 'Yapay zekâ yanıtladı'],
   ['closed', 'Kapalı'],
 ];
 const T_BADGE = { open: ['pending', 'Açık'], reopened: ['pending', 'Yeniden açıldı'], answered: ['acknowledged', 'Yanıtlandı'], closed: ['resolved', 'Çözüldü'] };
 const ticketTitle = (t) => `${t.number} · ${t.feedback ? 'Geri bildirim' : t.category}`;
 
+const usd = (n) => `${Number(n ?? 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+/** Why Destek's AI answers or doesn't now (the app's support-ai.mjs). */
+export function aiState(a) {
+  if (!a.on) return ['Kapalı', 'Açmak için: Canlı ayarlar › Destek › “Destek: yapay zekâ yanıtı” = 1.'];
+  if (!a.key) return ['Anahtar yok', 'Açık ama sunucuda ANTHROPIC_API_KEY yok; talepler personele kalıyor.'];
+  if (a.totalFull) return ['Durdu', 'Toplam sınır doldu. Kendiliğinden açılmaz; talepler personele kalıyor.'];
+  if (a.dayFull) return ['Durdu', 'Bugünkü sınır doldu, yarın sürer; talepler personele kalıyor.'];
+  if (a.busy) return ['Kısa ara', 'Sağlayıcı yoğun; bir dakika içinde sürer.'];
+  if (a.pausedUntil) return ['Çalışmıyor', `Anahtar, kredi ya da sağlayıcı sorunu. ${dateTimeTr(a.pausedUntil)} sonrası yeniden denenir; talepler personele kalıyor.`];
+  return ['Çalışıyor', 'Genel soruları yanıtlıyor; para, ceza, şikâyet ve hesap sorunları personele kalıyor.'];
+}
+/** Destek's AI in one card; nothing when the app's server doesn't have it yet. */
+function AiCard() {
+  const ai = useApi('/api/app/support/ai');
+  const a = ai.data;
+  if (!a) return null;
+  const [word, why] = aiState(a);
+  const w = a.week ?? {};
+  const failed = (w.error ?? 0) + (w.unknown ?? 0);
+  return html`<${Card} title=${`Yapay zekâ · ${word}`}>
+    <p class="muted">${why}</p>
+    <p>Harcama: bugün <strong>${usd(a.todayUsd)}</strong> / ${usd(a.dailyUsd)} · toplam <strong>${usd(a.spentUsd)}</strong> / ${usd(a.totalUsd)}</p>
+    <p>Son 7 gün: ${num(w.answer ?? 0)} yanıt · ${num((w.staff ?? 0) + (w.refused ?? 0) + (w.late ?? 0))} personele bırakıldı · ${num(failed)} hata</p>
+  </${Card}>`;
+}
+
 export function AppSupport() {
   const [status, setStatus] = useState('waiting');
   const list = useApi(`/api/app/support?status=${status}`);
   const [open, setOpen] = useState(null);
-  return html`<${Page} title="Destek" subtitle="Kullanıcıların Destek'ten açtığı talepler: yazışma, fotoğraflar, yanıt (kişiye bildirim gider), kapatma ve yeniden açma. Kişi yanıtı “Destek” adıyla görür.">
+  return html`<${Page} title="Destek" subtitle="Kullanıcıların Destek'ten açtığı talepler: yazışma, fotoğraflar, yanıt (kişiye bildirim gider), kapatma ve yeniden açma. Kişi yanıtı “Destek” adıyla görür; yapay zekânın yanıtı kişiye öyle yazılır.">
+    <${AiCard} />
     <${Chips} value=${status} options=${T_STATUS.map(([k, l]) => [k, k === 'waiting' && list.data?.waiting ? `${l} (${list.data.waiting})` : l])} onChange=${setStatus} />
     <${Loading} state=${list}>${(d) => html`<${Table}
       empty=${status === 'waiting' ? 'Bekleyen talep yok' : 'Bu listede talep yok'}
@@ -415,7 +443,7 @@ export function AppSupport() {
       columns=${[
         { key: 'number', label: 'Talep', render: (t) => html`<strong>${ticketTitle(t)}</strong><br /><small class="muted">${dateTimeTr(t.createdAt)}</small>` },
         { key: 'user', label: 'Kişi', render: (t) => html`${t.user.name}${t.user.username ? html` <span class="muted">@${t.user.username}</span>` : ''}` },
-        { key: 'last', label: 'Son yazılan', render: (t) => (t.last ? html`<small class="muted">${t.last.from === 'support' ? 'Destek' : 'Kişi'}</small><br />${cut(t.last.text)}` : cut(t.text)) },
+        { key: 'last', label: 'Son yazılan', render: (t) => (t.last ? html`<small class="muted">${t.last.ai ? 'Yapay zekâ' : t.last.from === 'support' ? 'Destek' : 'Kişi'}</small><br />${cut(t.last.text)}` : cut(t.text)) },
         { key: 'lines', label: 'Mesaj', align: 'right', render: (t) => num(t.lines + 1) },
         { key: 'updatedAt', label: 'Güncellendi', render: (t) => dateTimeTr(t.updatedAt) },
         { key: 'status', label: 'Durum', render: (t) => html`<${Badge} s=${T_BADGE[t.status]?.[0]} label=${T_BADGE[t.status]?.[1] ?? t.status} />` },
@@ -451,7 +479,7 @@ function Ticket({ id, onClose, onChanged }) {
     <${Loading} state=${t}>${({ ticket: k }) => html`
       <p>
         <strong>${k.user.name}</strong>${k.user.username ? html` <span class="muted">@${k.user.username}</span>` : ''} · üye ${dateTimeTr(k.user.since)} ·
-        <${Badge} s=${T_BADGE[k.status]?.[0]} label=${T_BADGE[k.status]?.[1] ?? k.status} />${k.closedBy ? html` <small class="muted">kapatan ${k.closedBy}</small>` : ''}
+        <${Badge} s=${T_BADGE[k.status]?.[0]} label=${T_BADGE[k.status]?.[1] ?? k.status} />${k.ai && k.human && (k.status === 'open' || k.status === 'reopened') ? html` <small class="muted">yetkili bekliyor</small>` : ''}${k.closedBy ? html` <small class="muted">kapatan ${k.closedBy}</small>` : ''}
       </p>
       <div class="stack">
         <${Card} title=${`${dateTimeTr(k.createdAt)} · talep`}>
@@ -459,7 +487,7 @@ function Ticket({ id, onClose, onChanged }) {
           ${k.photos?.length > 0 && html`<div class="row gap wrap">${k.photos.map((p) => html`<${Pic} src=${p} size=${120} />`)}</div>`}
         </${Card}>
         ${k.messages.map(
-          (m) => html`<${Card} title=${`${dateTimeTr(m.createdAt)} · ${m.from === 'support' ? `Destek${m.by ? ` (${m.by.name})` : ''}` : k.user.name}`} class=${m.from === 'support' ? 'support-line' : ''}>
+          (m) => html`<${Card} title=${`${dateTimeTr(m.createdAt)} · ${m.ai ? 'Yapay zekâ yanıtı' : m.from === 'support' ? `Destek${m.by ? ` (${m.by.name})` : ''}` : k.user.name}`} class=${m.from === 'support' ? 'support-line' : ''}>
             <p style="white-space:pre-wrap">${m.text}</p>
           </${Card}>`,
         )}
