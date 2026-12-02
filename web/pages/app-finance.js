@@ -3,6 +3,7 @@
 // never send money: the money goes from the bank, the page records it. İadeler takes back a store purchase's coins;
 // Canlı ayarlar changes what the app does at once, for everyone.
 import { Badge, Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, html, num, personOf, post, showError, toast, useApi, useApp, usePrompt, useState } from '../lib.js';
+import { banRefused, forced, payoutBan } from '../agency-money.js';
 
 const usd = (n) => `$${num(n, 2)}`;
 const tlText = (n) => `${num(n, 2)} TL`;
@@ -24,11 +25,43 @@ const W_STATUS = [
   ['cancelled', 'İptal'],
   ['all', 'Tümü'],
 ];
+/**
+ * What staff must see before paying a request (the app's withdraw.mjs, Dec 2026); `block`: the app refuses Ödemeye
+ * başla without a written reason. Fields an older app doesn't send are simply missing.
+ */
+export function payoutWarnings(w) {
+  const out = [];
+  if (w.banned) out.push({ block: true, text: `Hesap banlı: ${w.banned.reason ?? 'ban'}${w.banned.until ? ` (${dateTimeTr(w.banned.until)} tarihine kadar)` : ' (süresiz)'}` });
+  if (w.cashOut && w.cashOut.allowed === false) out.push({ block: true, text: `Şu an para çekemez: ${w.cashOut.why ?? w.cashOut.code}` });
+  if (w.holderMatchesId === false) out.push({ text: `Hesap sahibi kimlikteki adla tutmuyor${w.idName ? ` (kimlikte: ${w.idName})` : ''}` });
+  if (w.newPayoutAccount && w.status === 'pending') out.push({ text: 'Bu hesaba ilk kez ödeme' });
+  if (w.unrecoveredDiamonds > 0) out.push({ text: `İade edilen satın almalardan ${num(w.unrecoveredDiamonds)} elmas geri alınamadı` });
+  else if (w.refundedDiamonds > 0) out.push({ text: `İade edilen satın almalardan ${num(w.refundedDiamonds)} elmas hediye almış (geri alındı)` });
+  return out;
+}
+
 export function AppWithdrawals() {
   const { can } = useApp();
   const [status, setStatus] = useState('pending');
   const list = useApi(`/api/app/withdrawals?status=${status}`);
   const [ask, prompt] = usePrompt();
+  // Ödemeye başla (the app's withdraw.mjs, Dec 2026): the request is locked before the money leaves the bank, so the
+  // person can't cancel it and get the diamonds back meanwhile, and nobody else on staff starts it too. The app checks
+  // the person again (ban, may they cash out now); past a warning it goes on only with a written reason (force).
+  const start = async (w) => {
+    const warn = payoutWarnings(w).filter((x) => x.block);
+    if (warn.length) {
+      const v = await ask('Yine de ödemeye başla', {
+        text: `${warn.map((x) => x.text).join(' · ')}. Parayı yine de gönderecekseniz nedenini yazın (kayda geçer). Talep kilitlenir; ${w.user.name} artık iptal edemez.`,
+        label: 'Neden',
+        ok: 'Yine de ödemeye başla',
+      });
+      if (v) done(list, 'Ödemeye alındı; şimdi parayı gönderin')(await act(() => post('/api/app/withdrawals/start', { id: w.id, force: true, note: v.reason })));
+      return;
+    }
+    if (!confirm(`Talep kilitlenir: ${w.user.name} artık iptal edemez, başka bir yetkili de ödemeye alamaz. Sonra ${tlText(w.tlNow)} tutarını bankadan gönderip Ödendi'ye basın. Devam edilsin mi?`)) return;
+    done(list, 'Ödemeye alındı; şimdi parayı gönderin')(await act(() => post('/api/app/withdrawals/start', { id: w.id })));
+  };
   // The TL to send at the payout rate the list was read with; the decision sends that rate back, and a rate changed
   // meanwhile is refused (nothing marked) so the new amount is seen first.
   const paid = async (w) => {
@@ -38,11 +71,24 @@ export function AppWithdrawals() {
     done(list, 'Ödendi olarak işaretlendi')(await act(() => post('/api/app/withdrawals/decide', { id: w.id, approve: true, note: '', payUsdTry: rate })));
     list.reload();
   };
+  // A request someone else on staff started may already be paid: the app refuses it (409); rejecting it anyway is a
+  // second, explicit confirmation (force).
   const reject = async (w) => {
-    const v = await ask('Talebi reddet', { text: `${num(w.diamonds)} elmas ${w.user.name} hesabına geri döner. Yazdığınız neden kişiye gösterilir.`, label: 'Neden', ok: 'Reddet' });
-    if (v) done(list, 'Reddedildi; elmaslar geri döndü')(await act(() => post('/api/app/withdrawals/decide', { id: w.id, approve: false, note: v.reason })));
+    const by = w.processingBy ? ` ${w.processingBy.name ?? 'Bir yetkili'} bu talebi ödemeye aldı: para gönderildiyse reddetmeyin.` : '';
+    const v = await ask('Talebi reddet', { text: `${num(w.diamonds)} elmas ${w.user.name} hesabına geri döner. Yazdığınız neden kişiye gösterilir.${by}`, label: 'Neden', ok: 'Reddet' });
+    if (!v) return;
+    const body = { id: w.id, approve: false, note: v.reason };
+    try {
+      await post('/api/app/withdrawals/decide', body);
+    } catch (e) {
+      if (!(e.status === 409 && w.processing)) return showError(e);
+      if (!confirm(`${e.message}\n\nPara gönderilmediğinden eminseniz yine de reddedin.`)) return;
+      if (!(await act(() => post('/api/app/withdrawals/decide', { ...body, force: true })))) return;
+    }
+    toast('Reddedildi; elmaslar geri döndü');
+    list.reload();
   };
-  return html`<${Page} title="Para çekme" subtitle="Yayıncıların elmas → para talepleri. Para bu panelden gönderilmez: bankadan gönderilip burada işaretlenir. Reddedilen talebin elmasları kişiye geri döner. Kişi kendi talebine karar veremez.">
+  return html`<${Page} title="Para çekme" subtitle="Yayıncıların elmas → para talepleri. Para bu panelden gönderilmez: önce Ödemeye başla (talep kilitlenir, kişi iptal edemez), sonra bankadan gönderip Ödendi. Reddedilen talebin elmasları kişiye geri döner. Kişi kendi talebine karar veremez.">
     ${prompt}
     <${Chips} value=${status} options=${W_STATUS} onChange=${setStatus} />
     <${Loading} state=${list}>${(d) => html`
@@ -61,7 +107,20 @@ export function AppWithdrawals() {
             // Warnings (the app's withdraw.mjs, 26 Nov 2026): other accounts with this IBAN, and from the same internet address.
             render: (w) => html`${w.holder}<br /><small class="num">${w.method === 'iban' ? 'IBAN ' : ''}${w.account}</small>${w.sameIban?.length ? html`<br /><small class="bad" style="color:#c0392b;font-weight:700">⚠ Aynı IBAN: ID ${w.sameIban.join(', ')}</small>` : ''}${w.sameNetwork?.length ? html`<br /><small style="color:#b7791f;font-weight:700">⚠ Aynı ağdan: ID ${w.sameNetwork.slice(0, 5).join(', ')}${w.sameNetwork.length > 5 ? ` +${w.sameNetwork.length - 5}` : ''}</small>` : ''}`,
           },
-          { key: 'status', label: 'Durum', render: (w) => html`<${Badge} s=${STATUS_BADGE[w.status]} label=${w.statusLabel} />${w.play ? html` <${Badge} s="warning" label="Test parası" />` : ''}` },
+          {
+            key: 'checks',
+            label: 'Uyarılar',
+            render: (w) => {
+              const ws = payoutWarnings(w);
+              return ws.length ? ws.map((x) => html`<small style=${`display:block;font-weight:700;color:${x.block ? '#c0392b' : '#b7791f'}`}>⚠ ${x.text}</small>`) : '—';
+            },
+          },
+          {
+            key: 'status',
+            label: 'Durum',
+            render: (w) =>
+              html`<${Badge} s=${STATUS_BADGE[w.status]} label=${w.statusLabel} />${w.play ? html` <${Badge} s="warning" label="Test parası" />` : ''}${w.processing ? html`<br /><small class="muted">Ödemeye alındı: ${w.processingBy?.name ?? '—'}${w.processingAt ? `, ${dateTimeTr(w.processingAt)}` : ''}</small>` : ''}`,
+          },
           { key: 'note', label: 'Not', render: (w) => w.note || '—' },
           {
             key: 'a',
@@ -69,7 +128,7 @@ export function AppWithdrawals() {
             render: (w) =>
               w.status === 'pending' &&
               can('app.withdrawals') &&
-              html`<span class="row gap">${w.payable && html`<${Button} kind="primary" onClick=${() => paid(w)}>Ödendi</${Button}>`}<${Button} kind="danger" onClick=${() => reject(w)}>Reddet</${Button}></span>`,
+              html`<span class="row gap">${w.startable && html`<${Button} kind="primary" onClick=${() => start(w)}>${payoutWarnings(w).some((x) => x.block) ? 'Yine de ödemeye başla' : 'Ödemeye başla'}</${Button}>`}${w.payable && html`<${Button} kind="primary" onClick=${() => paid(w)}>Ödendi</${Button}>`}<${Button} kind="danger" onClick=${() => reject(w)}>Reddet</${Button}></span>`,
           },
         ]}
         rows=${d.rows}
@@ -93,19 +152,49 @@ export function AppPayouts() {
   const policy = useApi('/api/app/agency/settings');
   const twoPerson = !!policy.data?.values?.payout_policy?.two_person;
   const [ask, prompt] = usePrompt();
-  // Commission is counted in diamonds (agency_payouts.currency 'diamond'); usd is what the bank sends.
-  const money = (p) => (p.currency === 'diamond' ? `${num(p.amount)} elmas` : `${num(p.amount, 2)} ${p.currency}`);
+  // agency_payouts.amount is diamonds; currency (USD or TRY) is only the currency the agency asked for, usd what the
+  // bank sends. Printing the diamonds with that currency read as 1,000× the dollars (numbers audit stats#35).
+  const money = (p) => `${num(p.amount)} elmas${p.currency ? ` (istenen: ${p.currency})` : ''}`;
   const decide = (p, action, extra, text) => act(() => post('/api/app/agency/payouts/decide', { payoutId: p.id, action, ...extra })).then(done(list, text));
-  const approve = (p) => confirm(`${p.agency.name} için ${money(p)} · ${usd(p.usd)} ödemeye hazır olarak işaretlenir. Para bu adımda gönderilmez.`) && decide(p, 'approve', {}, 'Onaylandı');
+  // The agency's owner banned (the app's agency-admin.mjs, Dec 2026): Onayla and Ödendi are refused (account_banned)
+  // unless sent with force and a written reason, as Para çekme's Ödemeye başla. `why`: the warning to show.
+  const STEP = { approve: ['Yine de onayla', 'Onaylandı'], pay: ['Yine de ödendi işaretle', 'Ödendi olarak işaretlendi'] };
+  const anyway = async (p, action, extra, why) => {
+    const [title, text] = STEP[action];
+    const v = await ask(title, { text: `${why}. Parayı yine de gönderecekseniz nedenini yazın; uygulamada kayda geçer.`, label: 'Neden', ok: title });
+    if (v) decide(p, action, forced(extra, v.reason), text);
+  };
+  // Sent without force; the owner banned since the list was read: the same step again, with a reason.
+  const send = async (p, action, extra) => {
+    try {
+      await post('/api/app/agency/payouts/decide', { payoutId: p.id, action, ...extra });
+    } catch (e) {
+      if (banRefused(e)) return anyway(p, action, extra, e.message.replace(/\.?\s*Parayı gönderme;.*$/, ''));
+      return showError(e);
+    }
+    done(list, STEP[action][1])(true);
+  };
+  const approve = (p) => {
+    const ban = payoutBan(p);
+    if (ban) return anyway(p, 'approve', {}, ban);
+    if (confirm(`${p.agency.name} için ${money(p)} · ${usd(p.usd)} ödemeye hazır olarak işaretlenir. Para bu adımda gönderilmez.`)) send(p, 'approve', {});
+  };
   // The TL at the payout rate the list was read with; the decision sends that rate back (a changed rate is refused).
   const pay = async (p) => {
     const rate = list.data?.payUsdTry;
-    const v = await ask('Ödendi olarak işaretle', {
-      text: `Bu düğme para göndermez. Önce ${tlText(p.tlNow)} (${usd(p.usd)} × ödeme kuru ${num(rate, 2)}) tutarını ${p.agency.name} ajansına bankadan gönderin, sonra havale dekontundaki numarayı yazın. Ajans ödemenin yapıldığını görür.`,
-      fields: [{ name: 'paymentRef', label: 'Dekont numarası', required: true, wide: true }],
-      ok: 'Gönderdim, işaretle',
+    const ban = payoutBan(p);
+    const v = await ask(ban ? 'Yine de ödendi işaretle' : 'Ödendi olarak işaretle', {
+      text: `${ban ? `${ban}. ` : ''}Bu düğme para göndermez. Önce ${tlText(p.tlNow)} (${usd(p.usd)} × ödeme kuru ${num(rate, 2)}) tutarını ${p.agency.name} ajansına bankadan gönderin, sonra havale dekontundaki numarayı yazın. Ajans ödemenin yapıldığını görür.`,
+      fields: [
+        { name: 'paymentRef', label: 'Dekont numarası', required: true, wide: true },
+        ...(ban ? [{ name: 'reason', label: 'Banlı hesaba yine de ödeme nedeni (uygulamada kayda geçer)', type: 'textarea', required: true, wide: true }] : []),
+      ],
+      ok: ban ? 'Yine de ödendi işaretle' : 'Gönderdim, işaretle',
     });
-    if (v) decide(p, 'pay', { paymentRef: v.paymentRef, payUsdTry: rate }, 'Ödendi olarak işaretlendi');
+    if (!v) return;
+    const extra = { paymentRef: v.paymentRef, payUsdTry: rate };
+    if (ban) decide(p, 'pay', forced(extra, v.reason), STEP.pay[1]);
+    else send(p, 'pay', extra);
   };
   const stop = async (p, action) => {
     const v = await ask(action === 'reject' ? 'Ödemeyi reddet' : 'Ödemeyi iptal et', { text: 'Kazanç ajansın çekilebilir bakiyesine geri döner. Yazdığınız neden ajansa gösterilir.', label: 'Neden', ok: action === 'reject' ? 'Reddet' : 'İptal et' });
@@ -122,7 +211,12 @@ export function AppPayouts() {
         { key: 'agency', label: 'Ajans', render: (p) => html`${p.agency.name}<br /><small class="muted">${p.agency.code}</small>` },
         { key: 'amount', label: 'Tutar', align: 'right', render: (p) => html`${money(p)}<br /><small class="muted">${usd(p.usd)}</small>` },
         { key: 'tl', label: 'Gönderilecek TL', align: 'right', render: (p) => (['pending', 'ready', 'paid'].includes(p.status) ? tlOf(p, d.payUsdTry) : '—') },
-        { key: 'status', label: 'Durum', render: (p) => html`<${Badge} s=${STATUS_BADGE[p.status]} label=${p.statusLabel} />${p.payable === false ? html` <${Badge} s="warning" label="Test parası" />` : ''}` },
+        {
+          key: 'status',
+          label: 'Durum',
+          render: (p) =>
+            html`<${Badge} s=${STATUS_BADGE[p.status]} label=${p.statusLabel} />${p.payable === false ? html` <${Badge} s="warning" label="Test parası" />` : ''}${payoutBan(p) ? html`<small style="display:block;font-weight:700;color:#c0392b">⚠ ${payoutBan(p)}</small>` : ''}`,
+        },
         { key: 'approvedBy', label: 'Onaylayan', render: (p) => (p.approvedBy ? html`${p.approvedBy}<br /><small class="muted">${dateTimeTr(p.approvedAt)}</small>` : '—') },
         { key: 'paymentRef', label: 'Dekont', render: (p) => p.paymentRef ?? '—' },
         { key: 'note', label: 'Not', render: (p) => p.note || '—' },
@@ -132,8 +226,8 @@ export function AppPayouts() {
           render: (p) =>
             can('app.payouts') &&
             html`<span class="row gap">
-              ${p.status === 'pending' && html`<${Button} kind="primary" disabled=${p.payable === false} onClick=${() => approve(p)}>Onayla</${Button}><${Button} kind="danger" onClick=${() => stop(p, 'reject')}>Reddet</${Button}>`}
-              ${p.status === 'ready' && html`<${Button} kind="primary" disabled=${p.payable === false} onClick=${() => pay(p)}>Ödendi</${Button}><${Button} kind="danger" onClick=${() => stop(p, 'cancel')}>İptal</${Button}>`}
+              ${p.status === 'pending' && html`<${Button} kind="primary" disabled=${p.payable === false} onClick=${() => approve(p)}>${payoutBan(p) ? 'Yine de onayla' : 'Onayla'}</${Button}><${Button} kind="danger" onClick=${() => stop(p, 'reject')}>Reddet</${Button}>`}
+              ${p.status === 'ready' && html`<${Button} kind="primary" disabled=${p.payable === false} onClick=${() => pay(p)}>${payoutBan(p) ? 'Yine de ödendi' : 'Ödendi'}</${Button}><${Button} kind="danger" onClick=${() => stop(p, 'cancel')}>İptal</${Button}>`}
             </span>`,
         },
       ]}

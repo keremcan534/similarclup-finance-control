@@ -5,7 +5,7 @@ import { currency, setting, today, type Ctx } from '../context.ts';
 import { bad } from '../lib/http.ts';
 import { dec, fmt, fromMinor, isDecString, toMinor } from '../lib/money.ts';
 import { monthEnd, monthStart } from './costs.ts';
-import { summary } from './reports.ts';
+import { activeUsers, summary } from './reports.ts';
 
 export const ALERT_KINDS: Record<string, { label: string; params: string[]; action: string }> = {
   daily_spend_max: { label: 'Günlük maksimum harcama', params: ['limit'], action: 'Günün gider ve komisyon kalemlerini inceleyin' },
@@ -62,7 +62,7 @@ function evaluateRule(db: Db, r: any, day: string, cache: { month?: ReturnType<t
         .map(([name, v]) => ({ message: `${name} bu ay ${money(v)} (sınır ${money(limit)})`, ref: name, key: `${month}:${name}` }));
     }
     case 'cost_per_user_max': {
-      const users = db.value<number>('SELECT COUNT(DISTINCT user_ref) FROM wallet_transactions WHERE user_ref IS NOT NULL AND booked_on BETWEEN ? AND ?', monthStart(month), day) ?? 0;
+      const users = activeUsers(db, monthStart(month), day);
       if (!users) return [];
       const per = ms().totals.expense_total / BigInt(users);
       return per > limit ? [{ message: `Aktif kullanıcı başına maliyet ${money(per)} (${users} kullanıcı, sınır ${money(limit)})`, ref: month, key: month }] : [];

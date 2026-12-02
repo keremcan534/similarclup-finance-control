@@ -18,10 +18,10 @@ export const SIM_INPUTS: { key: string; label: string; def: string; unit: string
   { key: 'refund_percent', label: 'İade oranı', def: '2', unit: '%' },
   { key: 'store_fee_percent', label: 'Ortalama ödeme kanalı kesintisi', def: '15', unit: '%' },
   { key: 'tax_percent', label: 'Vergi (brüt içinden)', def: '20', unit: '%' },
-  { key: 'gift_percent', label: 'Jetonların hediyeye harcanan oranı', def: '80', unit: '%' },
-  { key: 'agency_percent', label: 'Ajans komisyonu (hediye değeri üzerinden)', def: '10', unit: '%' },
-  { key: 'bd_percent', label: 'BD komisyonu (hediye değeri üzerinden)', def: '2', unit: '%' },
-  { key: 'publisher_percent', label: 'Yayıncı hakedişi (hediye değeri üzerinden)', def: '40', unit: '%' },
+  { key: 'gift_percent', label: 'Satın alınan jetonların hediyeye harcanan oranı', def: '80', unit: '%' },
+  { key: 'agency_percent', label: 'Ajans komisyonu (hediye jetonlarının değeri üzerinden, defterdeki gibi)', def: '10', unit: '%' },
+  { key: 'bd_percent', label: 'BD komisyonu (hediye jetonlarının değeri üzerinden)', def: '2', unit: '%' },
+  { key: 'publisher_percent', label: 'Yayıncı hakedişi (hediye jetonlarının değeri üzerinden)', def: '40', unit: '%' },
   { key: 'game_cost_per_dau', label: 'Oyun ve hediye maliyeti / DAU / ay', def: '0.5', unit: 'para' },
   { key: 'fixed_monthly', label: 'Sabit aylık gider', def: '150000', unit: 'para' },
   { key: 'server_per_dau', label: 'Sunucu maliyeti / DAU / ay', def: '1.2', unit: 'para' },
@@ -58,7 +58,9 @@ export function project(inp: Inputs) {
   const tax = div(mul(gross - refunds, inp.tax_percent), HUNDRED + inp.tax_percent);
   const fees = pctOf(gross - refunds, inp.store_fee_percent);
   const net = gross - refunds - tax - fees;
-  const giftValue = pctOf(net, inp.gift_percent);
+  // The book's commission base is the gifted coins' value at the coin price (VAT and store fee inside it), i.e. the
+  // gross paid for them: commissions were applied to net revenue here and came out about a third lower (stats#33).
+  const giftValue = pctOf(gross - refunds, inp.gift_percent);
   const agency = pctOf(giftValue, inp.agency_percent);
   const bd = pctOf(giftValue, inp.bd_percent);
   const publisher = pctOf(giftValue, inp.publisher_percent);

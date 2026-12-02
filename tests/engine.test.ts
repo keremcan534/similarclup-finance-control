@@ -104,7 +104,8 @@ test('partial refund: proportional commission reversal, refund fee, coin reversa
   const r = ingestEvent(ctx, { type: 'refund', idempotency_key: 'r1', original_key: 'p1', amount: '60.00', occurred_at: '2026-10-15T11:00:00Z' }, 'api');
   assert.equal(r.status, 'created', r.error);
   const ref = db.get("SELECT * FROM financial_transactions WHERE idempotency_key = 'r1'")!;
-  assert.deepEqual([ref.amount_minor, ref.tax_minor, ref.fee_minor, ref.net_minor], [-6000, -1000, 500, -5500]);
+  // Google (a store) gives back half of its 18.00 fee on the sale; the 5.00 refund fee is charged: 5 − 9 = −4.
+  assert.deepEqual([ref.amount_minor, ref.tax_minor, ref.fee_minor, ref.net_minor], [-6000, -1000, -400, -4600]);
   const al = db.all("SELECT direction, amount_minor FROM commission_allocations ORDER BY id");
   assert.deepEqual(al.map((x) => [x.direction, x.amount_minor]), [['original', 410], ['reversal', -205]]);
   assert.equal(db.value("SELECT units FROM wallet_transactions WHERE idempotency_key = 'r1:coins'"), -500);

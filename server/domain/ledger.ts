@@ -5,13 +5,13 @@
 import { createHash } from 'node:crypto';
 
 import type { Db, Row } from '../db.ts';
-import { actorId, audit, currency, setting, type Ctx } from '../context.ts';
-import { HttpError, bad, conflict, datetime, int, notFound, reqStr, str } from '../lib/http.ts';
+import { actorId, audit, currency, setting, trDay, type Ctx } from '../context.ts';
+import { HttpError, bad, conflict, datetime, int, notFound, oneOf, reqStr, str } from '../lib/http.ts';
 import { dec, divRound, fromMinor, mul, parseMinor, pctOf, toMinor } from '../lib/money.ts';
 import { applyCommissions, reverseCommissions } from './commission.ts';
 import { bookingDate, channelFeeVersion, convertMinor, taxConfig, unitValuation } from './rates.ts';
 
-export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'call', 'game', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend'] as const;
+export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'gift_reversal', 'call', 'game', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend', 'payout', 'publisher_bonus'] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 export type EventResult = { key: string; status: 'created' | 'duplicate' | 'error'; ids?: number[]; error?: string; details?: unknown };
 
@@ -33,6 +33,45 @@ export function publisherFor(ctx: Ctx, ref: string): Row {
   const id = db.run("INSERT INTO publishers (external_id, name, status) VALUES (?, ?, 'unmapped')", ref, `Eşleşmemiş ${ref}`).id;
   audit(ctx, 'publisher.auto_create', 'publishers', id, null, { external_id: ref, status: 'unmapped' }, 'Entegrasyon olayında bilinmeyen yayıncı');
   return db.get('SELECT * FROM publishers WHERE id = ?', id)!;
+}
+
+/**
+ * The agency for the app's agency id (agencies.app_id, kept by the roster sync, app-sync.ts). One the panel doesn't know
+ * yet is opened under that id, so a gift made before the next hourly sync still pays its agency; the sync then gives
+ * it its code, name and BD.
+ */
+export function agencyForApp(ctx: Ctx, ref: string): Row {
+  const { db } = ctx;
+  const a = db.get('SELECT * FROM agencies WHERE app_id = ?', ref);
+  if (a) return a;
+  const id = db.run("INSERT INTO agencies (code, name, app_id, status) VALUES (?, ?, ?, 'active')", placeholderAgencyCode(ref), `Eşleşmemiş ajans ${ref}`.slice(0, 200), ref).id;
+  audit(ctx, 'agency.auto_create', 'agencies', id, null, { app_id: ref }, 'Entegrasyon olayında bilinmeyen ajans');
+  return db.get('SELECT * FROM agencies WHERE id = ?', id)!;
+}
+export const placeholderAgencyCode = (ref: string) => `APP-${ref}`.slice(0, 40);
+
+/**
+ * The agency of a gift or call: the app's own (agency_ref, its agency id at the time; null = no agency) when the
+ * event carries it, else the publisher's agency from the last roster sync (older app versions).
+ */
+function earningAgency(ctx: Ctx, e: any, pub: Row): number | null {
+  if (!Object.hasOwn(e, 'agency_ref')) return pub.agency_id ?? null;
+  if (e.agency_ref === null || e.agency_ref === '') return null;
+  return agencyForApp(ctx, reqStr(e.agency_ref, 'agency_ref', 100)).id;
+}
+
+/** play_money: true marks a gift or call paid with test coins: it earns nobody anything. */
+function playMoney(e: any): boolean {
+  if (e.play_money === undefined || e.play_money === null || e.play_money === false) return false;
+  if (e.play_money !== true) throw bad('play_money true ya da false olmalı');
+  return true;
+}
+
+/** Whether the channel gives its commission back on a refund: the fee version says so, else stores do. */
+function refundReturnsFee(db: Db, orig: Row): boolean {
+  const v = orig.fee_version_id ? db.get('SELECT refund_returns_fee FROM channel_fee_versions WHERE id = ?', orig.fee_version_id) : null;
+  if (v && v.refund_returns_fee !== null) return v.refund_returns_fee === 1;
+  return db.value<string>('SELECT kind FROM payment_channels WHERE id = ?', orig.channel_id) === 'store';
 }
 
 type Base = { key: string; occurred_at: string; booked_on: string; source: string; source_ref: string | null; hash: string; created_by: number | null };
@@ -71,7 +110,7 @@ function insertFinancial(db: Db, b: Base, f: Row): number {
 function insertWallet(db: Db, b: Base, w: Row): number {
   let valueCurrency: string | null = w.value_currency ?? null;
   let valueMinor: bigint | null = w.value_minor ?? null;
-  let valuationId: number | null = null;
+  let valuationId: number | null = w.valuation_id ?? null;
   if (valueMinor === null) {
     const val = unitValuation(db, w.unit, 'revenue', b.occurred_at);
     if (val) {
@@ -177,10 +216,23 @@ function refund(ctx: Ctx, e: any, b: Base, type: 'refund' | 'chargeback'): numbe
   const amount = e.amount === undefined || e.amount === null || e.amount === '' ? left : parseMinor(e.amount, cur.decimals);
   if (amount <= 0n) throw bad('İade tutarı pozitif olmalı');
   if (amount > left) throw bad(`İade tutarı kalan tutarı aşıyor (kalan ${fromMinor(left, cur.decimals)})`);
+  // Coins the app actually took back (all of the purchase's lots: pack, first-purchase gift, extra, campaign); coins
+  // already spent stay spent. Older app versions don't say: the pack's coins in proportion, as before.
+  const recovered = e.coins_recovered === undefined || e.coins_recovered === null ? null : (int(e.coins_recovered, 'coins_recovered', { min: 0 }) as number);
   const tax = divRound(BigInt(orig.tax_minor) * amount, BigInt(orig.amount_minor));
   const fv = orig.channel_id ? channelFeeVersion(db, orig.channel_id, b.occurred_at) : null;
   const feeField = type === 'refund' ? 'refund_fee_minor' : 'chargeback_fee_minor';
-  const fee = fv && fv[feeField] ? convertMinor(db, fv[feeField], fv.currency, cur.code, b.occurred_at) : 0n;
+  const fixedFee = fv && fv[feeField] ? convertMinor(db, fv[feeField], fv.currency, cur.code, b.occurred_at) : 0n;
+  // The store's own commission on the sale comes back with a refund when the channel gives it back (Google Play,
+  // App Store), in proportion; the last refund takes what is left so the parts add up to the original fee.
+  let returned = 0n;
+  if (type === 'refund' && BigInt(orig.fee_minor) > 0n && refundReturnsFee(db, orig)) {
+    const before = BigInt(db.value<number>("SELECT COALESCE(SUM(json_extract(meta, '$.fee_returned_minor')), 0) FROM financial_transactions WHERE reverses_id = ? AND type = 'refund'", orig.id) ?? 0);
+    const rest = BigInt(orig.fee_minor) - before;
+    returned = amount === left ? rest : divRound(BigInt(orig.fee_minor) * amount, BigInt(orig.amount_minor));
+    if (returned > rest) returned = rest;
+  }
+  const fee = fixedFee - returned;
   const id = insertFinancial(db, b, {
     type,
     user_ref: orig.user_ref,
@@ -193,11 +245,11 @@ function refund(ctx: Ctx, e: any, b: Base, type: 'refund' | 'chargeback'): numbe
     net_minor: -amount + tax - fee,
     fee_version_id: fv?.id ?? null,
     reverses_id: orig.id,
-    meta: { reason: str(e.reason, 'reason', { max: 500 }) },
+    meta: { reason: str(e.reason, 'reason', { max: 500 }), ...(returned ? { fee_returned_minor: Number(returned) } : {}), ...(recovered !== null ? { coins_recovered: recovered } : {}) },
   });
   const ids = [id];
-  if (orig.units) {
-    const back = Number(divRound(BigInt(orig.units) * amount, BigInt(orig.amount_minor), 'half_up'));
+  if (orig.units || recovered) {
+    const back = recovered ?? Number(divRound(BigInt(orig.units) * amount, BigInt(orig.amount_minor), 'half_up'));
     const credit = db.get("SELECT id FROM wallet_transactions WHERE financial_tx_id = ? AND type = 'coin_credit'", orig.id);
     if (back > 0)
       ids.push(
@@ -221,29 +273,102 @@ function refund(ctx: Ctx, e: any, b: Base, type: 'refund' | 'chargeback'): numbe
 
 function gift(ctx: Ctx, e: any, b: Base): number[] {
   const { db } = ctx;
-  const pub = publisherFor(ctx, reqStr(e.publisher_ref, 'publisher_ref', 100));
+  const ref = reqStr(e.publisher_ref, 'publisher_ref', 100);
   const n = coins(e.coins, 'coins');
   if (n <= 0) throw bad('coins pozitif olmalı');
   const unit = setting(db, 'coin_unit');
-  const common = { item_ref: str(e.gift_ref, 'gift_ref', { max: 100 }), event_ref: str(e.event_ref, 'event_ref', { max: 100 }), meta: { room_ref: e.room_ref ?? null } };
-  const send = insertWallet(db, b, { key: `${b.key}:send`, type: 'gift_send', user_ref: str(e.sender_ref, 'sender_ref', { max: 100 }), unit, units: -n, ...common });
-  const recv = insertWallet(db, b, { key: `${b.key}:recv`, type: 'gift_receive', publisher_id: pub.id, agency_id: pub.agency_id, unit, units: n, ...common });
+  const play = playMoney(e);
+  const common = { item_ref: str(e.gift_ref, 'gift_ref', { max: 100 }), event_ref: str(e.event_ref, 'event_ref', { max: 100 }) };
+  // A play-money gift: the sender's coins are spent, but the receiver, their agency and BD earn nothing from it.
+  if (play) return [insertWallet(db, b, { key: `${b.key}:send`, type: 'gift_send', user_ref: str(e.sender_ref, 'sender_ref', { max: 100 }), unit, units: -n, ...common, meta: { room_ref: e.room_ref ?? null, play_money: true, publisher_ref: ref } })];
+  const pub = publisherFor(ctx, ref);
+  const agency = earningAgency(ctx, e, pub);
+  const meta = { room_ref: e.room_ref ?? null };
+  const send = insertWallet(db, b, { key: `${b.key}:send`, type: 'gift_send', user_ref: str(e.sender_ref, 'sender_ref', { max: 100 }), unit, units: -n, ...common, meta });
+  const recv = insertWallet(db, b, { key: `${b.key}:recv`, type: 'gift_receive', publisher_id: pub.id, agency_id: agency, unit, units: n, ...common, meta });
   applyCommissions(db, 'wallet', recv);
   return [send, recv];
 }
 
+/**
+ * Part or all of a gift (or paid call minute) taken back from its receiver, as the app does with locked diamonds when
+ * the coins that paid for it are refunded: the receiver's earning and its commissions go back in proportion.
+ */
+function giftReversal(ctx: Ctx, e: any, b: Base): number[] {
+  const { db } = ctx;
+  const k = reqStr(e.original_key, 'original_key', 200);
+  const orig = db.get("SELECT * FROM wallet_transactions WHERE idempotency_key IN (?, ?) AND type IN ('gift_receive','call_earning')", `${k}:recv`, `${k}:earn`);
+  if (!orig) throw bad(`Geri alınacak hediye bulunamadı: ${k}`);
+  const n = coins(e.coins, 'coins');
+  if (n <= 0) throw bad('coins pozitif olmalı');
+  const prior = db.get("SELECT COALESCE(SUM(units), 0) AS units, COALESCE(SUM(value_minor), 0) AS value FROM wallet_transactions WHERE reverses_id = ? AND type = 'reversal'", orig.id)!;
+  const left = Number(orig.units) + Number(prior.units);
+  if (n > left) throw bad(`Geri alınan jeton hediyenin kalanını aşıyor (kalan ${left})`);
+  // In proportion; the last part takes what is left of the value so the parts add up to the gift.
+  const value = orig.value_minor === null ? null : n === left ? -(BigInt(orig.value_minor) + BigInt(prior.value)) : -divRound(BigInt(orig.value_minor) * BigInt(n), BigInt(orig.units));
+  const id = insertWallet(db, b, {
+    key: b.key,
+    type: 'reversal',
+    publisher_id: orig.publisher_id,
+    agency_id: orig.agency_id,
+    unit: orig.unit,
+    units: -n,
+    item_ref: orig.item_ref,
+    event_ref: orig.event_ref,
+    quantity: orig.quantity,
+    value_currency: orig.value_currency,
+    value_minor: value,
+    reverses_id: orig.id,
+    meta: { reason: str(e.reason, 'reason', { max: 500 }), reversal_of_type: orig.type },
+  });
+  reverseCommissions(db, 'wallet', orig.id, db.get('SELECT * FROM wallet_transactions WHERE id = ?', id) as any, BigInt(n), BigInt(orig.units));
+  return [id];
+}
+
 function call(ctx: Ctx, e: any, b: Base): number[] {
   const { db } = ctx;
-  const pub = publisherFor(ctx, reqStr(e.publisher_ref, 'publisher_ref', 100));
+  const ref = reqStr(e.publisher_ref, 'publisher_ref', 100);
   const n = coins(e.coins, 'coins');
   const minutes = reqStr(e.minutes, 'minutes', 20);
   dec(minutes);
   const unit = setting(db, 'coin_unit');
   const kind = e.kind === 'video' ? 'video' : 'voice';
-  const charge = insertWallet(db, b, { key: `${b.key}:charge`, type: 'call_charge', user_ref: str(e.user_ref, 'user_ref', { max: 100 }), unit, units: -n, quantity: minutes, item_ref: kind });
-  const earn = insertWallet(db, b, { key: `${b.key}:earn`, type: 'call_earning', publisher_id: pub.id, agency_id: pub.agency_id, unit, units: n, quantity: minutes, item_ref: kind });
+  const play = playMoney(e);
+  const charge = insertWallet(db, b, { key: `${b.key}:charge`, type: 'call_charge', user_ref: str(e.user_ref, 'user_ref', { max: 100 }), unit, units: -n, quantity: minutes, item_ref: kind, ...(play ? { meta: { play_money: true, publisher_ref: ref } } : {}) });
+  if (play) return [charge];
+  const pub = publisherFor(ctx, ref);
+  const earn = insertWallet(db, b, { key: `${b.key}:earn`, type: 'call_earning', publisher_id: pub.id, agency_id: earningAgency(ctx, e, pub), unit, units: n, quantity: minutes, item_ref: kind });
   applyCommissions(db, 'wallet', earn);
   return [charge, earn];
+}
+
+/**
+ * Money the app paid out: a host's withdrawal ("withdrawal-<id>") or an agency's commission payout
+ * ("agency-payout-<id>"). Booked as a payout of that party, so the paid cards, the party's pending amount and its next
+ * statement see it (a statement takes it as an "Uygulamada ödenen" line).
+ */
+function payout(ctx: Ctx, e: any, b: Base): number[] {
+  const { db } = ctx;
+  const type = e.beneficiary_type;
+  if (type !== 'publisher' && type !== 'agency') throw bad('beneficiary_type publisher ya da agency olmalı');
+  const ref = reqStr(e.party_ref, 'party_ref', 100);
+  const cur = currency(db, reqStr(e.currency, 'currency'));
+  if (cur.kind !== 'fiat') throw bad('Ödeme para birimi gerçek para olmalı');
+  const amount = parseMinor(reqStr(e.amount, 'amount'), cur.decimals);
+  if (amount <= 0n) throw bad('amount pozitif olmalı');
+  const diamonds = int(e.diamonds, 'diamonds', { min: 0 }) ?? null;
+  const party = type === 'publisher' ? publisherFor(ctx, ref) : agencyForApp(ctx, ref);
+  return [
+    insertFinancial(db, b, {
+      type: 'payout',
+      publisher_id: type === 'publisher' ? party.id : null,
+      agency_id: type === 'agency' ? party.id : null,
+      currency: cur.code,
+      amount_minor: -amount,
+      net_minor: -amount,
+      meta: { origin: 'app', party_type: type, party_id: party.id, party_ref: ref, diamonds },
+    }),
+  ];
 }
 
 function game(ctx: Ctx, e: any, b: Base): number[] {
@@ -259,16 +384,75 @@ function game(ctx: Ctx, e: any, b: Base): number[] {
 }
 
 function grant(ctx: Ctx, e: any, b: Base, type: 'bonus_grant' | 'promotion' | 'coin_spend'): number[] {
+  const { db } = ctx;
   const n = coins(e.coins, 'coins');
-  const id = insertWallet(ctx.db, b, {
+  const user = str(e.user_ref, 'user_ref', { max: 100 });
+  // A game bet given back (the app's bonus_grant oyun_bahis_iadesi) names its stake: the coin_spend (or a game event's
+  // entry) it reverses, so the game's revenue, coins and uses are net of it (reports.ts catalogCosts, catalogReport).
+  // Without original_key (older app versions) it is a plain grant, as before.
+  let stake: Row | undefined;
+  if (e.original_key !== undefined && e.original_key !== null) {
+    if (type !== 'bonus_grant') throw bad('original_key yalnız bonus_grant (geri verilen oyun bahsi) için gönderilir');
+    const k = reqStr(e.original_key, 'original_key', 200);
+    stake = db.get("SELECT * FROM wallet_transactions WHERE idempotency_key IN (?, ?) AND type IN ('coin_spend','game_entry')", k, `${k}:entry`);
+    if (!stake) throw bad(`Geri verilen bahis bulunamadı: ${k}`);
+    if (user !== null && stake.user_ref !== null && stake.user_ref !== user) throw bad(`Geri verilen bahis (${k}) başka bir kullanıcının`);
+    const given = Number(db.value<number>("SELECT COALESCE(SUM(units), 0) FROM wallet_transactions WHERE reverses_id = ? AND type = 'bonus_grant'", stake.id) ?? 0);
+    const left = -Number(stake.units) - given;
+    if (n > left) throw bad(`Geri verilen jeton bahsin kalanını aşıyor (kalan ${left})`);
+  }
+  const id = insertWallet(db, b, {
     key: b.key,
     type,
-    user_ref: str(e.user_ref, 'user_ref', { max: 100 }),
-    unit: setting(ctx.db, 'coin_unit'),
+    user_ref: user,
+    unit: setting(db, 'coin_unit'),
     units: type === 'coin_spend' ? -n : n,
     item_ref: str(e.item_ref ?? e.campaign_ref, 'campaign_ref', { max: 100 }),
+    ...(stake && { reverses_id: stake.id, meta: { original_key: stake.idempotency_key } }),
   });
-  applyCommissions(ctx.db, 'wallet', id);
+  applyCommissions(db, 'wallet', id);
+  return [id];
+}
+
+export const PUBLISHER_BONUS_KINDS = ['host_bonus', 'assistant_share'] as const;
+
+/**
+ * Diamonds the app gives a publisher outside a gift: the weekly host bonus (kind host_bonus) and an agency assistant's
+ * share of the agency's commission (assistant_share); reversal: true, what the app took back of them. A publisher_earning
+ * row of the diamond unit, valued at the diamond's payout value ("Ödeme karşılığı") of its day: the commission engine
+ * books it to the publisher (the system rule UYG_YAYINCI_BONUSU, migration 020; the gift rules don't take
+ * publisher_earning, so no agency or BD commission), a take-back as the same booking negative. agency_ref as on a gift:
+ * the agency it came through, kept for the agency's reports.
+ */
+function publisherBonus(ctx: Ctx, e: any, b: Base): number[] {
+  const { db } = ctx;
+  const ref = reqStr(e.publisher_ref, 'publisher_ref', 100);
+  const n = int(e.diamonds, 'diamonds', { required: true, min: 1 }) as number;
+  const kind = oneOf(e.kind, 'kind', PUBLISHER_BONUS_KINDS);
+  if (e.reversal !== undefined && e.reversal !== null && typeof e.reversal !== 'boolean') throw bad('reversal true ya da false olmalı');
+  const back = e.reversal === true;
+  const unit = setting(db, 'diamond_unit');
+  const val = unitValuation(db, unit, 'payout', b.occurred_at);
+  if (!val)
+    throw bad(
+      `Elmasın ödeme karşılığı ${trDay(b.occurred_at)} tarihi için tanımlı değil: Panel ayarları › Jeton/elmas değeri'nde ${unit} için bu tarihten önce başlayan bir "Ödeme/ekonomik maliyet karşılığı" girin. Uygulama olayı sonra yeniden gönderir.`,
+    );
+  const value = toMinor(mul(dec(BigInt(n)), val.value), currency(db, val.currency).decimals);
+  const pub = publisherFor(ctx, ref);
+  const id = insertWallet(db, b, {
+    key: b.key,
+    type: 'publisher_earning',
+    publisher_id: pub.id,
+    agency_id: earningAgency(ctx, e, pub),
+    unit,
+    units: back ? -n : n,
+    item_ref: kind,
+    value_currency: val.currency,
+    value_minor: back ? -value : value,
+    valuation_id: val.id,
+    meta: back ? { reversal: true } : {},
+  });
+  applyCommissions(db, 'wallet', id);
   return [id];
 }
 
@@ -325,7 +509,7 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
     const hash = payloadHash(e);
     const { db } = ctx;
     if (type === 'publisher') return { key, status: 'created', ids: db.tx(() => publisherEvent(ctx, e)) };
-    const table = ['purchase', 'refund', 'chargeback'].includes(type) ? 'financial_transactions' : 'wallet_transactions';
+    const table = ['purchase', 'refund', 'chargeback', 'payout'].includes(type) ? 'financial_transactions' : 'wallet_transactions';
     const probeKey = { gift: `${key}:send`, call: `${key}:charge`, game: `${key}:entry` }[type as string] ?? key;
     if (type !== 'usage') {
       const dup = existing(db, table, probeKey, hash);
@@ -343,6 +527,10 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
           return refund(ctx, e, b, type);
         case 'gift':
           return gift(ctx, e, b);
+        case 'gift_reversal':
+          return giftReversal(ctx, e, b);
+        case 'payout':
+          return payout(ctx, e, b);
         case 'call':
           return call(ctx, e, b);
         case 'game':
@@ -351,6 +539,8 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
         case 'promotion':
         case 'coin_spend':
           return grant(ctx, e, b, type);
+        case 'publisher_bonus':
+          return publisherBonus(ctx, e, b);
         case 'usage':
           return usage(ctx, e, b);
       }
@@ -406,6 +596,8 @@ export function reverseTransaction(ctx: Ctx, kind: 'financial' | 'wallet', id: n
     return r;
   }
   if (db.get(`SELECT 1 FROM ${table} WHERE reverses_id = ?`, id)) throw conflict('Bu işlem için zaten ters kayıt var');
+  // A publisher's earning the app took back (publisher_bonus, reversal) is booked as a reversal already.
+  if (kind === 'wallet' && t.type === 'publisher_earning' && Number(t.units) < 0) throw conflict('Bu, uygulamanın geri aldığı kazanç; ters çevrilemez. Gerekirse hakedişe düzeltme kaydı girin.');
   const now = ctx.now().toISOString();
   const b: Base = { key: `reverse:${t.idempotency_key}`, occurred_at: now, booked_on: bookingDate(db, now), source: 'manual', source_ref: null, hash: '', created_by: actorId(ctx) };
   const newId = db.tx(() => {

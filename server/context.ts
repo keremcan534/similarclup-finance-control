@@ -61,6 +61,9 @@ export const PERMISSIONS = {
   'app.jeton': 'Uygulama: Jeton Noktası hesabı açma ve kapama',
   // No role but the Süper yönetici has it (who has every permission): the owners' call, 22 Nov 2026.
   'app.jeton_load': 'Uygulama: jeton üretme (toptan), kişiye yönetim jeton yüklemesi ve geri alma (kritik, yalnız Süper yönetici)',
+  // Also the Süper yönetici's alone (audit panel#3, Dec 2026): a centre role or a centre staff member can hold the app's
+  // payout approval and commission ledger powers, used outside this panel with that account's own session.
+  'app.agency_roles': 'Uygulama: Ajans merkezi rolleri ve merkez personeli atama (ödeme onayı, komisyon defteri gibi merkez yetkileri verir; kritik, yalnız Süper yönetici)',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
@@ -74,6 +77,10 @@ export type User = {
   scope: 'platform' | 'agency';
   agency_id: number | null;
   permissions: Set<string>;
+  /** Two-step verification is set up (auth.ts loadUser); until then a login may only set it up (app.ts). */
+  mfa?: boolean;
+  /** The person's own Similar Club accounts, sent to the app as appUsers (app-admin.ts panelHeaders). */
+  app_accounts?: string[];
 };
 
 export type Ctx = {

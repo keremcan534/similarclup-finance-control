@@ -6,6 +6,8 @@
 // permissions, BD assignment, operations score, violations, appeals and the background jobs stay in the app.
 import { Badge, Button, Card, DateRange, Form, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, dateTr, html, monthStart, num, post, showError, toast, today, useApi, useApp, useEffect, usePrompt, useState } from '../lib.js';
 import { Chips } from './app-finance.js';
+import { intentRef } from '../intent-ref.js';
+import { levelPendingText, platformFigures } from '../agency-money.js';
 
 // The app's words (app/src/lib/agency-net.ts).
 const STATUS = { draft: ['draft', 'Taslak'], pending: ['pending', 'Onay bekliyor'], approved: ['active', 'Aktif'], rejected: ['rejected', 'Reddedildi'], suspended: ['warning', 'Askıda'], closed: ['closed', 'Kapatıldı'] };
@@ -29,7 +31,9 @@ const rateOf = (s) => {
 const dayStart = (d) => (d ? `${d}T00:00:00+03:00` : undefined);
 const nextDay = (d) => new Date(Date.parse(`${d}T00:00:00+03:00`) + 864e5).toISOString();
 /** A request id for a write the app makes once (a manual income, an adjustment): a retry is a replay, not a second row. */
-const refOf = () => `fc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+// One ref per money action, the same again on a retry after a lost answer, so the app books it once (intent-ref.js).
+const incomeRef = intentRef('fc-');
+const adjustRef = intentRef('fc-');
 const short = (id) => (id ? `${String(id).slice(0, 8)}…` : '—');
 const json = (v) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
@@ -75,7 +79,7 @@ function Overview({ onTab }) {
     <${Kpi} label="Onay bekleyen başvuru" value=${num(d.pending)} tone=${d.pending ? 'warn' : ''} note=${d.pending ? 'Başvurular sekmesinde' : ''} onClick=${() => onTab('applications')} />
     <${Kpi} label="Askıdaki ajans" value=${num(d.suspended)} />
     <${Kpi} label="Son 30 gün matrah" value=${`${dia(d.base30)} elmas`} sub=${usd(d.usd.base30)} onClick=${() => onTab('report')} />
-    <${Kpi} label="Son 30 gün ajans komisyonu" value=${`${dia(d.commission30)} elmas`} sub=${`${usd(d.usd.commission30)} · havuz sınırı ${pct(d.poolCap)}`} />
+    <${Kpi} label="Son 30 gün ajans komisyonu" value=${`${dia(d.commission30)} elmas`} sub=${`${usd(d.usd.commission30)} · havuz sınırı ${pct(d.poolCap)}`} note=${levelPendingText(d.levelPendingBase30)} />
     <${Kpi} label="Son 30 gün BD payı" value=${`${dia(d.bd30)} elmas`} />
     <${Kpi} label="Açık ödeme talebi" value=${num(d.payouts_open_count)} sub=${`${dia(d.payouts_open)} elmas · Ajans ödemeleri sayfasında`} />
     <${Kpi} label="Merkez onayı bekleyen transfer" value=${num(d.transfers_waiting)} tone=${d.transfers_waiting ? 'warn' : ''} note=${d.transfers_waiting ? 'Transferler sekmesinde' : ''} onClick=${() => onTab('transfers')} />
@@ -466,9 +470,9 @@ function Report() {
     <${Loading} state=${r}>${(d) => html`
       <div class="kpis">
         <${Kpi} label="Matrah" value=${`${dia(d.totals.base)} elmas`} sub=${usd(d.totals.usd.base)} />
-        <${Kpi} label="Ajans komisyonu" value=${`${dia(d.totals.commission)} elmas`} sub=${`${usd(d.totals.usd.commission)} · doğrudan ${dia(d.totals.direct)} · fark ${dia(d.totals.difference)}${d.totals.transition ? ` · geçiş ${dia(d.totals.transition)}` : ''}`} />
+        <${Kpi} label="Ajans komisyonu" value=${`${dia(d.totals.commission)} elmas`} sub=${`${usd(d.totals.usd.commission)} · doğrudan ${dia(d.totals.direct)} · fark ${dia(d.totals.difference)}${d.totals.transition ? ` · geçiş ${dia(d.totals.transition)}` : ''}${d.totals.level ? ` · seviye ${dia(d.totals.level)}` : ''}`} />
         <${Kpi} label="BD payı" value=${`${dia(d.totals.bd)} elmas`} sub=${usd(d.totals.usd.bd)} />
-        <${Kpi} label="Platforma kalan" value=${`${dia(d.totals.platformKeeps)} elmas`} />
+        ${platformFigures(d.totals).map((x) => html`<${Kpi} label=${x.label} value=${`${dia(x.diamonds)} elmas`} sub=${[x.usd !== null && usd(x.usd), x.sub].filter(Boolean).join(' · ')} />`)}
         <${Kpi} label="İşlem / yayıncı" value=${`${num(d.totals.events)} / ${num(d.totals.streamers)}`} />
         ${d.activity && html`<${Kpi} label="Dönemde" value=${`${num(d.activity.newAgencies)} yeni ajans`} sub=${`${num(d.activity.newStreamers)} yeni yayıncı · ${num(d.activity.transfers)} transfer`} />
         <${Kpi} label="Ödenen ajans ödemesi" value=${`${dia(d.activity.paid)} elmas`} sub=${`açık ${dia(d.activity.openPayouts)} elmas`} />`}
@@ -633,8 +637,12 @@ function Ledger({ settings }) {
             { name: 'diamonds', label: 'Elmas (iade: eksi)', type: 'number', required: true },
           ]}
           onSubmit=${async (v, setV) => {
-            const r = await act(async () => post('/api/app/agency/income', { streamer: await accountOf(v.streamer), type: v.type, diamonds: Number(v.diamonds), ref: refOf() }));
-            if (r) (toast(r.commission ? `Gelir kaydedildi; komisyon ${pct(r.commission.totalRate)} (${dia(r.commission.agencyAmount)} elmas ajansa)` : 'Gelir kaydedildi'), setV({ streamer: '', type: v.type, diamonds: '' }));
+            const r = await act(async () => {
+              const streamer = await accountOf(v.streamer);
+              const diamonds = Number(v.diamonds);
+              return post('/api/app/agency/income', { streamer, type: v.type, diamonds, ref: incomeRef.for({ streamer, type: v.type, diamonds }) });
+            });
+            if (r) (incomeRef.done(), toast(r.commission ? `Gelir kaydedildi; komisyon ${pct(r.commission.totalRate)} (${dia(r.commission.agencyAmount)} elmas ajansa)` : 'Gelir kaydedildi'), setV({ streamer: '', type: v.type, diamonds: '' }));
           }}
         />
       </${Card}>
@@ -665,8 +673,8 @@ function Ledger({ settings }) {
           onSubmit=${async (v, setV) => {
             const amount = Number(String(v.amount).replace(',', '.'));
             if (!Number.isFinite(amount) || !amount) return showError(new Error('Tutar sıfırdan farklı bir sayı olmalı'));
-            const r = await act(() => post('/api/app/agency/adjust', { agencyId: v.agencyId, amount, reason: v.reason, ref: refOf() }));
-            if (r) (toast(`Düzeltme kaydedildi (${r.period})`), setV({ agencyId: v.agencyId, amount: '', reason: '' }));
+            const r = await act(() => post('/api/app/agency/adjust', { agencyId: v.agencyId, amount, reason: v.reason, ref: adjustRef.for({ agencyId: v.agencyId, amount }) }));
+            if (r) (adjustRef.done(), toast(`Düzeltme kaydedildi (${r.period})`), setV({ agencyId: v.agencyId, amount: '', reason: '' }));
           }}
         />`}</${Loading}>
       </${Card}>

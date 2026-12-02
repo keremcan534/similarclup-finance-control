@@ -10,7 +10,7 @@ import { Reports } from './pages/reports.js';
 import { Simulation } from './pages/simulation.js';
 import { Capacity } from './pages/capacity.js';
 import { Alerts } from './pages/alerts.js';
-import { Integrations, Users, Audit, Settings, Account } from './pages/admin.js';
+import { Integrations, Users, Audit, Settings, Account, MfaSetup } from './pages/admin.js';
 import { AppGifts } from './pages/app-gifts.js';
 import { AppEmojis } from './pages/app-emojis.js';
 import { AppLevels } from './pages/app-levels.js';
@@ -164,6 +164,17 @@ function Login({ onDone }) {
   </div>`;
 }
 
+/** First login without two-step verification: the panel asks for it before anything else (the server allows nothing else). */
+function MfaFirst({ user, onDone, onLogout }) {
+  return html`<div class="login">
+    <${Card} title="İki adımlı doğrulamayı kurun">
+      <p class="muted" style="margin-bottom:12px">Panelde herkes iki adımlı doğrulama kullanır. Devam etmek için telefonunuzdaki doğrulayıcı uygulamaya bu hesabı ekleyin (${user.email}). Sonraki girişlerde parolanın yanında uygulamadaki kodu da yazarsınız.</p>
+      <${MfaSetup} user=${user} onDone=${onDone} />
+      <div class="row end" style="margin-top:12px"><${Button} kind="ghost" onClick=${onLogout}>Çıkış</${Button}></div>
+    </${Card}>
+  </div>`;
+}
+
 const CLOSED_KEY = 'fc-nav-closed';
 /** Subjects closed in the menu (this computer remembers); at first all but Ana sayfa. The open page's subject is always open. */
 const closedAtFirst = () => {
@@ -283,6 +294,8 @@ function Root() {
   const load = async () => {
     try {
       const { user } = await get('/api/auth/me');
+      // Two-step verification first: until it is set up the server answers nothing else.
+      if (user.mfa_setup) return setCtx({ user, setup: true });
       const meta = await get('/api/meta');
       setCurrencies(meta.currencies);
       const perms = new Set(user.permissions);
@@ -291,13 +304,18 @@ function Root() {
       setCtx(null);
     }
   };
+  const logout = async () => (await post('/api/auth/logout').catch(() => {}), setCtx(null));
   useEffect(() => {
     setUnauthorizedHandler(() => setCtx(null));
     load();
   }, []);
   if (ctx === undefined) return html`<div class="boot">Yükleniyor…</div>`;
   return html`<${App.Provider} value=${ctx}>
-    ${ctx ? html`<${Shell} ctx=${ctx} onLogout=${async () => (await post('/api/auth/logout').catch(() => {}), setCtx(null))} />` : html`<${Login} onDone=${load} />`}
+    ${ctx?.setup
+      ? html`<${MfaFirst} user=${ctx.user} onDone=${load} onLogout=${logout} />`
+      : ctx
+        ? html`<${Shell} ctx=${ctx} onLogout=${logout} />`
+        : html`<${Login} onDone=${load} />`}
     <${Toasts} />
   </${App.Provider}>`;
 }

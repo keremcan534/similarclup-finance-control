@@ -1,7 +1,7 @@
 import { Badge, Button, Card, Form, Loading, Modal, Page, Table, Tabs, act, addDays, dateTimeTr, dateTr, html, minorToInput, money, monthStart, post, qs, today, useApi, useApp, usePrompt, useState, weekStart } from '../lib.js';
 
 const PARTY = { agency: 'Ajans', bd: 'BD', publisher: 'Yayıncı' };
-const KIND = { commission: 'Komisyon', salary: 'Sabit maaş', min_guarantee_topup: 'Garanti tamamlaması', bonus: 'Bonus / prim', deduction: 'Kesinti', adjustment: 'Düzeltme', carryover: 'Devreden bakiye' };
+const KIND = { commission: 'Komisyon', salary: 'Sabit maaş', min_guarantee_topup: 'Garanti tamamlaması', bonus: 'Bonus / prim', deduction: 'Kesinti', adjustment: 'Düzeltme', carryover: 'Devreden bakiye', app_payout: 'Uygulamada ödenen' };
 
 const lastMonth = () => {
   const end = addDays(monthStart(), -1);

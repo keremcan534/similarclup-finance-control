@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { hashPassword, login, logout, newApiKey, newTotpSecret, verifyTotp } from './auth.ts';
+import { LoginGuard, checkCredentials, hashPassword, login, logout, newApiKey, newTotpSecret, totpStep, verifyPassword } from './auth.ts';
 import { ALL_PERMISSIONS, PERMISSIONS, agencyScope, assertAgencyAccess, audit, can, currency, need, setting, today, verifyAuditChain, type Ctx } from './context.ts';
 import { appRoutes, type AppLink } from './app-admin.ts';
 import { createRow, updateRow, type Resource } from './lib/crud.ts';
@@ -11,14 +11,28 @@ import { HttpError, Router, bad, bool, conflict, date, int, notFound, oneOf, req
 import { ROUNDING_MODES, dec, fmt, isDecString, parseMinor } from './lib/money.ts';
 import { ALERT_KINDS, evaluateAlerts, validateAlertParams } from './domain/alerts.ts';
 import { FINANCIAL_TX_TYPES, PERIOD_VARIABLES, TX_VARIABLES, WALLET_TX_TYPES, findConflicts, previewRule, retryIssues, validateRuleConfig } from './domain/commission.ts';
-import { cancelExpense, generateRecurring, payExpense, reconcileInvoice, serviceCosts } from './domain/costs.ts';
+import { bookInvoicePayment, cancelExpense, createInvoice, generateRecurring, payExpense, reconcileInvoice, serviceCosts } from './domain/costs.ts';
 import { decide, requestAction, requestPeriodClose, requestRuleActivation, retireRule } from './domain/governance.ts';
 import { EVENT_TYPES, ingestEvent, ingestEvents, reverseTransaction } from './domain/ledger.ts';
-import { agencyContribution, catalogReport, dailySeries, drill, summary, unitEconomics } from './domain/reports.ts';
+import { agencyContribution, catalogReport, dailySeries, drill, liveActivity, summary, unitEconomics } from './domain/reports.ts';
 import { PRESET_USERS, SIM_INPUTS, runSimulation } from './domain/simulation.ts';
-import { addAdjustment, approveStatement, calculateAll, calculateStatement, cancelStatement, partyFinance, recordPayout, setDispute, type PartyType } from './domain/statements.ts';
+import { addAdjustment, approveStatement, calculateAll, calculateStatement, cancelStatement, partyFinance, partyReport, recordPayout, setDispute, type PartyType } from './domain/statements.ts';
 
-export type AppConfig = { dataDir: string; dbPath: string; cookieSecure: boolean; noLogin?: boolean; appLink?: AppLink };
+/**
+ * mfaOptional: two-step verification not required (only tests of other features; config.ts never sets it). Without it
+ * every user must set it up at first login (app.ts), except in local no-login mode.
+ */
+export type AppConfig = { dataDir: string; dbPath: string; cookieSecure: boolean; noLogin?: boolean; appLink?: AppLink; mfaOptional?: boolean };
+
+/** A person's own Similar Club accounts (Panel kullanıcıları): account ids, at most 10. */
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function appAccounts(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length > 10) throw bad('Uygulama hesapları en fazla 10 hesaplık bir liste olmalı');
+  const out = v.map((x) => String(x ?? '').trim().toLowerCase());
+  const wrong = out.filter((x) => !ACCOUNT_ID.test(x));
+  if (wrong.length) throw bad(`Uygulama hesabı tanınmadı: ${wrong.join(', ')}. Kişinin profilindeki ID ile seçin.`);
+  return [...new Set(out)];
+}
 
 const monthStartOf = (d: string) => d.slice(0, 7) + '-01';
 function range(req: Req, ctx: Ctx) {
@@ -217,43 +231,69 @@ export function buildRouter(cfg: AppConfig) {
   const r = new Router<Ctx>();
 
   // ---- auth ----------------------------------------------------------------------------
+  // Wrong logins by address (auth.ts LoginGuard): one per panel.
+  const guard = new LoginGuard();
+  const mfaRequired = !cfg.noLogin && !cfg.mfaOptional;
+  const me = (ctx: Ctx) => ({ ...publicUser(ctx), mfa_setup: mfaRequired && !ctx.user!.mfa });
   r.post(
     '/api/auth/login',
-    (req, ctx) => {
-      const out = login(ctx, reqStr(req.body?.email, 'email', 200), reqStr(req.body?.password, 'password', 200), str(req.body?.code, 'code', { max: 10 }) ?? undefined);
+    async (req, ctx) => {
+      const out = await login(ctx, reqStr(req.body?.email, 'email', 200), reqStr(req.body?.password, 'password', 200), str(req.body?.code, 'code', { max: 10 }) ?? undefined, { guard, ip: req.ip });
       ctx.user = out.user;
       audit(ctx, 'auth.login', 'users', out.user.id, null, { ip: req.ip });
       return {
         __cookie: `fc_session=${out.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${12 * 3600}${cfg.cookieSecure ? '; Secure' : ''}`,
-        user: publicUser(ctx),
+        user: me(ctx),
         token: out.token,
       };
     },
-    { public: true },
+    { public: true, maxBody: 16 * 1024 },
   );
   r.post('/api/auth/logout', (req, ctx) => {
     const token = (req.headers.authorization ?? '').replace(/^Bearer /, '') || (req as any).sessionToken;
     if (token) logout(ctx.db, token);
     return { __cookie: 'fc_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0', ok: true };
   });
-  r.get('/api/auth/me', (_req, ctx) => ({ user: publicUser(ctx) }));
-  r.post('/api/auth/password', (req, ctx) => {
-    const u = ctx.db.get('SELECT * FROM users WHERE id = ?', ctx.user!.id)!;
-    login(ctx, u.email, reqStr(req.body?.current, 'current', 200), str(req.body?.code, 'code', { max: 10 }) ?? undefined);
+  r.get('/api/auth/me', (_req, ctx) => ({ user: me(ctx) }));
+  r.post('/api/auth/password', async (req, ctx) => {
+    const u = ctx.user!;
+    try {
+      await checkCredentials(ctx, u.email, reqStr(req.body?.current, 'current', 200), str(req.body?.code, 'code', { max: 10 }) ?? undefined, { guard, ip: req.ip });
+    } catch (e) {
+      // A wrong password or code here is a 400: a 401 would send the person to the login screen.
+      if (e instanceof HttpError && e.status === 401) throw new HttpError(400, e.code === 'invalid_login' ? 'Mevcut parola hatalı' : e.message, e.code);
+      throw e;
+    }
     ctx.db.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(reqStr(req.body?.password, 'password', 200)), u.id);
     ctx.db.run('DELETE FROM sessions WHERE user_id = ?', u.id);
     audit(ctx, 'auth.password_change', 'users', u.id, null, null);
     return { ok: true };
   });
+  // Two-step set-up (Hesabım, and the first login's set-up screen): the secret is made and kept here; the browser shows
+  // it and sends back only the phone's code, so a confirm can only bind the secret this server made.
   r.post('/api/auth/mfa/setup', (_req, ctx) => {
     const secret = newTotpSecret();
+    ctx.db.run('UPDATE users SET mfa_pending = ? WHERE id = ?', secret, ctx.user!.id);
     return { secret, otpauth: `otpauth://totp/Similarclup%20Finance:${encodeURIComponent(ctx.user!.email)}?secret=${secret}&issuer=Similarclup%20Finance` };
   });
-  r.post('/api/auth/mfa/confirm', (req, ctx) => {
-    const secret = reqStr(req.body?.secret, 'secret', 64);
-    if (!verifyTotp(secret, reqStr(req.body?.code, 'code', 10), ctx.now().getTime())) throw bad('Kod doğrulanamadı');
-    ctx.db.run('UPDATE users SET mfa_secret = ? WHERE id = ?', secret, ctx.user!.id);
-    audit(ctx, 'auth.mfa_enable', 'users', ctx.user!.id, null, null);
+  r.post('/api/auth/mfa/confirm', async (req, ctx) => {
+    const u = ctx.db.get('SELECT id, email, password_hash, mfa_secret, mfa_pending FROM users WHERE id = ?', ctx.user!.id)!;
+    if (!u.mfa_pending) throw bad('Önce "Kurulumu başlat" ile yeni bir anahtar alın');
+    // Another phone in place of one already set up: the password again (an open session alone is not enough).
+    if (u.mfa_secret) {
+      const at = ctx.now().getTime();
+      const name = String(u.email).toLowerCase();
+      if (guard.blocked(req.ip, name, at)) throw new HttpError(429, 'Çok fazla hatalı deneme. 15 dakika sonra tekrar deneyin.', 'too_many');
+      const pw = str(req.body?.password, 'password', { max: 200 });
+      if (!pw || !(await verifyPassword(pw, u.password_hash))) {
+        if (pw) guard.fail(req.ip, name, at);
+        throw bad('Telefonu değiştirmek için parolanızı da doğru girin');
+      }
+    }
+    const step = totpStep(u.mfa_pending, reqStr(req.body?.code, 'code', 10), ctx.now().getTime());
+    if (step === null) throw bad('Kod doğrulanamadı: telefondaki güncel 6 haneli kodu girin');
+    ctx.db.run('UPDATE users SET mfa_secret = mfa_pending, mfa_pending = NULL, mfa_last_step = ?, failed_logins = 0, locked_until = NULL WHERE id = ?', step, u.id);
+    audit(ctx, u.mfa_secret ? 'auth.mfa_change' : 'auth.mfa_enable', 'users', u.id, null, { ip: req.ip });
     return { ok: true };
   });
 
@@ -299,6 +339,7 @@ export function buildRouter(cfg: AppConfig) {
     const hourAgo = new Date(ctx.now().getTime() - 3600_000).toISOString();
     const integrations = db.all("SELECT code, name, kind, status, last_sync_at, last_error FROM integration_connections WHERE status <> 'disabled'");
     const connected = integrations.some((i) => i.status === 'connected');
+    const activity = liveActivity(db, day, hourAgo);
     const minutes = (kind: string) => db.all("SELECT quantity FROM wallet_transactions WHERE type = 'call_earning' AND item_ref = ? AND booked_on = ?", kind, day).reduce((s, r2) => s + Number(r2.quantity ?? 0), 0);
     // Ledger-derived figures are real recorded data; they are only as fresh as the last ingested event.
     const live = (value: unknown, source: string) => ({ value, source: connected ? source : `${source} — canlı akış yok, son kayıtlı veri`, available: true });
@@ -308,8 +349,9 @@ export function buildRouter(cfg: AppConfig) {
       connected,
       last_event_at: db.value<string>('SELECT MAX(recorded_at) FROM (SELECT recorded_at FROM wallet_transactions UNION ALL SELECT recorded_at FROM financial_transactions)'),
       metrics: {
-        active_users_today: live(db.value<number>('SELECT COUNT(DISTINCT user_ref) FROM wallet_transactions WHERE booked_on = ? AND user_ref IS NOT NULL', day), 'Ledger olayları (bugün)'),
-        events_last_hour: live(db.value<number>('SELECT COUNT(*) FROM wallet_transactions WHERE recorded_at >= ?', hourAgo), 'Ledger olayları (son 1 saat)'),
+        // Receivers of gifts count as active too; the hour counts both ledgers' rows (numbers#3, numbers#5).
+        active_users_today: live(activity.active_users, 'Defter: jeton hareketi ve hediye/arama kazancı (bugün)'),
+        events_last_hour: live(activity.events, 'Defter kayıtları: para + cüzdan (son 1 saat)'),
         voice_call_minutes_today: live(minutes('voice'), 'Arama olayları'),
         video_call_minutes_today: live(minutes('video'), 'Arama olayları'),
         connected_users: na('Similar Club canlı bağlantı API’si bağlı değil'),
@@ -406,7 +448,7 @@ export function buildRouter(cfg: AppConfig) {
       if (!ctx.integration) throw new HttpError(401, 'Geçerli X-Api-Key gerekli', 'unauthenticated');
       return ingestEvents(ctx, req.body?.events, 'api', ctx.integration.id, 'api');
     },
-    { public: true },
+    { public: true, apiKey: true, maxBody: 10 * 1024 * 1024 },
   );
   r.post('/api/import/csv', (req, ctx) => {
     const kind = oneOf(req.body?.kind, 'kind', ['events', 'usage', 'expenses', 'publishers'] as const);
@@ -430,7 +472,7 @@ export function buildRouter(cfg: AppConfig) {
     }
     const events = rows.map((row) => (kind === 'usage' ? { type: 'usage', ...row } : kind === 'publishers' ? { type: 'publisher', idempotency_key: `publisher:${row.external_id}`, ...row } : row));
     return ingestEvents(ctx, events, 'csv', null, `csv:${kind}`);
-  });
+  }, { maxBody: 10 * 1024 * 1024 });
 
   // ---- commission rules ----------------------------------------------------------------
   const ruleCodes = (ctx: Ctx) => ctx.db.all<{ code: string }>('SELECT code FROM commission_rules').map((x) => x.code);
@@ -519,7 +561,8 @@ export function buildRouter(cfg: AppConfig) {
   });
   r.post('/api/rules/versions/:vid/activate', (req, ctx) => {
     need(ctx, 'rules.edit');
-    const vf = req.body?.valid_from ? (date(req.body.valid_from, 'valid_from') as string) + 'T00:00:00.000Z' : null;
+    // A day: from Türkiye's midnight (governance.ts requestRuleActivation), not 03:00.
+    const vf = req.body?.valid_from ? (date(req.body.valid_from, 'valid_from') as string) : null;
     return requestRuleActivation(ctx, Number(req.params.vid), vf);
   });
   r.post('/api/rules/:id/retire', (req, ctx) => {
@@ -778,15 +821,18 @@ export function buildRouter(cfg: AppConfig) {
     const from = date(b.valid_from, 'valid_from')!;
     if (from < today(ctx) && !bool(b.allow_past)) throw bad('Geçmiş tarihli kesinti oranı geçmiş işlemleri değiştirmez; yalnız yeni olaylarda kullanılır. Onaylamak için allow_past gönderin.');
     const m = (v: unknown) => (v ? parseMinor(String(v), cur.decimals) : 0n);
+    // Whether a refund gives the channel's commission back: empty = by the channel's kind (stores do).
+    const returns = b.refund_returns_fee === undefined || b.refund_returns_fee === null || b.refund_returns_fee === '' ? null : bool(b.refund_returns_fee) ? 1 : 0;
     return ctx.db.tx(() => {
       ctx.db.run('UPDATE channel_fee_versions SET valid_to = ? WHERE channel_id = ? AND valid_to IS NULL AND valid_from < ?', from, ch.id, from);
       const id = ctx.db.run(
-        'INSERT INTO channel_fee_versions (channel_id, percent, fixed_fee_minor, refund_fee_minor, chargeback_fee_minor, currency, condition_note, valid_from, created_by) VALUES (?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO channel_fee_versions (channel_id, percent, fixed_fee_minor, refund_fee_minor, chargeback_fee_minor, refund_returns_fee, currency, condition_note, valid_from, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
         ch.id,
         pct,
         m(b.fixed_fee),
         m(b.refund_fee),
         m(b.chargeback_fee),
+        returns,
         cur.code,
         str(b.condition_note, 'condition_note', { max: 500 }),
         from,
@@ -876,25 +922,7 @@ export function buildRouter(cfg: AppConfig) {
   });
   r.post('/api/invoices', (req, ctx) => {
     need(ctx, 'costs.edit');
-    const b = req.body ?? {};
-    const cur = currency(ctx.db, reqStr(b.currency, 'currency', 8));
-    const period = reqStr(b.period, 'period', 7);
-    if (!/^\d{4}-\d{2}$/.test(period)) throw bad('period YYYY-AA olmalı');
-    const id = ctx.db.run(
-      'INSERT INTO service_invoices (provider_id, period, invoice_no, currency, amount_minor, tax_minor, due_on, paid_on, attachment_ref, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
-      reqInt(b.provider_id, 'provider_id'),
-      period,
-      str(b.invoice_no, 'invoice_no', { max: 100 }),
-      cur.code,
-      parseMinor(reqStr(b.amount, 'amount', 30), cur.decimals),
-      b.tax ? parseMinor(b.tax, cur.decimals) : 0n,
-      date(b.due_on, 'due_on', false),
-      date(b.paid_on, 'paid_on', false),
-      str(b.attachment_ref, 'attachment_ref', { max: 500 }),
-      ctx.user!.id,
-    ).id;
-    audit(ctx, 'invoice.create', 'service_invoices', id, null, b);
-    return { id, reconciliation: reconcileInvoice(ctx, id) };
+    return createInvoice(ctx, req.body ?? {});
   });
   r.post('/api/invoices/:id/pay', (req, ctx) => {
     need(ctx, 'costs.edit');
@@ -904,18 +932,7 @@ export function buildRouter(cfg: AppConfig) {
     const paid = date(req.body?.paid_on, 'paid_on')!;
     ctx.db.tx(() => {
       ctx.db.run('UPDATE service_invoices SET paid_on = ? WHERE id = ?', paid, inv.id);
-      const total = BigInt(inv.amount_minor) + BigInt(inv.tax_minor);
-      ctx.db.run(
-        "INSERT INTO financial_transactions (idempotency_key, type, occurred_at, booked_on, currency, amount_minor, net_minor, source, source_ref, created_by) VALUES (?, 'expense_payment', ?, ?, ?, ?, ?, 'manual', ?, ?)",
-        `invoice:${inv.id}`,
-        paid + 'T00:00:00.000Z',
-        paid,
-        inv.currency,
-        -total,
-        -total,
-        `invoice:${inv.id}`,
-        ctx.user!.id,
-      );
+      bookInvoicePayment(ctx, inv as any, paid);
     });
     audit(ctx, 'invoice.pay', 'service_invoices', inv.id, { paid_on: null }, { paid_on: paid });
     return { ok: true };
@@ -989,20 +1006,8 @@ export function buildRouter(cfg: AppConfig) {
     unit: (ctx, from, to) => unitEconomics(ctx.db, from, to),
     catalog: (ctx, from, to) => catalogReport(ctx.db, from, to),
     series: (ctx, from, to) => dailySeries(ctx.db, from, to),
-    bds: (ctx, from, to) => ({
-      rows: ctx.db.all("SELECT id FROM business_developers WHERE status = 'active'").map((b) => {
-        const f = partyFinance(ctx.db, 'bd', b.id, from, to);
-        return { id: b.id, code: f.party.code, name: f.party.name, currency: f.currency, ...f.variables, total_minor: f.total_minor, paid_minor: f.paid_minor, pending_minor: f.pending_minor };
-      }),
-    }),
-    publishers: (ctx, from, to) => ({
-      rows: ctx.db
-        .all(`SELECT id FROM publishers WHERE status = 'active' ${agencyScope(ctx) !== null ? 'AND agency_id = ?' : ''} LIMIT 1000`, ...(agencyScope(ctx) !== null ? [agencyScope(ctx)!] : []))
-        .map((p) => {
-          const f = partyFinance(ctx.db, 'publisher', p.id, from, to);
-          return { id: p.id, external_id: f.party.external_id, name: f.party.name, currency: f.currency, ...f.variables, total_minor: f.total_minor, paid_minor: f.paid_minor, pending_minor: f.pending_minor };
-        }),
-    }),
+    bds: (ctx, from, to) => ({ rows: partyReport(ctx.db, 'bd', from, to, null) }),
+    publishers: (ctx, from, to) => ({ rows: partyReport(ctx.db, 'publisher', from, to, agencyScope(ctx)) }),
   };
   r.get('/api/reports/:name', (req, ctx) => {
     const name = req.params.name;
@@ -1134,7 +1139,9 @@ export function buildRouter(cfg: AppConfig) {
   r.get('/api/users', (_req, ctx) => {
     need(ctx, 'users.manage');
     return {
-      rows: ctx.db.all('SELECT u.id, u.email, u.name, u.role_id, r.name AS role, u.agency_id, u.active, (u.mfa_secret IS NOT NULL) AS mfa, u.created_at FROM users u JOIN roles r ON r.id = u.role_id ORDER BY u.id'),
+      rows: ctx.db
+        .all('SELECT u.id, u.email, u.name, u.role_id, r.name AS role, u.agency_id, u.active, (u.mfa_secret IS NOT NULL) AS mfa, u.app_accounts, u.created_at FROM users u JOIN roles r ON r.id = u.role_id ORDER BY u.id')
+        .map((u) => ({ ...u, app_accounts: JSON.parse(u.app_accounts) })),
       roles: ctx.db.all('SELECT * FROM roles ORDER BY id').map((x) => ({ ...x, permissions: JSON.parse(x.permissions) })),
     };
   });
@@ -1146,13 +1153,22 @@ export function buildRouter(cfg: AppConfig) {
     if (role.scope === 'agency' && !agency) throw bad('Ajans kapsamlı rol için agency_id zorunlu');
     const email = reqStr(req.body?.email, 'email', 200).toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Geçerli bir e-posta girin');
-    const id = ctx.db.run('INSERT INTO users (email, name, password_hash, role_id, agency_id) VALUES (?,?,?,?,?)', email, reqStr(req.body?.name, 'name', 200), hashPassword(reqStr(req.body?.password, 'password', 200)), role.id, role.scope === 'agency' ? agency : null).id;
-    audit(ctx, 'user.create', 'users', id, null, { email, role: role.key, agency_id: agency });
+    const accounts = req.body?.app_accounts === undefined ? [] : appAccounts(req.body.app_accounts);
+    const id = ctx.db.run(
+      'INSERT INTO users (email, name, password_hash, role_id, agency_id, app_accounts) VALUES (?,?,?,?,?,?)',
+      email,
+      reqStr(req.body?.name, 'name', 200),
+      hashPassword(reqStr(req.body?.password, 'password', 200)),
+      role.id,
+      role.scope === 'agency' ? agency : null,
+      JSON.stringify(accounts),
+    ).id;
+    audit(ctx, 'user.create', 'users', id, null, { email, role: role.key, agency_id: agency, app_accounts: accounts });
     return { id };
   });
   r.put('/api/users/:id', (req, ctx) => {
     need(ctx, 'users.manage');
-    const u = ctx.db.get('SELECT id, email, name, role_id, agency_id, active FROM users WHERE id = ?', Number(req.params.id));
+    const u = ctx.db.get('SELECT id, email, name, role_id, agency_id, active, app_accounts FROM users WHERE id = ?', Number(req.params.id));
     if (!u) throw notFound('Kullanıcı');
     if (u.id === ctx.user!.id && (req.body?.active === false || (req.body?.role_id && req.body.role_id !== u.role_id))) throw bad('Kendi rolünüzü veya durumunuzu değiştiremezsiniz');
     const next = {
@@ -1160,11 +1176,18 @@ export function buildRouter(cfg: AppConfig) {
       role_id: int(req.body?.role_id ?? u.role_id, 'role_id'),
       agency_id: req.body?.agency_id === undefined ? u.agency_id : int(req.body.agency_id, 'agency_id'),
       active: req.body?.active === undefined ? u.active : bool(req.body.active) ? 1 : 0,
+      app_accounts: req.body?.app_accounts === undefined ? JSON.parse(u.app_accounts) : appAccounts(req.body.app_accounts),
     };
-    ctx.db.run('UPDATE users SET name = ?, role_id = ?, agency_id = ?, active = ? WHERE id = ?', next.name, next.role_id, next.agency_id, next.active, u.id);
-    if (!next.active || next.role_id !== u.role_id) ctx.db.run('DELETE FROM sessions WHERE user_id = ?', u.id);
-    if (req.body?.password) ctx.db.run('UPDATE users SET password_hash = ?, mfa_secret = CASE WHEN ? THEN NULL ELSE mfa_secret END WHERE id = ?', hashPassword(String(req.body.password)), bool(req.body?.reset_mfa) ? 1 : 0, u.id);
-    audit(ctx, 'user.update', 'users', u.id, u, { ...next, password_reset: !!req.body?.password });
+    const password = req.body?.password ? hashPassword(String(req.body.password)) : null;
+    const resetMfa = bool(req.body?.reset_mfa);
+    ctx.db.run('UPDATE users SET name = ?, role_id = ?, agency_id = ?, active = ?, app_accounts = ? WHERE id = ?', next.name, next.role_id, next.agency_id, next.active, JSON.stringify(next.app_accounts), u.id);
+    // A new password also lifts a lock; a reset two-step is set up again at the next login.
+    if (password) ctx.db.run('UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?', password, u.id);
+    if (resetMfa) ctx.db.run('UPDATE users SET mfa_secret = NULL, mfa_pending = NULL, mfa_last_step = NULL, failed_logins = 0, locked_until = NULL WHERE id = ?', u.id);
+    // Whoever holds an open session of this person is out after any of these (a stolen account taken back).
+    const endSessions = !next.active || next.role_id !== u.role_id || !!password || resetMfa || bool(req.body?.end_sessions);
+    if (endSessions) ctx.db.run('DELETE FROM sessions WHERE user_id = ?', u.id);
+    audit(ctx, 'user.update', 'users', u.id, { ...u, app_accounts: JSON.parse(u.app_accounts) }, { ...next, password_reset: !!password, mfa_reset: resetMfa, sessions_ended: endSessions });
     return { ok: true };
   });
   r.post('/api/roles', (req, ctx) => {
@@ -1363,7 +1386,7 @@ function createExpense(ctx: Ctx, b: any) {
 
 function publicUser(ctx: Ctx) {
   const u = ctx.user!;
-  return { id: u.id, email: u.email, name: u.name, role: u.role_key, role_name: u.role_name, scope: u.scope, agency_id: u.agency_id, permissions: [...u.permissions] };
+  return { id: u.id, email: u.email, name: u.name, role: u.role_key, role_name: u.role_name, scope: u.scope, agency_id: u.agency_id, permissions: [...u.permissions], mfa: !!u.mfa };
 }
 
 /** Flattens a report object into CSV rows. */

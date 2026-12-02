@@ -21,7 +21,7 @@ const seen: Seen[] = [];
 const stored = new Map<string, { body: Buffer; type: string; length: string | undefined; chunked: boolean }>();
 const ICON = Buffer.from(Array.from({ length: 3000 }, (_, i) => i % 251));
 let appBase = '';
-let refuse: { status: number; error: string } | null = null;
+let refuse: { status: number; error: string; extra?: Record<string, unknown> } | null = null;
 
 // The stand-in app: its admin API (key checked), the storage's signed PUT, and its public files.
 const fakeApp = createServer(async (req, res) => {
@@ -49,7 +49,7 @@ const fakeApp = createServer(async (req, res) => {
   } catch {}
   seen.push({ method: req.method ?? '', path: url.pathname + url.search, key: req.headers['x-panel-key'] as string | undefined, user, body: body.toString('utf8'), headers: req.headers });
   if (req.headers['x-panel-key'] !== KEY) return json(401, { error: 'Panel anahtarı geçersiz' });
-  if (refuse) return json(refuse.status, { error: refuse.error });
+  if (refuse) return json(refuse.status, { error: refuse.error, ...refuse.extra });
   if (req.method === 'GET' && url.pathname === '/api/admin/gifts') {
     return json(200, {
       gifts: [{ id: 'a1', name: 'Yüzük', price: 4999, cat: 'hot', icon: `${appBase}/api/media/f/gifticon/u1/x.png`, video: { url: '/api/fx/g/a1.mp4?v=abcdef012345', bytes: 10, ms: 5000 }, job: null }],
@@ -201,8 +201,9 @@ let baseOff = '';
 before(async () => {
   await new Promise<void>((r) => fakeApp.listen(0, '127.0.0.1', r));
   appBase = `http://127.0.0.1:${(fakeApp.address() as AddressInfo).port}`;
-  panel = createApp(env.db, { dataDir, dbPath: ':memory:', cookieSecure: false, appLink: { url: appBase, key: KEY } });
-  unlinked = createApp(env.db, { dataDir, dbPath: ':memory:', cookieSecure: false, appLink: null });
+  // Two-step verification is required in production; these tests log in with a password alone (security.test.ts tests it).
+  panel = createApp(env.db, { dataDir, dbPath: ':memory:', cookieSecure: false, mfaOptional: true, appLink: { url: appBase, key: KEY } });
+  unlinked = createApp(env.db, { dataDir, dbPath: ':memory:', cookieSecure: false, mfaOptional: true, appLink: null });
   await new Promise<void>((r) => panel.listen(0, '127.0.0.1', r));
   await new Promise<void>((r) => unlinked.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(panel.address() as AddressInfo).port}`;
@@ -315,7 +316,7 @@ test('uygulamanın dosyaları bu sunucudan: tamamı ya da bir parçası', async 
 
 test('anahtar kabul edilmezse ya da bağlantı yoksa sayfa nedenini söyler', async () => {
   const h = await loginAs('admin@test.local');
-  const wrong = createApp(env.db, { dataDir, dbPath: ':memory:', cookieSecure: false, appLink: { url: appBase, key: 'x'.repeat(64) } });
+  const wrong = createApp(env.db, { dataDir, dbPath: ':memory:', cookieSecure: false, mfaOptional: true, appLink: { url: appBase, key: 'x'.repeat(64) } });
   await new Promise<void>((r) => wrong.listen(0, '127.0.0.1', r));
   const r = await call('GET', '/api/app/gifts', undefined, h, `http://127.0.0.1:${(wrong.address() as AddressInfo).port}`);
   wrong.close();
@@ -349,6 +350,7 @@ test('para sayfaları: her biri kendi yetkisiyle; operasyon yöneticisi yalnız 
     assert.equal((await call('GET', p, undefined, ro)).status, 403, `ro ${p}`);
   }
   for (const [p, body] of [
+    ['/api/app/withdrawals/start', { id: 3 }],
     ['/api/app/withdrawals/decide', { id: 3, approve: false, note: 'IBAN sahibinin adı tutmuyor' }],
     ['/api/app/agency/payouts/decide', { payoutId: 4, action: 'pay', paymentRef: 'DEKONT-1' }],
     ['/api/app/purchases/refund', { purchase: 5 }],
@@ -380,6 +382,29 @@ test('para sayfaları: her biri kendi yetkisiyle; operasyon yöneticisi yalnız 
   assert.equal((await call('GET', '/api/app/ledger', undefined, fin)).status, 404);
   assert.equal((await call('GET', '/api/app/sanctions/pending', undefined, fin)).status, 403);
   assert.equal((await call('POST', '/api/app/withdrawals/decide', { id: 3, approve: true }, ro)).status, 403);
+});
+
+// Ajans ödemeleri (the app's agency-admin.mjs, Dec 2026): a banned owner's payout is refused with the app's code, which
+// the page reads (details.app_code) to offer Yine de onayla; that goes to the app as it was sent (force and a note).
+test('ajans ödemesi: banlı sahibin reddi uygulamanın koduyla döner; yine de onay force ve nedenle aynen gider', async () => {
+  env.as('finance_manager', 'fin@test.local');
+  const fin = await loginAs('fin@test.local');
+  const msg = 'Bu ajansın sahibinin hesabı banlı (Dolandırıcılık, süresiz). Parayı gönderme; ödenecekse nedenini yazıp yine de onayla.';
+  refuse = { status: 409, error: msg, extra: { code: 'account_banned', ban: { reason: 'Dolandırıcılık', until: null } } };
+  const no = await call('POST', '/api/app/agency/payouts/decide', { payoutId: 4, action: 'approve' }, fin);
+  refuse = null;
+  assert.equal(no.status, 409);
+  assert.deepEqual(no.json, { error: msg, code: 'app_error', details: { app_code: 'account_banned' } }, 'only the code, not the ban');
+  // A refusal without a code is as it was.
+  refuse = { status: 409, error: 'Talep onay beklemiyor' };
+  const plain = await call('POST', '/api/app/agency/payouts/decide', { payoutId: 4, action: 'approve' }, fin);
+  refuse = null;
+  assert.deepEqual(plain.json, { error: 'Talep onay beklemiyor', code: 'app_error' });
+  const body = { payoutId: 4, action: 'approve', force: true, note: 'Mahkeme kararıyla ödenecek' };
+  assert.equal((await call('POST', '/api/app/agency/payouts/decide', body, fin)).status, 200);
+  assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+  const log = env.db.get("SELECT after FROM audit_logs WHERE action = 'app.agency.payouts.decide' ORDER BY id DESC LIMIT 1")!;
+  assert.deepEqual(JSON.parse(log.after).body, body);
 });
 
 test('operasyon sayfaları: operasyon yöneticisi evet, finans yöneticisi ve salt okunur hayır; duyuru görseli yüklenir', async () => {
@@ -562,9 +587,12 @@ test('Yönetim\'in kalanı: yaptırımlar, ajans personeli, mağaza eşyaları, 
   // The operations manager: every sanction, the agency centre's staff, a person's shop items; not Jeton Noktası.
   for (const p of ['/api/app/sanction-permissions?user=u', '/api/app/agency/roles', '/api/app/agency/staff', '/api/app/agency/appeals?status=open', '/api/app/economy/user?id=u', '/api/app/economy/reviews'])
     assert.equal(await get(p, ops), 200, `ops ${p}`);
+  // Giving a person the centre's powers or making a centre role: the Süper yönetici's alone (app.agency_roles).
+  assert.equal(await post('/api/app/agency/staff/set', { user: 'u', roleId: 2 }, ops), 403);
+  assert.equal(await post('/api/app/agency/roles', { name: 'Merkez', scope: 'platform', permissions: [] }, ops), 403);
   for (const [p, b] of [
     ['/api/app/sanctions/approve', { id: 1, approve: true, note: 'Kanıt yeterli' }],
-    ['/api/app/agency/staff/set', { user: 'u', roleId: 2 }],
+    ['/api/app/agency/staff/remove', { user: 'u' }],
     ['/api/app/agency/ops-score', { agencyId: 'a', score: 80, reason: 'Aylık değerlendirme' }],
     ['/api/app/economy/grant', { userId: 'u', sku: 'fr-neon', days: 7, reason: 'Telafi', ref: 'r1234567' }],
   ] as const) {

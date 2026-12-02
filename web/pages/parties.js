@@ -137,14 +137,14 @@ function PartyDetail({ type, party, onClose, onEdit }) {
       <div class="kpis" style="margin-top:12px">
         <div class="kpi"><span class="kpi-l">Uygun gelir</span><strong class="kpi-v">${decMoney(d.variables.eligible_revenue, d.currency)}</strong></div>
         <div class="kpi"><span class="kpi-l">Dönem hakedişi (hesaplanan)</span><strong class="kpi-v">${money(d.total_minor, d.currency)}</strong></div>
-        <div class="kpi"><span class="kpi-l">Ödenen (tüm dönemler)</span><strong class="kpi-v">${money(d.paid_minor, d.currency)}</strong></div>
-        <div class="kpi"><span class="kpi-l">Bekleyen (onaylı)</span><strong class="kpi-v">${money(d.pending_minor, d.currency)}</strong></div>
+        <div class="kpi"><span class="kpi-l">Ödenen (seçili dönem, uygulama dahil)</span><strong class="kpi-v">${money(d.paid_minor, d.currency)}</strong></div>
+        <div class="kpi"><span class="kpi-l">Bekleyen (dönemin onaylı hakedişleri)</span><strong class="kpi-v">${money(d.pending_minor, d.currency)}</strong></div>
         <div class="kpi"><span class="kpi-l">İtiraz edilen</span><strong class="kpi-v">${money(d.disputed_minor, d.currency)}</strong></div>
         ${type === 'agency' && html`
           <div class="kpi"><span class="kpi-l">Yayıncılara ayrılan</span><strong class="kpi-v">${money(d.publisher_share_minor, d.currency)}</strong></div>
           <div class="kpi"><span class="kpi-l">BD payı</span><strong class="kpi-v">${money(d.bd_share_minor, d.currency)}</strong></div>
           <div class="kpi"><span class="kpi-l">Hediye gönderen kullanıcı</span><strong class="kpi-v">${num(d.users_paying)}</strong></div>
-          <div class="kpi"><span class="kpi-l">Şirkete net katkı</span><strong class=${`kpi-v ${BigInt(d.net_contribution_minor) < 0n ? 'bad' : ''}`}>${money(d.net_contribution_minor, d.currency)}</strong></div>`}
+          <div class="kpi"><span class="kpi-l">Şirkete katkı (brüt jeton değeriyle)</span><strong class=${`kpi-v ${BigInt(d.net_contribution_minor) < 0n ? 'bad' : ''}`}>${money(d.net_contribution_minor, d.currency)}</strong></div>`}
       </div>
       <div class="grid cols2">
         <${Card} title="Bu dönemin hakediş önizlemesi">

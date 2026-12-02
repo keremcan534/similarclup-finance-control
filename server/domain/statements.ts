@@ -9,10 +9,17 @@ import { evaluate } from '../lib/formula.ts';
 import { ZERO, dec, divRound, fmt, fromMinor, mul, toMinor, type Dec } from '../lib/money.ts';
 import { applyMethod, type RuleConfig } from './commission.ts';
 import { convertMinor, fxRate } from './rates.ts';
+import { APP_PAYOUT, NOT_CARRIED, earningRows } from './reports.ts';
 
 export type PartyType = 'agency' | 'bd' | 'publisher';
 const PARTY_TABLE: Record<PartyType, string> = { agency: 'agencies', bd: 'business_developers', publisher: 'publishers' };
 const EARNING_TYPES = "('gift_receive','call_earning')";
+// Earnings net of the gifts taken back (manually or by a refund): revenue, targets and gift coins (stats#28).
+const EARNINGS = earningRows();
+const GIFTS = earningRows('', "'gift_receive'");
+
+/** The end of a Türkiye day as an ISO instant: rule versions are dated in instants, the book in Türkiye days. */
+const trDayEnd = (d: string) => new Date(`${d}T23:59:59.999+03:00`).toISOString();
 
 export function party(db: Db, type: PartyType, id: number): Row {
   const p = db.get(`SELECT * FROM ${PARTY_TABLE[type]} WHERE id = ?`, id);
@@ -61,7 +68,7 @@ export function periodVariables(db: Db, type: PartyType, id: number, start: stri
   );
   const revenue = sumConverted(
     db,
-    db.all(`SELECT value_currency AS currency, SUM(value_minor) AS total FROM wallet_transactions WHERE type IN ${EARNING_TYPES} AND ${earningScope(type)} AND booked_on BETWEEN ? AND ? GROUP BY value_currency`, id, start, end),
+    db.all(`SELECT value_currency AS currency, SUM(value_minor) AS total FROM wallet_transactions WHERE ${EARNINGS} AND ${earningScope(type)} AND booked_on BETWEEN ? AND ? GROUP BY value_currency`, id, start, end),
     cur,
     at,
   );
@@ -72,14 +79,14 @@ export function periodVariables(db: Db, type: PartyType, id: number, start: stri
   }
   if (type === 'agency') {
     v.publisher_count = n("SELECT COUNT(*) FROM publishers WHERE agency_id = ? AND status = 'active'", id);
-    v.gift_coins = n("SELECT COALESCE(SUM(units),0) FROM wallet_transactions WHERE type = 'gift_receive' AND agency_id = ? AND booked_on BETWEEN ? AND ?", id, start, end);
+    v.gift_coins = n(`SELECT COALESCE(SUM(units),0) FROM wallet_transactions WHERE ${GIFTS} AND agency_id = ? AND booked_on BETWEEN ? AND ?`, id, start, end);
   }
   if (type === 'bd') {
     v.agency_count = n("SELECT COUNT(*) FROM agencies WHERE bd_id = ? AND status = 'active'", id);
     v.new_agencies = n('SELECT COUNT(*) FROM agencies WHERE bd_id = ? AND substr(created_at,1,10) BETWEEN ? AND ?', id, start, end);
   }
   if (type === 'publisher') {
-    v.gift_coins = n("SELECT COALESCE(SUM(units),0) FROM wallet_transactions WHERE type = 'gift_receive' AND publisher_id = ? AND booked_on BETWEEN ? AND ?", id, start, end);
+    v.gift_coins = n(`SELECT COALESCE(SUM(units),0) FROM wallet_transactions WHERE ${GIFTS} AND publisher_id = ? AND booked_on BETWEEN ? AND ?`, id, start, end);
     const mins = db.all("SELECT quantity FROM wallet_transactions WHERE type = 'call_earning' AND publisher_id = ? AND booked_on BETWEEN ? AND ?", id, start, end);
     v.call_minutes = mins.reduce((s, r) => s + (r.quantity ? dec(r.quantity) : ZERO), ZERO);
     v.active_days = n(`SELECT COUNT(DISTINCT booked_on) FROM wallet_transactions WHERE type IN ${EARNING_TYPES} AND publisher_id = ? AND booked_on BETWEEN ? AND ?`, id, start, end);
@@ -88,9 +95,37 @@ export function periodVariables(db: Db, type: PartyType, id: number, start: stri
 }
 
 type Line = { kind: string; description: string; amount_minor: bigint; ref: string | null };
+type Items = { allocation: number[]; adjustment: number[]; app_payout: number[] };
 
-/** Builds statement lines without writing anything (also used for previews). */
-export function buildStatement(db: Db, type: PartyType, id: number, start: string, end: string) {
+/** Not on a live statement other than `self` (the one being recalculated). */
+const free = (kind: string, col: string) => `NOT EXISTS (SELECT 1 FROM statement_items i WHERE i.item_kind = '${kind}' AND i.item_id = ${col} AND i.statement_id <> ?)`;
+
+/**
+ * Salary or guarantee for the days [from, to], by the contract's schedule: a monthly amount is that month's share per
+ * day (days / days in the month, month by month), a weekly one a seventh per day. A weekly statement of a monthly
+ * contract used to pay the whole month every week (stats#25).
+ */
+function scheduleShare(amountMinor: bigint, schedule: string, from: string, to: string, decimals: number): bigint {
+  const whole = fromMinor(amountMinor, decimals);
+  if (schedule === 'weekly') return toMinor(divRound(whole * BigInt(days(from, to)), 7n), decimals);
+  let sum = ZERO;
+  for (let d = from; d <= to; ) {
+    const [y, m] = d.split('-').map(Number);
+    const monthLast = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    const until = monthLast < to ? monthLast : to;
+    sum += divRound(whole * BigInt(days(d, until)), BigInt(days(`${d.slice(0, 7)}-01`, monthLast)));
+    d = nextDay(until);
+  }
+  return toMinor(sum, decimals);
+}
+
+/**
+ * Builds statement lines without writing anything (also used for previews). A statement takes what no other live
+ * statement holds: its period's commissions, adjustments and payouts made in the app, and those booked earlier that
+ * no statement took (late arrivals into a stated period, stats#15), shown on their own lines. `self` is the statement
+ * being recalculated (its own items are free for it).
+ */
+export function buildStatement(db: Db, type: PartyType, id: number, start: string, end: string, self = 0) {
   if (end < start) throw bad('Dönem bitişi başlangıçtan önce olamaz');
   party(db, type, id);
   const contract = activeContract(db, type, id, start, end);
@@ -98,30 +133,37 @@ export function buildStatement(db: Db, type: PartyType, id: number, start: strin
   const c = currency(db, cur);
   const lines: Line[] = [];
   const notes: string[] = [];
+  const items: Items = { allocation: [], adjustment: [], app_payout: [] };
 
-  // 1) transaction commissions, per rule, converted at period end
+  // 1) transaction commissions, per rule, converted at period end; earlier unstated ones on their own lines
   const allocs = db.all(
-    `SELECT r.code, r.name, a.currency, SUM(a.amount_minor) AS total, COUNT(*) AS n FROM commission_allocations a
+    `SELECT r.code, r.name, a.currency, a.booked_on < ? AS late, SUM(a.amount_minor) AS total, COUNT(*) AS n FROM commission_allocations a
        JOIN commission_rule_versions v ON v.id = a.rule_version_id JOIN commission_rules r ON r.id = v.rule_id
-      WHERE a.beneficiary_type = ? AND a.beneficiary_id = ? AND a.booked_on BETWEEN ? AND ? GROUP BY r.code, a.currency ORDER BY r.code`,
+      WHERE a.beneficiary_type = ? AND a.beneficiary_id = ? AND a.booked_on <= ? AND ${free('allocation', 'a.id')}
+      GROUP BY r.code, a.currency, late ORDER BY late, r.code`,
+    start,
     type,
     id,
-    start,
     end,
+    self,
   );
   for (const a of allocs) {
     const amt = convertMinor(db, a.total, a.currency, cur, end);
     const fx = a.currency === cur ? '' : ` · ${a.currency}→${cur} ${fmt(fxRate(db, a.currency, cur, end).rate, 6)}`;
-    lines.push({ kind: 'commission', description: `${a.name} (${a.n} kayıt${fx})`, amount_minor: amt, ref: `rule:${a.code}` });
+    if (a.late) lines.push({ kind: 'commission', description: `${a.name} (önceki dönemlerden, hakedişe girmemiş ${a.n} kayıt${fx})`, amount_minor: amt, ref: `rule:${a.code}:late` });
+    else lines.push({ kind: 'commission', description: `${a.name} (${a.n} kayıt${fx})`, amount_minor: amt, ref: `rule:${a.code}` });
   }
+  items.allocation = db
+    .all<{ id: number }>(`SELECT a.id FROM commission_allocations a WHERE a.beneficiary_type = ? AND a.beneficiary_id = ? AND a.booked_on <= ? AND ${free('allocation', 'a.id')}`, type, id, end, self)
+    .map((r) => r.id);
 
   // 2) period-scope rules (targets, tiers, bonuses, deductions) valid at period end
   const vars = periodVariables(db, type, id, start, end, cur);
   const periodRules = db.all(
     `SELECT v.id, v.version, v.config, r.code, r.name FROM commission_rule_versions v JOIN commission_rules r ON r.id = v.rule_id
       WHERE v.status IN ('active','retired') AND v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?)`,
-    end + 'T23:59:59.999Z',
-    end + 'T23:59:59.999Z',
+    trDayEnd(end),
+    trDayEnd(end),
   );
   for (const r of periodRules) {
     const cfg = JSON.parse(r.config) as RuleConfig;
@@ -136,25 +178,48 @@ export function buildStatement(db: Db, type: PartyType, id: number, start: strin
     lines.push({ kind: cfg.line_kind === 'deduction' ? 'deduction' : 'bonus', description: `${r.name} v${r.version}`, amount_minor: cfg.line_kind === 'deduction' ? -amount : amount, ref: `rule:${r.code}` });
   }
 
-  // 3) contract: fixed salary (pro-rated by active days) and minimum guarantee
+  // 3) contract: fixed salary and minimum guarantee for the contract's days in the period, by its payment schedule
   if (contract) {
     const from = contract.starts_on > start ? contract.starts_on : start;
     const to = contract.ends_on && contract.ends_on < end ? contract.ends_on : end;
-    const share = days(from, to) / days(start, end);
+    const unit = contract.payment_schedule === 'weekly' ? 'haftalık' : 'aylık';
+    const money = (m: number) => fmt(fromMinor(m, c.decimals), c.decimals);
     if (contract.fixed_salary_minor) {
-      const sal = share >= 1 ? BigInt(contract.fixed_salary_minor) : divRound(BigInt(contract.fixed_salary_minor) * BigInt(days(from, to)), BigInt(days(start, end)));
-      lines.push({ kind: 'salary', description: `Sabit maaş${share < 1 ? ` (${days(from, to)}/${days(start, end)} gün)` : ''}`, amount_minor: sal, ref: `contract:${contract.id}` });
+      const sal = scheduleShare(BigInt(contract.fixed_salary_minor), contract.payment_schedule, from, to, c.decimals);
+      const whole = sal === BigInt(contract.fixed_salary_minor);
+      lines.push({ kind: 'salary', description: `Sabit maaş${whole ? '' : ` (${days(from, to)} gün; ${unit} ${money(contract.fixed_salary_minor)})`}`, amount_minor: sal, ref: `contract:${contract.id}` });
     }
     if (contract.min_guarantee_minor) {
-      const earned = lines.filter((l) => ['commission', 'bonus'].includes(l.kind)).reduce((s, l) => s + l.amount_minor, 0n);
-      const g = BigInt(contract.min_guarantee_minor);
-      if (earned < g) lines.push({ kind: 'min_guarantee_topup', description: `Minimum garanti tamamlaması (garanti ${fmt(fromMinor(g, c.decimals), c.decimals)})`, amount_minor: g - earned, ref: `contract:${contract.id}` });
+      // This period's own earnings (not the earlier commissions this statement also takes).
+      const earned = lines.filter((l) => ['commission', 'bonus'].includes(l.kind) && !l.ref?.endsWith(':late')).reduce((s, l) => s + l.amount_minor, 0n);
+      const g = scheduleShare(BigInt(contract.min_guarantee_minor), contract.payment_schedule, from, to, c.decimals);
+      const share = g === BigInt(contract.min_guarantee_minor) ? '' : `; ${days(from, to)} günün payı, ${unit} ${money(contract.min_guarantee_minor)}`;
+      if (earned < g) lines.push({ kind: 'min_guarantee_topup', description: `Minimum garanti tamamlaması (garanti ${fmt(fromMinor(g, c.decimals), c.decimals)}${share})`, amount_minor: g - earned, ref: `contract:${contract.id}` });
     }
   } else notes.push('Dönemde aktif sözleşme yok: maaş ve garanti uygulanmadı, rapor para birimi kullanıldı');
 
-  // 4) manual adjustments booked in the period
-  for (const a of db.all('SELECT * FROM payout_adjustments WHERE party_type = ? AND party_id = ? AND booked_on BETWEEN ? AND ? ORDER BY id', type, id, start, end))
-    lines.push({ kind: a.kind === 'deduction' ? 'deduction' : 'adjustment', description: a.reason, amount_minor: convertMinor(db, a.amount_minor, a.currency, cur, end), ref: `adjustment:${a.id}` });
+  // 4) manual adjustments booked in the period (or earlier and on no statement yet)
+  for (const a of db.all(`SELECT * FROM payout_adjustments j WHERE party_type = ? AND party_id = ? AND booked_on <= ? AND ${free('adjustment', 'j.id')} ORDER BY id`, type, id, end, self)) {
+    lines.push({ kind: a.kind === 'deduction' ? 'deduction' : 'adjustment', description: a.booked_on < start ? `${a.reason} (önceki dönemden)` : a.reason, amount_minor: convertMinor(db, a.amount_minor, a.currency, cur, end), ref: `adjustment:${a.id}` });
+    items.adjustment.push(a.id);
+  }
+
+  // 4b) money the app already paid this party (withdrawals, agency payouts): what is left to pay goes down
+  if (type !== 'bd') {
+    const paid = db.all(
+      `SELECT id, currency, amount_minor FROM financial_transactions f WHERE ${APP_PAYOUT} AND ${type === 'publisher' ? 'publisher_id' : 'agency_id'} = ?
+        AND json_extract(meta, '$.party_type') = ? AND booked_on <= ? AND ${free('app_payout', 'f.id')} ORDER BY id`,
+      id,
+      type,
+      end,
+      self,
+    );
+    if (paid.length) {
+      const amt = paid.reduce((sum, r) => sum + convertMinor(db, r.amount_minor, r.currency, cur, end), 0n);
+      lines.push({ kind: 'app_payout', description: `Uygulamada ödenen (${paid.length} ödeme)`, amount_minor: amt, ref: 'app_payout' });
+      items.app_payout = paid.map((r) => r.id);
+    }
+  }
 
   // 5) negative balance of the previous statement is carried forward once
   const prev = db.get(
@@ -167,12 +232,27 @@ export function buildStatement(db: Db, type: PartyType, id: number, start: strin
     lines.push({ kind: 'carryover', description: `Önceki dönemden devreden negatif bakiye (#${prev.id})`, amount_minor: convertMinor(db, prev.total_minor, prev.currency, cur, end), ref: `carry:${prev.id}` });
 
   const total = lines.reduce((s, l) => s + l.amount_minor, 0n);
-  return { party_type: type, party_id: id, period_start: start, period_end: end, currency: cur, decimals: c.decimals, lines, total_minor: total, variables: Object.fromEntries(Object.entries(vars).map(([k, x]) => [k, fmt(x)])), notes };
+  return { party_type: type, party_id: id, period_start: start, period_end: end, currency: cur, decimals: c.decimals, lines, total_minor: total, variables: Object.fromEntries(Object.entries(vars).map(([k, x]) => [k, fmt(x)])), notes, items };
 }
 
 export function calculateStatement(ctx: Ctx, type: PartyType, id: number, start: string, end: string) {
   const { db } = ctx;
-  const b = buildStatement(db, type, id, start, end);
+  const same = db.get("SELECT id FROM payout_statements WHERE party_type = ? AND party_id = ? AND period_start = ? AND period_end = ? AND status <> 'cancelled'", type, id, start, end);
+  // A statement whose dates overlap another live one of the same party would pay its salary, guarantee and period
+  // rules again (a weekly and a monthly statement side by side paid the same commissions twice, stats#14).
+  const overlap = db.get(
+    "SELECT * FROM payout_statements WHERE party_type = ? AND party_id = ? AND status <> 'cancelled' AND period_start <= ? AND period_end >= ? AND id <> ? ORDER BY period_start LIMIT 1",
+    type,
+    id,
+    end,
+    start,
+    same?.id ?? 0,
+  );
+  if (overlap)
+    throw conflict(
+      `Bu dönem, aynı tarafın ${overlap.period_start} – ${overlap.period_end} hakedişiyle (#${overlap.id}) çakışıyor. Aynı kazanç iki kez ödenmesin diye çakışan dönem hesaplanmaz: dönemi o hakedişten sonra başlatın ya da onu iptal edin.`,
+    );
+  const b = buildStatement(db, type, id, start, end, same?.id ?? 0);
   return db.tx(() => {
     const existing = db.get("SELECT * FROM payout_statements WHERE party_type = ? AND party_id = ? AND period_start = ? AND period_end = ? AND status <> 'cancelled'", type, id, start, end);
     let sid: number;
@@ -180,6 +260,7 @@ export function calculateStatement(ctx: Ctx, type: PartyType, id: number, start:
       if (existing.status !== 'calculated') throw conflict('Bu dönemin hakedişi onaylanmış; değişiklik için düzeltme kaydı girin');
       const before = { total_minor: existing.total_minor, lines: db.all('SELECT kind, description, amount_minor FROM statement_lines WHERE statement_id = ?', existing.id) };
       db.run('DELETE FROM statement_lines WHERE statement_id = ?', existing.id);
+      db.run('DELETE FROM statement_items WHERE statement_id = ?', existing.id);
       db.run('UPDATE payout_statements SET currency = ?, total_minor = ?, calculated_at = ?, calculated_by = ? WHERE id = ?', b.currency, b.total_minor, ctx.now().toISOString(), actorId(ctx), existing.id);
       sid = existing.id;
       audit(ctx, 'statement.recalculate', 'payout_statements', sid, before, { total_minor: b.total_minor, lines: b.lines });
@@ -199,6 +280,7 @@ export function calculateStatement(ctx: Ctx, type: PartyType, id: number, start:
       audit(ctx, 'statement.calculate', 'payout_statements', sid, null, { total_minor: b.total_minor, lines: b.lines });
     }
     for (const l of b.lines) db.run('INSERT INTO statement_lines (statement_id, kind, description, amount_minor, ref) VALUES (?,?,?,?,?)', sid, l.kind, l.description, l.amount_minor, l.ref);
+    for (const [kind, ids] of Object.entries(b.items)) for (const itemId of ids) db.run('INSERT INTO statement_items (statement_id, item_kind, item_id) VALUES (?,?,?)', sid, kind, itemId);
     return { id: sid, ...b };
   });
 }
@@ -233,7 +315,11 @@ export function cancelStatement(ctx: Ctx, id: number, reason: string) {
   if (!s) throw notFound('Hakediş');
   if (s.paid_minor > 0) throw conflict('Ödeme yapılmış hakediş iptal edilemez');
   if (s.status === 'cancelled') return;
-  db.run("UPDATE payout_statements SET status = 'cancelled', note = ? WHERE id = ?", reason, id);
+  db.tx(() => {
+    db.run("UPDATE payout_statements SET status = 'cancelled', note = ? WHERE id = ?", reason, id);
+    // What it took is free again for the next statement.
+    db.run('DELETE FROM statement_items WHERE statement_id = ?', id);
+  });
   audit(ctx, 'statement.cancel', 'payout_statements', id, { status: s.status }, { status: 'cancelled' }, reason);
 }
 
@@ -315,10 +401,29 @@ export function addAdjustment(ctx: Ctx, a: { party_type: PartyType; party_id: nu
 
 /** Agency / BD / publisher finance summary for one period (screen 5.2). */
 export function partyFinance(db: Db, type: PartyType, id: number, start: string, end: string) {
-  const b = buildStatement(db, type, id, start, end);
+  // The preview of exactly a stated period shows that statement's own items.
+  const same = db.value<number>("SELECT id FROM payout_statements WHERE party_type = ? AND party_id = ? AND period_start = ? AND period_end = ? AND status <> 'cancelled'", type, id, start, end) ?? 0;
+  const b = buildStatement(db, type, id, start, end, same);
   const statements = db.all('SELECT * FROM payout_statements WHERE party_type = ? AND party_id = ? ORDER BY period_end DESC LIMIT 24', type, id);
-  const liveStatements = statements.filter((s) => s.status !== 'cancelled');
-  const sumBy = (f: (s: Row) => number) => liveStatements.reduce((s, x) => s + BigInt(f(x)), 0n);
+  // Paid, pending and disputed are the selected period's (statements ending in it), not the last 24 statements'
+  // (stats#31); a negative statement already carried into a later one is counted there (stats#17).
+  const inRange = db.all(`SELECT * FROM payout_statements s WHERE party_type = ? AND party_id = ? AND status <> 'cancelled' AND period_end BETWEEN ? AND ? AND ${NOT_CARRIED}`, type, id, start, end);
+  const sumBy = (f: (s: Row) => number) => inRange.reduce((s, x) => s + BigInt(f(x)), 0n);
+  const appPaid =
+    type === 'bd'
+      ? 0n
+      : sumConverted(
+          db,
+          db.all(
+            `SELECT currency, SUM(-amount_minor) AS total FROM financial_transactions WHERE ${APP_PAYOUT} AND ${type === 'publisher' ? 'publisher_id' : 'agency_id'} = ? AND json_extract(meta, '$.party_type') = ? AND booked_on BETWEEN ? AND ? GROUP BY currency`,
+            id,
+            type,
+            start,
+            end,
+          ),
+          b.currency,
+          end,
+        );
   const extra: Record<string, unknown> = {};
   if (type === 'agency') {
     // Commissions to the agency's publishers and its BD, from transactions of this agency.
@@ -348,17 +453,51 @@ export function partyFinance(db: Db, type: PartyType, id: number, start: string,
       start,
       end,
     );
-    extra.net_contribution_minor = revenue - b.total_minor - pub - bd;
+    // The agency's own cost of this period: not earlier periods' commissions, a carryover or what the app already paid.
+    const own = b.lines.filter((l) => !['carryover', 'app_payout'].includes(l.kind) && !l.ref?.endsWith(':late')).reduce((s, l) => s + l.amount_minor, 0n);
+    extra.net_contribution_minor = revenue - own - pub - bd;
   }
   return {
     ...b,
+    items: undefined, // the ids behind the preview: not for the page
     party: party(db, type, id),
     statements,
-    paid_minor: sumBy((s) => s.paid_minor),
+    paid_minor: sumBy((s) => s.paid_minor) + appPaid,
+    app_paid_minor: appPaid,
     pending_minor: sumBy((s) => (s.status === 'approved' ? s.total_minor - s.paid_minor : 0)),
     disputed_minor: sumBy((s) => s.disputed_minor),
     ...extra,
   };
+}
+
+/**
+ * Rows of the BD and Yayıncı reports for a range. Publishers: the active ones and every other one (unmapped gift
+ * receivers outside an agency, passive) with earnings, commissions or app payouts in the range (stats#31: a host
+ * outside any agency who received gifts and was paid was missing).
+ */
+export function partyReport(db: Db, type: 'bd' | 'publisher', from: string, to: string, agencyId: number | null) {
+  const ids =
+    type === 'bd'
+      ? db.all<{ id: number }>("SELECT id FROM business_developers WHERE status = 'active'")
+      : db.all<{ id: number }>(
+          `SELECT id FROM publishers WHERE (status = 'active'
+             OR id IN (SELECT publisher_id FROM wallet_transactions WHERE publisher_id IS NOT NULL AND booked_on BETWEEN ? AND ?)
+             OR id IN (SELECT beneficiary_id FROM commission_allocations WHERE beneficiary_type = 'publisher' AND booked_on BETWEEN ? AND ?)
+             OR id IN (SELECT publisher_id FROM financial_transactions WHERE publisher_id IS NOT NULL AND booked_on BETWEEN ? AND ?))
+             ${agencyId !== null ? 'AND agency_id = ?' : ''} ORDER BY status, name LIMIT 1000`,
+          from,
+          to,
+          from,
+          to,
+          from,
+          to,
+          ...(agencyId !== null ? [agencyId] : []),
+        );
+  return ids.map(({ id }) => {
+    const f = partyFinance(db, type, id, from, to);
+    const head = type === 'bd' ? { code: f.party.code } : { external_id: f.party.external_id, status: f.party.status };
+    return { id, ...head, name: f.party.name, currency: f.currency, ...f.variables, total_minor: f.total_minor, paid_minor: f.paid_minor, app_paid_minor: f.app_paid_minor, pending_minor: f.pending_minor };
+  });
 }
 
 export { nextDay };

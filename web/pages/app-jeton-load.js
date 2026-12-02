@@ -5,8 +5,11 @@
 // management takes a wrong load back: the coins of that load still unspent go back to the account (the app's
 // jeton.mjs: GET /api/admin/jeton/loads, POST /api/admin/jeton/load, /reverse, /wholesale; permission app.jeton_load).
 import { Button, Card, ID_HINT, Loading, Page, Table, act, dateTimeTr, html, num, personOf, personText, post, toast, useApi, usePrompt, useState } from '../lib.js';
+import { intentRef } from '../intent-ref.js';
 
-const ref = () => `yk${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+// One ref per action, the same again on a retry after a lost answer, so the app makes or loads the coins once.
+const makeRef = intentRef('yk');
+const loadRef = intentRef('yk');
 const tl = (x) => `${Number(x).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 /** TL as typed (comma or dot), rounded to kuruş; NaN when it isn't a number. */
 const tlIn = (s) => Math.round(Number(String(s ?? '').replace(/\s/g, '').replace(',', '.')) * 100) / 100;
@@ -67,8 +70,8 @@ export function AppJetonLoad() {
     const p = tlIn(v.price);
     if (!(c > 0) || !(p >= 0)) return toast('Jeton ve fiyat sayı olmalı', 'error');
     if (!confirm(`${num(c)} jeton, ${tl(p)} fiyatla ${personText(bank)} hesabına üretilecek. Onaylıyor musun?`)) return;
-    const r = await act(() => post('/api/app/jeton/wholesale', { bank: bank.id, coins: c, priceTl: p, paymentRef: v.paymentRef.trim(), note: v.note ?? '', ref: ref() }));
-    if (r) (toast(`${num(c)} jeton üretildi`), data.reload());
+    const r = await act(() => post('/api/app/jeton/wholesale', { bank: bank.id, coins: c, priceTl: p, paymentRef: v.paymentRef.trim(), note: v.note ?? '', ref: makeRef.for({ bank: bank.id, coins: c, priceTl: p }) }));
+    if (r) (makeRef.done(), toast(`${num(c)} jeton üretildi`), data.reload());
   };
 
   const load = async (e) => {
@@ -90,8 +93,9 @@ export function AppJetonLoad() {
         ok: 'Onayla ve yükle',
       });
       if (!ok) return toast('Yükleme iptal edildi');
-      const r = await act(() => post('/api/app/jeton/load', { bank: bank.id, to: who.id, coins: c, valueTl: m, paymentRef: paymentRef.trim(), note: note.trim(), ref: ref() }));
+      const r = await act(() => post('/api/app/jeton/load', { bank: bank.id, to: who.id, coins: c, valueTl: m, paymentRef: paymentRef.trim(), note: note.trim(), ref: loadRef.for({ bank: bank.id, to: who.id, coins: c, valueTl: m }) }));
       if (r) {
+        loadRef.done();
         toast(`${personText(who)}: ${num(c)} jeton yüklendi`);
         setCoins('');
         setMoney('');

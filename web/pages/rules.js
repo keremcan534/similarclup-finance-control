@@ -1,6 +1,8 @@
 import { Badge, Button, Card, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, html, money, num, post, put, useApi, useApp, usePrompt, useState } from '../lib.js';
 import { typeLabel } from './ledger.js';
 
+// Rule versions start at an instant (a chosen day starts at Türkiye's midnight, 21:00 UTC the day before): shown in Türkiye time.
+const trTime = (v) => (v ? dateTimeTr(new Date(Date.parse(v) + 3 * 3_600_000).toISOString()) : '—');
 const BEN = { agency: 'Ajans', bd: 'BD', publisher: 'Yayıncı', provider: 'Sağlayıcı', other: 'Diğer' };
 const FROM = { tx_agency: 'İşlemin ajansı', tx_publisher: 'İşlemin yayıncısı', agency_bd: 'Ajansın BD’si' };
 
@@ -56,7 +58,7 @@ export function Rules({ query }) {
         { key: 'code', label: 'Kod' },
         { key: 'name', label: 'Ad' },
         { key: 'category', label: 'Kategori' },
-        { key: 'active', label: 'Yürürlükteki sürüm', render: (r) => (r.active ? html`v${r.active.version} <span class="muted">${dateTimeTr(r.active.valid_from)}</span>` : html`<${Badge} s="draft" label="Yürürlükte değil" />`) },
+        { key: 'active', label: 'Yürürlükteki sürüm', render: (r) => (r.active ? html`v${r.active.version} <span class="muted">${trTime(r.active.valid_from)}</span>` : html`<${Badge} s="draft" label="Yürürlükte değil" />`) },
         { key: 'desc', label: 'Kural', render: (r) => html`<span class="wrap-cell" style="white-space:normal;display:block;max-width:560px">${describe(r.active?.config)}</span>` },
         { key: 'drafts', label: 'Taslak', render: (r) => (r.drafts ? html`<${Badge} s="pending" label=${`${r.drafts} taslak`} />` : '') },
       ]}
@@ -109,7 +111,7 @@ function RuleDetail({ id, onClose, onEdit, reload }) {
   const [ask, prompt] = usePrompt();
   const activate = async (v) => {
     const r = await ask(`v${v.version} yürürlüğe alınsın mı?`, {
-      text: 'Yürürlük tarihi bugünden önce olamaz. Çift onay açıksa talep başka bir yetkiliye düşer.',
+      text: 'Yürürlük tarihi bugünden önce olamaz; seçilen gün Türkiye saatiyle 00:00’da başlar (bugün seçilirse şimdiden). Çift onay açıksa talep başka bir yetkiliye düşer.',
       fields: [{ name: 'valid_from', label: 'Yürürlük tarihi (boş = hemen)', type: 'date' }],
       required: false,
       ok: 'Talep et',
@@ -137,7 +139,7 @@ function RuleDetail({ id, onClose, onEdit, reload }) {
         columns=${[
           { key: 'version', label: 'Sürüm', render: (v) => `v${v.version}` },
           { key: 'status', label: 'Durum', render: (v) => html`<${Badge} s=${v.status} />` },
-          { key: 'valid', label: 'Geçerlilik', render: (v) => (v.status === 'draft' ? '—' : `${dateTimeTr(v.valid_from)} → ${v.valid_to ? dateTimeTr(v.valid_to) : 'süresiz'}`) },
+          { key: 'valid', label: 'Geçerlilik', render: (v) => (v.status === 'draft' ? '—' : `${trTime(v.valid_from)} → ${v.valid_to ? trTime(v.valid_to) : 'süresiz'}`) },
           { key: 'cfg', label: 'Kural', render: (v) => html`<span style="white-space:normal;display:block;max-width:520px">${describe(v.config)}</span>` },
           { key: 'act', label: '', render: (v) => v.status === 'draft' && can('rules.edit') && html`<div class="row gap"><${Button} onClick=${(e) => (e.stopPropagation(), onEdit({ rule: d.rule, config: v.config, versionId: v.id }))}>Düzenle</${Button}><${Button} kind="primary" onClick=${(e) => (e.stopPropagation(), activate(v))}>Yürürlüğe al</${Button}></div>` },
         ]}

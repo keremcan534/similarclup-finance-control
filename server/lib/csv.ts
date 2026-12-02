@@ -42,8 +42,8 @@ export function parseCsv(text: string): Record<string, string>[] {
 
 const cell = (v: unknown) => {
   const s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
-  // Neutralise spreadsheet formula injection.
-  const safe = /^[=+\-@]/.test(s) && !/^-?\d/.test(s) ? `'${s}` : s;
+  // Neutralise spreadsheet formula injection: anything a spreadsheet may read as a formula, except a plain number.
+  const safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s) ? `'${s}` : s;
   return /[",;\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 

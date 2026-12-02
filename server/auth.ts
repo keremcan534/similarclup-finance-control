@@ -1,11 +1,14 @@
-import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 
-import type { Db } from './db.ts';
-import type { Ctx, User } from './context.ts';
+import type { Db, Row } from './db.ts';
+import { audit, type Ctx, type User } from './context.ts';
 import { HttpError } from './lib/http.ts';
 
 const SESSION_HOURS = 12;
+/** Wrong tries before a stop: per login name and address (passwords), per account (second-factor codes). */
 const MAX_FAILS = 5;
+/** Wrong tries from one address, whatever the names, before that address is stopped. */
+const IP_MAX_FAILS = 20;
 const LOCK_MINUTES = 15;
 
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -26,18 +29,27 @@ export function hashAny(pw: string): string {
   return `scrypt$16384$${salt.toString('base64')}$${h.toString('base64')}`;
 }
 
-export function verifyPassword(pw: string, stored: string): boolean {
+const scryptAsync = (pw: string, salt: Buffer, len: number, N: number) =>
+  new Promise<Buffer>((ok, no) => scrypt(pw, salt, len, { N, r: 8, p: 1 }, (e, key) => (e ? no(e) : ok(key))));
+
+/** Off the event loop (the thread pool), so guessing cannot stall the panel for everyone else. */
+export async function verifyPassword(pw: string, stored: string): Promise<boolean> {
   const [alg, n, salt, hash] = stored.split('$');
   if (alg !== 'scrypt') return false;
   const expected = Buffer.from(hash, 'base64');
-  const got = scryptSync(pw, Buffer.from(salt, 'base64'), expected.length, { N: Number(n), r: 8, p: 1 });
+  const got = await scryptAsync(pw, Buffer.from(salt, 'base64'), expected.length, Number(n));
   return timingSafeEqual(expected, got);
 }
 
-// ---- TOTP (RFC 6238) — optional second factor ------------------------------------
+// A login name nobody has is checked against this, so it takes as long as a real one (no telling which exist).
+let dummy: string | null = null;
+const dummyHash = () => (dummy ??= hashAny(randomBytes(16).toString('hex')));
+
+// ---- TOTP (RFC 6238): every panel user's second factor ----------------------------------
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+/** 160 bits, as RFC 4226 recommends (32 base32 characters). */
 export function newTotpSecret(): string {
-  return [...randomBytes(20)].map((b) => B32[b & 31]).join('');
+  return [...randomBytes(32)].map((b) => B32[b & 31]).join('');
 }
 function b32decode(s: string): Buffer {
   let bits = '';
@@ -54,14 +66,66 @@ export function totp(secret: string, at = Date.now(), step = 30): string {
   const code = (h.readUInt32BE(o) & 0x7fffffff) % 1_000_000;
   return code.toString().padStart(6, '0');
 }
-export function verifyTotp(secret: string, code: string, at = Date.now()): boolean {
-  return [-1, 0, 1].some((w) => totp(secret, at + w * 30_000) === code);
+/** The 30-second step the code belongs to (now, one before or one after, for a phone's clock a little off), or null. */
+export function totpStep(secret: string, code: string, at = Date.now()): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
+  const now = Math.floor(at / 30_000);
+  for (const w of [0, -1, 1]) if (totp(secret, (now + w) * 30_000) === code) return now + w;
+  return null;
+}
+export const verifyTotp = (secret: string, code: string, at = Date.now()) => totpStep(secret, code, at) !== null;
+
+// ---- wrong logins by address -------------------------------------------------------
+/**
+ * Wrong passwords, counted by where they come from: five for one login name from one address stop that pair, twenty
+ * from one address (any names) stop the address, each for 15 minutes. Nothing here depends on whether the name is an
+ * account, so the answer never tells; and a stranger guessing from elsewhere never locks the real person out (they log
+ * in from their own address). Held in memory: the panel is one process, and a restart only forgets the counts. A wrong
+ * second-factor code (the password was right) locks the account itself (users.locked_until).
+ */
+export class LoginGuard {
+  private hits = new Map<string, { n: number; since: number; until: number }>();
+  private readonly windowMs = LOCK_MINUTES * 60_000;
+
+  private live(key: string, now: number) {
+    const h = this.hits.get(key);
+    if (!h || (h.until <= now && now - h.since > this.windowMs)) return null;
+    return h;
+  }
+  blocked(ip: string, name: string, now: number): boolean {
+    return [`ip ${ip}`, `pair ${ip} ${name}`].some((k) => (this.live(k, now)?.until ?? 0) > now);
+  }
+  /** Counts a wrong try; says what it just stopped ('pair', 'ip'), for the audit log. */
+  fail(ip: string, name: string, now: number): 'pair' | 'ip' | null {
+    if (this.hits.size > 20_000) this.prune(now);
+    let stopped: 'pair' | 'ip' | null = null;
+    for (const [key, max, what] of [[`pair ${ip} ${name}`, MAX_FAILS, 'pair'], [`ip ${ip}`, IP_MAX_FAILS, 'ip']] as const) {
+      const h = this.live(key, now) ?? { n: 0, since: now, until: 0 };
+      h.n++;
+      if (h.n >= max && h.until <= now) {
+        h.until = now + this.windowMs;
+        h.since = now;
+        h.n = 0;
+        stopped ??= what;
+      }
+      this.hits.set(key, h);
+    }
+    return stopped;
+  }
+  /** The right password from this address: its count for this name starts again (the address's own count stays). */
+  ok(ip: string, name: string) {
+    this.hits.delete(`pair ${ip} ${name}`);
+  }
+  private prune(now: number) {
+    for (const [k, h] of this.hits) if (h.until <= now && now - h.since > this.windowMs) this.hits.delete(k);
+  }
 }
 
 // ---- users & sessions ----------------------------------------------------------------
 export function loadUser(db: Db, id: number): User | null {
   const r = db.get(
-    `SELECT u.id, u.email, u.name, u.agency_id, u.active, r.key AS role_key, r.name AS role_name, r.scope, r.permissions
+    `SELECT u.id, u.email, u.name, u.agency_id, u.active, u.mfa_secret IS NOT NULL AS mfa, u.app_accounts,
+            r.key AS role_key, r.name AS role_name, r.scope, r.permissions
        FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?`,
     id,
   );
@@ -75,27 +139,61 @@ export function loadUser(db: Db, id: number): User | null {
     scope: r.scope,
     agency_id: r.agency_id,
     permissions: new Set(JSON.parse(r.permissions)),
+    mfa: !!r.mfa,
+    app_accounts: JSON.parse(r.app_accounts ?? '[]'),
   };
 }
 
-export function login(ctx: Ctx, email: string, password: string, code?: string): { token: string; user: User } {
+/** Where a login comes from: the panel's guard and the client's address (Caddy's X-Forwarded-For, app.ts clientIp). */
+export type LoginFrom = { guard?: LoginGuard; ip?: string };
+
+/**
+ * The password and, for a person with two-step verification, this step's code: checked, counted and written down.
+ * Answers the user's row. Every failure for a name that is not an account, or a wrong password, is the same 401.
+ */
+export async function checkCredentials(ctx: Ctx, email: string, password: string, code?: string, from: LoginFrom = {}): Promise<Row> {
   const { db } = ctx;
-  const u = db.get('SELECT * FROM users WHERE email = ?', email);
   const now = ctx.now();
-  const fail = () => new HttpError(401, 'E-posta veya parola hatalı', 'invalid_login');
-  if (!u || !u.active) throw fail();
-  if (u.locked_until && new Date(u.locked_until) > now) throw new HttpError(429, 'Çok fazla hatalı deneme. Hesap geçici olarak kilitli.', 'locked');
-  if (!verifyPassword(password, u.password_hash)) {
-    const fails = u.failed_logins + 1;
-    const lock = fails >= MAX_FAILS ? new Date(now.getTime() + LOCK_MINUTES * 60_000).toISOString() : null;
-    db.run('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?', lock ? 0 : fails, lock, u.id);
-    throw fail();
+  const t = now.getTime();
+  const ip = from.ip || 'local';
+  const name = email.trim().toLowerCase();
+  const guard = from.guard;
+  if (guard?.blocked(ip, name, t)) throw new HttpError(429, 'Çok fazla hatalı deneme. 15 dakika sonra tekrar deneyin.', 'too_many');
+  const u = db.get('SELECT * FROM users WHERE email = ?', email);
+  const right = await verifyPassword(password, u?.password_hash ?? dummyHash());
+  if (!u || !u.active || !right) {
+    const stopped = guard?.fail(ip, name, t);
+    // Only the stop is written down (not every guess), with the account when the name is one.
+    if (stopped) audit(ctx, 'auth.throttled', 'users', u?.id ?? null, null, { ip, by: stopped, ...(u ? { login: u.email } : {}) });
+    throw new HttpError(401, 'E-posta veya parola hatalı', 'invalid_login');
+  }
+  // The password was right from here on: what follows tells this caller nothing new.
+  if (u.locked_until && new Date(u.locked_until) > now) {
+    throw new HttpError(429, 'Çok fazla hatalı doğrulama kodu: hesap 15 dakika kilitli. Kodları siz girmediyseniz parolanızı değiştirin ve yöneticinize haber verin.', 'locked');
   }
   if (u.mfa_secret) {
     if (!code) throw new HttpError(401, 'Doğrulama kodu gerekli', 'mfa_required');
-    if (!verifyTotp(u.mfa_secret, code, now.getTime())) throw new HttpError(401, 'Doğrulama kodu hatalı', 'mfa_invalid');
+    const step = totpStep(u.mfa_secret, code.replace(/\s/g, ''), t);
+    // A code is accepted once: one at or before the last accepted step is a replay.
+    if (step === null || (u.mfa_last_step !== null && step <= u.mfa_last_step)) {
+      const fails = u.failed_logins + 1;
+      const lock = fails >= MAX_FAILS ? new Date(t + LOCK_MINUTES * 60_000).toISOString() : null;
+      db.run('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?', lock ? 0 : fails, lock, u.id);
+      audit(ctx, 'auth.mfa_failed', 'users', u.id, null, { ip });
+      if (lock) audit(ctx, 'auth.locked', 'users', u.id, null, { ip, until: lock });
+      throw new HttpError(401, 'Doğrulama kodu hatalı', 'mfa_invalid');
+    }
+    db.run('UPDATE users SET mfa_last_step = ? WHERE id = ?', step, u.id);
   }
   db.run('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?', u.id);
+  guard?.ok(ip, name);
+  return u;
+}
+
+export async function login(ctx: Ctx, email: string, password: string, code?: string, from: LoginFrom = {}): Promise<{ token: string; user: User }> {
+  const { db } = ctx;
+  const u = await checkCredentials(ctx, email, password, code, from);
+  const now = ctx.now();
   const token = randomBytes(32).toString('base64url');
   db.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256(token), u.id, new Date(now.getTime() + SESSION_HOURS * 3600_000).toISOString());
   db.run('DELETE FROM sessions WHERE expires_at < ?', now.toISOString());

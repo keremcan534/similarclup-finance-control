@@ -27,8 +27,12 @@ export type Req = {
   ip: string;
 };
 export type Handler<C> = (req: Req, ctx: C) => unknown | Promise<unknown>;
-type Route<C> = { method: string; parts: string[]; handler: Handler<C>; perm?: string; public?: boolean };
-export type RouteOpts = { perm?: string; public?: boolean };
+type Route<C> = { method: string; parts: string[]; handler: Handler<C>; perm?: string } & RouteOpts;
+/**
+ * public: no session needed. apiKey: an integration's X-Api-Key instead (checked before the body is read). maxBody:
+ * the largest JSON body the route reads (app.ts: 1 MB unless said).
+ */
+export type RouteOpts = { perm?: string; public?: boolean; apiKey?: boolean; maxBody?: number };
 
 export class Router<C> {
   routes: Route<C>[] = [];
@@ -60,6 +64,7 @@ export class Router<C> {
 }
 
 export async function readBody(req: IncomingMessage, limit = 10 * 1024 * 1024): Promise<string> {
+  if (Number(req.headers['content-length']) > limit) throw new HttpError(413, 'İstek gövdesi çok büyük', 'too_large');
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {

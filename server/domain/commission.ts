@@ -429,6 +429,9 @@ const TX_TABLE = { financial: 'financial_transactions', wallet: 'wallet_transact
 export function applyCommissions(db: Db, kind: 'financial' | 'wallet', txId: number): CalcResult {
   const tx = db.get<Tx>(`SELECT * FROM ${TX_TABLE[kind]} WHERE id = ?`, txId);
   if (!tx) throw bad('İşlem bulunamadı');
+  // A publisher's earning the app took back (ledger.ts publisherBonus, reversal): no one earning to reverse in part, so
+  // the rules run on its value as on an earning's and what they give is booked negative, as a reversal of itself.
+  const negate = kind === 'wallet' && tx.type === 'publisher_earning' && Number(tx.units) < 0;
   const res = calculate(db, kind, tx);
   db.tx(() => {
     if (res.issues.length) {
@@ -437,7 +440,9 @@ export function applyCommissions(db: Db, kind: 'financial' | 'wallet', txId: num
           db.run('INSERT INTO calculation_issues (tx_kind, tx_id, kind, message, detail) VALUES (?,?,?,?,?)', kind, txId, i.kind, i.message, JSON.stringify(i.detail ?? null));
       return;
     }
-    for (const a of res.allocations) insertAllocation(db, kind, txId, a, 'original', null, tx.booked_on);
+    for (const a of res.allocations)
+      if (negate) insertAllocation(db, kind, txId, { ...a, base_minor: -a.base_minor, amount_minor: -a.amount_minor, trace: { ...a.trace, taken_back: true } }, 'reversal', txId, tx.booked_on);
+      else insertAllocation(db, kind, txId, a, 'original', null, tx.booked_on);
   });
   return res;
 }

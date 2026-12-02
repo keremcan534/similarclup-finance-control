@@ -84,6 +84,7 @@ function ChannelFees({ ch, meta, onClose }) {
       { key: 'fixed_fee_minor', label: 'İşlem başı', money: 'currency' },
       { key: 'refund_fee_minor', label: 'İade ücreti', money: 'currency' },
       { key: 'chargeback_fee_minor', label: 'Ters ibraz', money: 'currency' },
+      { key: 'refund_returns_fee', label: 'İadede kesinti döner', render: (r) => (r.refund_returns_fee === null || r.refund_returns_fee === undefined ? (ch.kind === 'store' ? 'Evet (mağaza)' : 'Hayır') : r.refund_returns_fee ? 'Evet' : 'Hayır') },
       { key: 'condition_note', label: 'Koşul / not' },
     ]} rows=${d.rows} empty="Kesinti tanımlı değil — bu kanaldan gelen satışlarda uyarı oluşur" />`}</${Loading}>
     ${can('channels.edit') && html`<div class="row end"><${Button} kind="primary" onClick=${() => setAdd(true)}>Yeni kesinti sürümü</${Button}></div>`}
@@ -95,6 +96,7 @@ function ChannelFees({ ch, meta, onClose }) {
           { name: 'fixed_fee', label: 'İşlem başına sabit ücret', type: 'money' },
           { name: 'refund_fee', label: 'İade ücreti', type: 'money' },
           { name: 'chargeback_fee', label: 'Ters ibraz maliyeti', type: 'money' },
+          { name: 'refund_returns_fee', label: 'İadede kanal kesintisi geri döner mi?', type: 'select', options: [['1', 'Evet (Google Play, App Store)'], ['0', 'Hayır']], hint: 'Boş: mağaza türündeki kanalda evet, diğerlerinde hayır' },
           { name: 'currency', label: 'Ücret para birimi', type: 'select', options: fiat(meta), required: true, def: meta.reporting_currency },
           { name: 'valid_from', label: 'Başlangıç', type: 'date', required: true, def: today() },
           { name: 'condition_note', label: 'Koşul notu (indirimli oran şartı vb.)', wide: true },

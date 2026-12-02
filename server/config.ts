@@ -22,8 +22,10 @@ export function config() {
   mkdirSync(dataDir, { recursive: true });
   const host = process.env.FC_HOST ?? '127.0.0.1';
   const noLogin = process.env.FC_NO_LOGIN === '1';
-  // Without login anyone who can reach the port is a super admin, so it is local-only.
+  // Without login anyone who can reach the port is a super admin, so it is local-only. Behind HTTPS (the server's
+  // Caddy forwards the internet to 127.0.0.1 too) it is never on; app.ts also ignores it for proxied requests.
   if (noLogin && !['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('FC_NO_LOGIN=1 yalnız FC_HOST=127.0.0.1 ile kullanılabilir');
+  if (noLogin && process.env.FC_COOKIE_SECURE === '1') throw new Error('FC_NO_LOGIN=1 sunucuda (FC_COOKIE_SECURE=1) kullanılamaz: yalnız kendi bilgisayarınızda');
   return {
     port: Number(process.env.FC_PORT ?? 4300),
     host,

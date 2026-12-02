@@ -1,6 +1,6 @@
 // Maker-checker approvals for critical actions, rule activation, and accounting period close.
 
-import { actorId, audit, need, setting, today, type Ctx } from '../context.ts';
+import { actorId, audit, need, setting, today, trDay, type Ctx } from '../context.ts';
 import { bad, conflict, forbidden, notFound } from '../lib/http.ts';
 import { findConflicts, type RuleConfig } from './commission.ts';
 
@@ -51,16 +51,26 @@ export function decide(ctx: Ctx, id: number, approve: boolean, note: string | nu
 }
 
 // ---- commission rule versions ---------------------------------------------------------
+/** Türkiye's midnight starting `day` (YYYY-MM-DD) as an ISO instant: 21:00 UTC the day before. */
+export const trMidnight = (day: string) => new Date(`${day}T00:00:00+03:00`).toISOString();
+/** An instant shown in Türkiye's time, for the approval summary. */
+const trTime = (iso: string) => new Date(Date.parse(iso) + 3 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
+
+/**
+ * Asks for a draft rule version to come into force: at once (null) or from a Türkiye day (YYYY-MM-DD, from its
+ * midnight; the book's days are Türkiye's, so a rule dated 2 Dec covers a gift at 01:20 on 2 Dec, stats#30). The
+ * check against backdating compares Türkiye days, so "now" between 00:00 and 03:00 is not refused (numbers#2).
+ */
 export function requestRuleActivation(ctx: Ctx, versionId: number, validFrom: string | null) {
   const { db } = ctx;
   const v = db.get('SELECT v.*, r.code FROM commission_rule_versions v JOIN commission_rules r ON r.id = v.rule_id WHERE v.id = ?', versionId);
   if (!v) throw notFound('Kural sürümü');
   if (v.status !== 'draft') throw conflict('Yalnız taslak sürüm yürürlüğe alınabilir');
-  const from = validFrom ?? ctx.now().toISOString();
-  if (from.slice(0, 10) < today(ctx)) throw bad('Kural geriye dönük yürürlüğe alınamaz; geçmiş için düzeltme kaydı kullanın');
+  const from = validFrom === null ? ctx.now().toISOString() : /^\d{4}-\d{2}-\d{2}$/.test(validFrom) ? trMidnight(validFrom) : validFrom;
+  if (trDay(from) < today(ctx)) throw bad('Kural geriye dönük yürürlüğe alınamaz; geçmiş için düzeltme kaydı kullanın');
   const conflicts = findConflicts(db, JSON.parse(v.config) as RuleConfig, v.rule_id);
   if (setting(db, 'dual_control') === '1') db.run("UPDATE commission_rule_versions SET status = 'pending_approval' WHERE id = ?", versionId);
-  const r = requestAction(ctx, 'rule.activate', 'commission_rule_versions', versionId, { version_id: versionId, valid_from: from, conflicts }, `${v.code} v${v.version} yürürlüğe alınsın (${from.slice(0, 16).replace('T', ' ')})${conflicts.length ? ` · ${conflicts.length} çakışma uyarısı` : ''}`);
+  const r = requestAction(ctx, 'rule.activate', 'commission_rule_versions', versionId, { version_id: versionId, valid_from: from, conflicts }, `${v.code} v${v.version} yürürlüğe alınsın (${trTime(from)} Türkiye saati)${conflicts.length ? ` · ${conflicts.length} çakışma uyarısı` : ''}`);
   return { ...r, conflicts };
 }
 
