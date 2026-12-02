@@ -13,6 +13,7 @@
 import { Badge, Button, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, get, html, num, post, searchable, showError, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import { SORTS, SortBar, sortedIds, useDragOrder } from '../order.js';
 import { SHELVES, rankName, durationText, extraFields, globalBox, globalNote, globalProblem, kindOptions, markForm, markOf, markPriceProblem, markText, markWarnings, plainOnly, sameMark, unknownKind } from '../gift-fields.js';
+import { audioType } from '../dance-track.js';
 import { LIMITS as KIND_LIMITS, artNote, kindsMissing, layerOf, pendingKinds, withKinds } from '../mark-kinds.js';
 import { KindEditor, MarkKinds } from './app-mark-kinds.js';
 import { BondLooks } from './app-bond-looks.js';
@@ -48,6 +49,8 @@ export function typeOf(kind, file) {
   const e = ending(file.name);
   if (kind === 'gifticon' || kind === 'shopframe' || kind === 'markart') return t === 'image/png' || e === 'png' ? 'image/png' : t === 'image/webp' || e === 'webp' ? 'image/webp' : null;
   if (kind === 'giftvideo') return t === 'video/mp4' || e === 'mp4' ? 'video/mp4' : null;
+  // Dans Pisti's song (app-dance.js).
+  if (kind === 'dancemusic') return audioType(file);
   if (kind === 'evidence')
     return t === 'image/png' || e === 'png' ? 'image/png' : t === 'image/webp' || e === 'webp' ? 'image/webp' : t === 'image/jpeg' || e === 'jpg' || e === 'jpeg' ? 'image/jpeg' : null;
   if (e === 'svga') return 'application/x-svga';

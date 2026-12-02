@@ -44,6 +44,7 @@ export const PERMISSIONS = {
   'app.refunds': 'Uygulama: mağaza iadesi ve cüzdan denetimi',
   'app.games': 'Uygulama: API oyunları (sağlayıcı ve oyun ekleme, açma/kapama, gizli anahtar, rapor; kritik: şans oyunu ve jeton)',
   'app.rocket': 'Uygulama: Oda roketi (açık/kapalı, seviye hedefleri, şansla dağıtılan ödüller)',
+  'app.dance': 'Uygulama: Dans Pisti hazır müzikleri (dinle, ekle, düzenle, kapat, kaldır; yayın hakkı şirkette olan şarkılar)',
   'app.settings': 'Uygulama: Canlı ayarlar (kur, kampanya, paketler, fiyatlar, acil durum)',
   'app.reports': 'Uygulama: sunucu durumu (uyarılar, bu panele veri gönderimi)',
   'app.verify': 'Uygulama: yüz doğrulaması incelemesi (kadın doğrulaması, aynı yüz), onay, ret, cinsiyeti Erkek yapma, sıfırlama',
