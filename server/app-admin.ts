@@ -171,8 +171,9 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/rooms/background', 'app.complaints'],
   ['POST', '/api/admin/rooms/background/remove', 'app.complaints'],
   ['POST', '/api/admin/rooms/cover/remove', 'app.complaints'],
-  // Destek
+  // Destek, and what its AI (the app's support-ai.mjs) spent of its limits and did
   ['GET', '/api/admin/support', 'app.support'],
+  ['GET', '/api/admin/support/ai', 'app.support'],
   ['GET', '/api/admin/support/ticket', 'app.support'],
   ['POST', '/api/admin/support/reply', 'app.support'],
   ['POST', '/api/admin/support/status', 'app.support'],

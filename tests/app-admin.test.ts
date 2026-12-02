@@ -491,6 +491,10 @@ test('operasyon sayfaları: operasyon yöneticisi evet, finans yöneticisi ve sa
   assert.equal((await fetch(`${base}/api/app/media/f/ticket/u1/x.png`, { headers: ops })).status, 200);
 });
 
+test('Destek yapay zekâsının harcaması destek yetkisiyle okunur', () => {
+  assert.equal(APP_ROUTES.find(([m, p]) => m === 'GET' && p === '/api/admin/support/ai')?.[2], 'app.support');
+});
+
 test('Ajans merkezi: finans yöneticisi evet, operasyon yöneticisi ve salt okunur hayır; komisyon defteri ayrı yetki', async () => {
   env.as('finance_manager', 'fin@test.local');
   env.as('operations_manager', 'ops@test.local');
