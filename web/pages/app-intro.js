@@ -238,7 +238,7 @@ function IntroEditor({ screen, onClose, onSaved }) {
   const save = async () => {
     setBusy(true);
     try {
-      let imageUrl = s.imageUrl;
+      let imageUrl = null;
       if (file) {
         const r = await fetch('/api/app/upload?kind=intro', { method: 'POST', headers: { 'content-type': file.f.type }, body: file.f });
         const j = await r.json().catch(() => ({}));
@@ -254,7 +254,9 @@ function IntroEditor({ screen, onClose, onSaved }) {
         countdownTo: fromLocal(s.countdownTo),
         countdownLabel: s.countdownLabel.trim(),
         link: s.link || null,
-        ...(file || s.imageUrl ? { imageUrl } : { imageUrl: null, art: s.art }),
+        // The picture: a new one goes with the app's address, a ready one takes the old one's place; the one in use is
+        // left out and stays (its address here is this panel's own, which the app refuses).
+        ...(file ? { imageUrl } : s.imageUrl ? {} : { imageUrl: null, art: s.art }),
         showText: s.showText,
         seconds: Number(s.seconds),
         skipAfter: Math.min(Number(s.skipAfter), Number(s.seconds)),

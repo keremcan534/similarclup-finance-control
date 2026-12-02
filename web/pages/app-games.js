@@ -48,14 +48,18 @@ export function providerBody(v, confirm = false) {
   return body;
 }
 
-/** The game form's body; numbers as numbers, an empty icon as none. */
-export function gameBody(v, confirm = false) {
+/**
+ * The game form's body; numbers as numbers, an empty icon as none. `was`: the game being changed. Its icon is left out
+ * while it is the same: an app file's address is this panel's own here, which the app refuses.
+ */
+export function gameBody(v, was = null, confirm = false) {
+  const icon = String(v.icon ?? '').trim() || null;
   const body = {
     id: String(v.id ?? '').trim(),
     provider: v.provider,
     code: String(v.code ?? '').trim(),
     name: String(v.name ?? '').trim(),
-    icon: String(v.icon ?? '').trim() || null,
+    ...(was && icon === (was.icon ?? null) ? {} : { icon }),
     category: v.category || 'diger',
     chance: !!v.chance,
     status: v.status || 'off',
@@ -107,7 +111,7 @@ export function AppGames() {
     if (r.secret) setSecret({ id: r.provider.id, secret: r.secret, walletUrl: r.provider.walletUrl, isNew });
   };
   const saveGame = async (v) => {
-    const r = await send('/api/app/games/game', gameBody(v), 'Kaydedildi');
+    const r = await send('/api/app/games/game', gameBody(v, editing?.row), 'Kaydedildi');
     if (!r) return;
     setEditing(null);
     data.reload();
