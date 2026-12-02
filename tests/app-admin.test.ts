@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 
-import { APP_ROUTES, appLink, localFiles } from '../server/app-admin.ts';
+import { APP_ROUTES, UPLOAD_TIMEOUT_MS, appLink, localFiles } from '../server/app-admin.ts';
 import { createApp } from '../server/app.ts';
 import { PASSWORD, setup } from './helpers.ts';
 
@@ -301,6 +301,15 @@ test('yükleme: dosya bu sunucudan depoya akar, boyutu ve türüyle; adresi kayd
   assert.deepEqual(JSON.parse(seen.at(-1)!.body), { kind: 'gifticon', contentType: 'image/png', size: ICON.length });
   assert.equal((await fetch(`${base}/api/app/upload?kind=avatar`, { method: 'POST', headers: { ...h, 'content-type': 'image/png' }, body: ICON })).status, 400);
   assert.equal((await fetch(`${base}/api/app/upload?kind=gifticon`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: ICON })).status, 401);
+});
+
+test('yavaş bağlantıdan büyük dosya: sunucunun süre sınırı yükleme sınırından kısa değil (5 dakikada kesilmez)', () => {
+  // Node's own limit for a whole request is 5 minutes (408): a 261 MB SVGA from a home line takes longer, and the
+  // browser answers a 408 by sending the file again from the start.
+  const s = createApp(env.db, { dataDir, dbPath: ':memory:', cookieSecure: false, mfaOptional: true, appLink: null });
+  assert.ok(s.requestTimeout >= UPLOAD_TIMEOUT_MS, `requestTimeout ${s.requestTimeout}`);
+  // Slow headers are still cut off.
+  assert.ok(s.headersTimeout > 0 && s.headersTimeout <= 60_000, `headersTimeout ${s.headersTimeout}`);
 });
 
 test('uygulamanın dosyaları bu sunucudan: tamamı ya da bir parçası', async () => {

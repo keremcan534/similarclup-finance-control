@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { appFile, appUpload } from './app-admin.ts';
+import { UPLOAD_TIMEOUT_MS, appFile, appUpload } from './app-admin.ts';
 import { integrationForKey, loadUser, userForToken } from './auth.ts';
 import type { Ctx } from './context.ts';
 import type { Db } from './db.ts';
@@ -167,7 +167,9 @@ export function createApp(db: Db, cfg: AppConfig, now: () => Date = () => new Da
     }
   }
 
-  return createServer((req, res) => {
+  // Node cuts a request that takes over 5 minutes (408), and the browser then sends the whole file again from the
+  // start, for ever: an upload on a slow line gets its own limit (slow headers are still cut after a minute).
+  return createServer({ requestTimeout: UPLOAD_TIMEOUT_MS + 60_000, headersTimeout: 60_000 }, (req, res) => {
     handle(req, res).catch((e) => {
       console.error(e);
       if (!res.headersSent) send(res, 500, { error: 'Sunucu hatası' });
