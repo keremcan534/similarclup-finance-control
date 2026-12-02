@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 
-import { APP_ROUTES, UPLOAD_TIMEOUT_MS, appLink, localFiles } from '../server/app-admin.ts';
+import { APP_ROUTES, UPLOAD_TIMEOUT_MS, appLink, localFiles, withPlay } from '../server/app-admin.ts';
 import { createApp } from '../server/app.ts';
 import { PASSWORD, setup } from './helpers.ts';
 
@@ -86,6 +86,22 @@ const fakeApp = createServer(async (req, res) => {
   }
   if (req.method === 'POST' && url.pathname === '/api/admin/bond-looks/svga') {
     return json(200, { art: `${appBase}/api/media/f/shopframe/u1/bond-x.png`, motion: `${appBase}/api/media/f/shopframe/u1/bond-x.webp`, px: 256, bytes: 120_000 });
+  }
+  // Dans Pisti (the app's dance.mjs): a song that came with the app's server (its address in front) and one the team added.
+  if (req.method === 'GET' && url.pathname === '/api/admin/dance') {
+    return json(200, {
+      on: false,
+      tracks: [
+        { id: '1', title: 'Gece Işıkları', artist: 'Similar Club', seconds: 120, bpm: 128, beatMs: 0, url: `${appBase}/api/fx/d/gece-isiklari.mp3?v=0123456789ab`, size: 1_680_741, enabled: true, own: true, createdAt: '2026-12-03T10:00:00.000Z' },
+        { id: '7', title: 'Bizim Şarkı', artist: '', seconds: 96, bpm: 100.5, beatMs: 250, url: `${appBase}/api/media/f/dancemusic/u1/sarki.mp3`, size: 900_000, enabled: false, own: false, createdAt: '2026-12-03T11:00:00.000Z' },
+      ],
+      floors: 2,
+      limits: { bpmMin: 90, bpmMax: 180, secondsMin: 20, secondsMax: 1200, bytes: 20_971_520, tracks: 100, loopBeats: 16, loopBpm: 120 },
+    });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/dance/track') {
+    const b = JSON.parse(body.toString('utf8'));
+    return json(200, { track: { own: false, artist: '', ...b, id: b.id ?? '8' } });
   }
   // İz türleri (the app's mark-kinds.mjs): a kind with its overlay at the app's storage address.
   if (req.method === 'GET' && url.pathname === '/api/admin/mark-kinds') {
@@ -1655,19 +1671,91 @@ test('kaldırılan oyunlar: Şanslı ve Lucky yetkileri her rolden, Lucky tablol
   assert.equal(db.value("SELECT status FROM approvals WHERE action = 'lucky.activate'"), 'cancelled');
 });
 
+test('Dans Pisti: kendi yetkisiyle (app.dance); şarkının adresi kayıt için aynen, dinlemek için bu sunucudan; ekleme ve kaldırma denetim kaydına yazılır', async () => {
+  env.as('operations_manager', 'ops@test.local');
+  env.as('finance_manager', 'fin@test.local');
+  env.as('read_only', 'ro@test.local');
+  env.as('moderator', 'dance-mod@test.local');
+  const ops = await loginAs('ops@test.local');
+  const fin = await loginAs('fin@test.local');
+  const none = [await loginAs('ro@test.local'), await loginAs('dance-mod@test.local')];
+  const song = { title: 'Yeni Parça', artist: '', url: `${appBase}/api/media/f/dancemusic/u1/new`, seconds: 96, size: 3000, bpm: 100.5, beatMs: 250, enabled: false, note: 'Besteciyle 12.11.2026 sözleşmesi' };
+  for (const [method, path, body] of [
+    ['GET', '/api/app/dance', undefined],
+    ['POST', '/api/app/dance/track', song],
+    ['POST', '/api/app/dance/track', { id: '1', title: 'Gece', artist: 'Similar Club', enabled: false }],
+    ['POST', '/api/app/dance/track/remove', { id: '7', note: 'Sözleşme bitti' }],
+  ] as const) {
+    for (const h of [ops, fin]) {
+      assert.equal((await call(method, path, body, h)).status, 200, path);
+      assert.equal(seen.at(-1)!.path, path.replace('/api/app/', '/api/admin/'));
+      // What the page sends reaches the app as it is: the file's address is the app's own.
+      if (body) assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+    }
+    const before = seen.length;
+    for (const h of none) assert.equal((await call(method, path, body, h)).status, 403, `yetkisiz: ${path}`);
+    assert.equal((await call(method, path, body)).status, 401, `oturumsuz: ${path}`);
+    assert.equal(seen.length, before, 'yetkisiz istek uygulamaya gitmez');
+  }
+  // The address a save sends back is the app's, the one played is this server's (its files and its own songs alike).
+  const list = (await call('GET', '/api/app/dance', undefined, ops)).json;
+  assert.deepEqual(list.tracks.map((t: any) => [t.url, t.play]), [
+    [`${appBase}/api/fx/d/gece-isiklari.mp3?v=0123456789ab`, '/api/app/fx/d/gece-isiklari.mp3?v=0123456789ab'],
+    [`${appBase}/api/media/f/dancemusic/u1/sarki.mp3`, '/api/app/media/f/dancemusic/u1/sarki.mp3'],
+  ]);
+  assert.deepEqual([list.on, list.floors, list.limits.bpmMax], [false, 2, 180]);
+  assert.equal((await call('POST', '/api/app/dance/track', song, ops)).json.track.play, '/api/app/media/f/dancemusic/u1/new');
+  // An odd answer is passed on as it is, never a crash.
+  assert.deepEqual([withPlay(null), withPlay({ tracks: [null, { url: 5 }] }), withPlay({ removed: true })], [null, { tracks: [null, { url: 5, play: null }] }, { removed: true }]);
+  // Listening, in parts too (the player jumps in the song).
+  for (const t of list.tracks) {
+    const part = await fetch(base + t.play, { headers: { ...ops, range: 'bytes=0-99' } });
+    assert.deepEqual([part.status, (await part.arrayBuffer()).byteLength], [206, 100], t.title);
+  }
+  assert.equal((await fetch(base + list.tracks[0].play, { headers: none[0] })).status, 403);
+  // Why (the right, the removal's reason) stays in this panel's audit log.
+  const rows = env.db.all<{ action: string }>("SELECT * FROM audit_logs WHERE action LIKE 'app.dance%'");
+  assert.deepEqual([...new Set(rows.map((x) => x.action))].sort(), ['app.dance.track', 'app.dance.track.remove']);
+  for (const why of ['Besteciyle 12.11.2026 sözleşmesi', 'Sözleşme bitti']) assert.ok(rows.some((x) => JSON.stringify(x).includes(why)), why);
+  // The app's refusal comes back with its own sentence.
+  refuse = { status: 409, error: 'Uygulamayla gelen parça silinmez; kapatabilirsiniz' };
+  try {
+    const r = await call('POST', '/api/app/dance/track/remove', { id: '1', note: 'x' }, ops);
+    assert.deepEqual([r.status, r.json.error], [409, refuse.error]);
+  } finally {
+    refuse = null;
+  }
+});
+
+test('Dans Pisti: şarkı yükleme (dancemusic) yalnız app.dance ile; dosya olduğu gibi depoya gider', async () => {
+  env.as('operations_manager', 'ops@test.local');
+  env.as('read_only', 'ro@test.local');
+  const ops = await loginAs('ops@test.local');
+  const ro = await loginAs('ro@test.local');
+  const up = (h: Record<string, string>) => fetch(`${base}/api/app/upload?kind=dancemusic`, { method: 'POST', headers: { ...h, 'content-type': 'audio/mpeg' }, body: ICON });
+  const res = await up(ops);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { url: `${appBase}/api/media/f/dancemusic/u1/new` });
+  assert.deepEqual(JSON.parse(seen.at(-1)!.body), { kind: 'dancemusic', contentType: 'audio/mpeg', size: ICON.length });
+  const got = stored.get('dancemusic-1')!;
+  assert.ok(got.body.equals(ICON) && got.type === 'audio/mpeg' && !got.chunked);
+  assert.equal((await up(ro)).status, 403);
+  assert.equal((await up({})).status, 401);
+});
+
 test('daha önce kurulmuş rollere yeni yetki bir kez eklenir', () => {
   const { db } = setup();
   const ADDED: Record<string, string[]> = {
-    finance_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.levels', 'app.withdrawals', 'app.payouts', 'app.refunds', 'app.rocket', 'app.settings', 'app.reports', 'app.agencies', 'app.agency_ledger', 'app.host_bonus', 'app.ranks'],
-    operations_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.reports', 'app.users', 'app.complaints', 'app.support', 'app.notices', 'app.events'],
+    finance_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.levels', 'app.withdrawals', 'app.payouts', 'app.refunds', 'app.rocket', 'app.settings', 'app.reports', 'app.agencies', 'app.agency_ledger', 'app.host_bonus', 'app.ranks', 'app.dance'],
+    operations_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.dance', 'app.reports', 'app.users', 'app.complaints', 'app.support', 'app.notices', 'app.events'],
   };
-  // A database made before 002–006, 008, 009, 010, 013 and 014: the roles without the app permissions.
+  // A database made before 002–006, 008, 009, 010, 013, 014 and 021: the roles without the app permissions.
   for (const [key, list] of Object.entries(ADDED)) {
     const perms: string[] = JSON.parse(db.value<string>('SELECT permissions FROM roles WHERE key = ?', key)!);
     db.run('UPDATE roles SET permissions = ? WHERE key = ?', JSON.stringify(perms.filter((p) => !list.includes(p))), key);
   }
   db.run(
-    "DELETE FROM schema_migrations WHERE name IN ('002_app_permissions.sql', '003_app_finance_permissions.sql', '004_app_operations_permissions.sql', '005_app_agency_permissions.sql', '006_app_emoji_permissions.sql', '008_app_levels_permissions.sql', '009_app_shop_permissions.sql', '010_app_rocket_permissions.sql', '013_app_host_bonus_permission.sql', '014_app_ranks_permission.sql')",
+    "DELETE FROM schema_migrations WHERE name IN ('002_app_permissions.sql', '003_app_finance_permissions.sql', '004_app_operations_permissions.sql', '005_app_agency_permissions.sql', '006_app_emoji_permissions.sql', '008_app_levels_permissions.sql', '009_app_shop_permissions.sql', '010_app_rocket_permissions.sql', '013_app_host_bonus_permission.sql', '014_app_ranks_permission.sql', '021_app_dance_permission.sql')",
   );
   db.migrate();
   db.migrate();
@@ -1683,6 +1771,8 @@ test('daha önce kurulmuş rollere yeni yetki bir kez eklenir', () => {
   assert.ok(!ops.includes('app.withdrawals') && !ops.includes('app.settings') && !ops.includes('app.agencies') && !ops.includes('app.agency_ledger'));
   const fin: string[] = JSON.parse(db.value<string>("SELECT permissions FROM roles WHERE key = 'finance_manager'")!);
   assert.ok(!fin.includes('app.users') && !fin.includes('app.support'));
+  const mod: string[] = JSON.parse(db.value<string>("SELECT permissions FROM roles WHERE key = 'moderator'")!);
+  assert.ok(!mod.includes('app.dance'));
 });
 
 test('API oyunları: yalnız app.games yetkisiyle (hiçbir rolde hazır değil); değişiklikler denetim kaydına yazılır', async () => {

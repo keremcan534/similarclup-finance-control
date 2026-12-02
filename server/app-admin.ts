@@ -84,6 +84,11 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/rocket', 'app.rocket'],
   ['POST', '/api/admin/rocket/config', 'app.rocket'],
   ['POST', '/api/admin/rocket/video', 'app.rocket'],
+  // Dans Pisti (the app's dance.mjs, cix docs/DANS_PISTI.md): the ready-made songs a room's dance floor opens with; one
+  // added or changed (upload dancemusic; one that came with the server: its name, artist and switch only), one removed.
+  ['GET', '/api/admin/dance', 'app.dance'],
+  ['POST', '/api/admin/dance/track', 'app.dance'],
+  ['POST', '/api/admin/dance/track/remove', 'app.dance'],
   ['GET', '/api/admin/levels', 'app.levels'],
   ['POST', '/api/admin/levels/preview', 'app.levels'],
   ['POST', '/api/admin/levels/save', 'app.levels'],
@@ -350,6 +355,11 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
 ];
 /** POSTs that only compute (nothing changes in the app): no row in this panel's audit log. */
 const COMPUTE_ONLY = new Set(['/api/admin/agency/simulate', '/api/admin/levels/preview']);
+/**
+ * Dans Pisti's answers: a save names the song's file again, so `url` stays the app's own address, and `play` is the same
+ * file through this server (withPlay).
+ */
+const PLAYED = new Set(['/api/admin/dance', '/api/admin/dance/track']);
 export const localPath = (appPath: string) => `/api/app${appPath.slice('/api/admin'.length)}`;
 /** Upload kinds and the permission each needs (the app's media.mjs kinds). */
 const UPLOADS: Record<string, Permission[]> = {
@@ -367,14 +377,16 @@ const UPLOADS: Record<string, Permission[]> = {
   notice: ['app.notices'],
   // Açılış Ekranı's poster (the app checks it is tall like a phone screen when it is saved).
   intro: ['app.notices'],
+  // Dans Pisti's ready-made song (the app checks its type and its 20 MB when it is saved).
+  dancemusic: ['app.dance'],
   // A sanction's screenshot (Yaptırımlar › Kanıt).
   evidence: ['app.sanctions', 'app.sanctions_full'],
 };
 /** The permissions that may open the app's stored files through here (every page that shows them). */
 // The app serves these files to anyone with the address (media.mjs GET /api/media/f/…); the panel still asks for a
 // page that shows them: gift art and a mark kind's overlay, a reported post's or room's picture, a ticket's photo, a
-// notice's or event's picture.
-const FILE_PERMS: Permission[] = ['app.gifts', 'app.emojis', 'app.shop', 'app.complaints', 'app.support', 'app.notices', 'app.events', 'app.sanctions', 'app.sanctions_full'];
+// notice's or event's picture, a Dans Pisti song (played).
+const FILE_PERMS: Permission[] = ['app.gifts', 'app.dance', 'app.emojis', 'app.shop', 'app.complaints', 'app.support', 'app.notices', 'app.events', 'app.sanctions', 'app.sanctions_full'];
 
 const off = () => new HttpError(503, 'Uygulama bağlantısı ayarlı değil: sunucuda FC_APP_API_URL ve FC_APP_API_KEY gerekli', 'app_off');
 
@@ -398,6 +410,15 @@ export function localFiles(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(localFiles);
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, localFiles(x)]));
   return v;
+}
+
+/** A song's address as this server plays it; one that came with the app's server has the app's own address in front. */
+const playOf = (url: unknown) => (typeof url === 'string' ? localFiles(url.replace(/^https?:\/\/[^/\s]+(?=\/api\/fx\/)/, '')) : null);
+/** A Dans Pisti answer (`tracks`, or the `track` saved) with each song's `play` beside its `url`. */
+export function withPlay(out: any): any {
+  const one = (t: any) => (t && typeof t === 'object' ? { ...t, play: playOf(t.url) } : t);
+  if (!out || typeof out !== 'object') return out;
+  return { ...out, ...(Array.isArray(out.tracks) ? { tracks: out.tracks.map(one) } : {}), ...(out.track ? { track: one(out.track) } : {}) };
 }
 
 /** Failures where the request never reached the app (nothing happened there). */
@@ -500,7 +521,8 @@ export function appRoutes(r: Router<Ctx>, link: AppLink) {
       const action = `app${path.slice('/api/admin'.length).replace(/\//g, '.')}`;
       let out: unknown;
       try {
-        out = await appCall(ctx, link, method, `${path}${query ? `?${query}` : ''}`, method === 'GET' ? undefined : req.body);
+        out = await appCall(ctx, link, method, `${path}${query ? `?${query}` : ''}`, method === 'GET' ? undefined : req.body, { raw: PLAYED.has(path) });
+        if (PLAYED.has(path)) out = withPlay(out);
       } catch (e) {
         // Sent, but whether it was done is unknown: written down too, so the log shows the attempt.
         if (logged && e instanceof HttpError && e.code === 'app_unknown') audit(ctx, action, 'app', null, null, { method, path, body: req.body, result: 'unknown' });
