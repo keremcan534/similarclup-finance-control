@@ -511,6 +511,9 @@ export function appRoutes(r: Router<Ctx>, link: AppLink) {
   }
 }
 
+/** How long one upload may take: a 350 MB SVGA or a 500 MB video from a slow home line (about 0.15 MB a second). */
+export const UPLOAD_TIMEOUT_MS = 60 * 60_000;
+
 /**
  * POST /api/app/upload?kind=gifticon|giftvideo|giftsource|markart|…: the request's body is the file (its type in
  * Content-Type, its size in Content-Length), streamed on to the address the app's storage gives, never held whole
@@ -534,8 +537,7 @@ export async function appUpload(req: IncomingMessage, ctx: Ctx, link: AppLink, u
       headers: { ...target.headers, 'content-length': String(size) },
       body: Readable.toWeb(req) as ReadableStream,
       duplex: 'half',
-      // A video source up to 500 MB from a home connection: half an hour.
-      signal: AbortSignal.timeout(30 * 60_000),
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
     } as RequestInit);
   } catch {
     throw new HttpError(502, 'Dosya depoya yüklenemedi, tekrar deneyin', 'storage');
