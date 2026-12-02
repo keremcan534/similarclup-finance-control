@@ -298,7 +298,7 @@ function BannerEditor({ banner, onClose, onSaved }) {
   const save = async () => {
     setBusy(true);
     try {
-      let imageUrl = b.imageUrl;
+      let imageUrl = null;
       if (file) {
         const r = await fetch('/api/app/upload?kind=notice', { method: 'POST', headers: { 'content-type': file.f.type }, body: file.f });
         const j = await r.json().catch(() => ({}));
@@ -311,7 +311,9 @@ function BannerEditor({ banner, onClose, onSaved }) {
         subtitle: b.subtitle.trim(),
         cta: b.link ? b.cta.trim() : '',
         link: b.link || null,
-        ...(file || b.imageUrl ? { imageUrl } : { imageUrl: null, art: b.art }),
+        // The picture: a new one goes with the app's address, a ready one takes the old one's place; the one in use is
+        // left out and stays (its address here is this panel's own, which the app refuses).
+        ...(file ? { imageUrl } : b.imageUrl ? {} : { imageUrl: null, art: b.art }),
         showText: b.showText,
         accent: b.accent,
         startsAt: fromLocal(b.startsAt),
