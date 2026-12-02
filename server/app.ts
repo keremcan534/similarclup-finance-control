@@ -47,8 +47,49 @@ function serveStatic(path: string, res: ServerResponse): boolean {
   return true;
 }
 
+/** A JSON body's largest size unless the route says (RouteOpts.maxBody): the CSV import and the event feed take 10 MB. */
+const BODY_LIMIT = 1024 * 1024;
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** What a person who has not set up two-step verification yet may do: see who they are, set it up, leave. */
+const SETUP_ROUTES = new Set(['GET /api/auth/me', 'POST /api/auth/logout', 'POST /api/auth/mfa/setup', 'POST /api/auth/mfa/confirm', 'POST /api/auth/password']);
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/**
+ * The client's address. Caddy runs on the same machine and passes it in X-Forwarded-For (it replaces what an outsider
+ * sent, so its entry is the last); a request from anywhere else is taken as connected.
+ */
+export function clientIp(req: IncomingMessage): string {
+  const peer = req.socket.remoteAddress ?? '';
+  const fwd = req.headers['x-forwarded-for'];
+  if (LOOPBACK.has(peer) && typeof fwd === 'string' && fwd.trim()) return fwd.split(',').at(-1)!.trim().slice(0, 64);
+  return peer;
+}
+/** A request that came through a proxy (Caddy): never the local browser that no-login mode is for. */
+const proxied = (req: IncomingMessage) => ['x-forwarded-for', 'x-forwarded-host', 'forwarded', 'via'].some((h) => req.headers[h] !== undefined);
+
+/**
+ * A state change another site made the browser send (CSRF). Sec-Fetch-Site says it where the browser sends it; an older
+ * browser's Origin is checked against the host. Origin "null" is let through: this panel's own pages send it under
+ * Referrer-Policy: no-referrer, and such a request still needs the exact JSON type a form or no-cors fetch cannot set.
+ */
+function crossSite(req: IncomingMessage): boolean {
+  const site = req.headers['sec-fetch-site'];
+  if (typeof site === 'string') return site !== 'same-origin' && site !== 'none';
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string' || origin === 'null') return false;
+  const host = LOOPBACK.has(req.socket.remoteAddress ?? '') && typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : req.headers.host;
+  try {
+    return new URL(origin).host !== host;
+  } catch {
+    return true;
+  }
+}
+
 export function createApp(db: Db, cfg: AppConfig, now: () => Date = () => new Date()) {
   const router = buildRouter(cfg);
+  // Every panel user uses two-step verification (owners, DENETIM Önemli 6). Off only in local no-login mode and for
+  // tests of other features (mfaOptional; config.ts never sets it).
+  const mfaRequired = !cfg.noLogin && !cfg.mfaOptional;
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -65,10 +106,16 @@ export function createApp(db: Db, cfg: AppConfig, now: () => Date = () => new Da
       if (token) ctx.user = userForToken(db, token, now());
       const apiKey = req.headers['x-api-key'];
       if (typeof apiKey === 'string') ctx.integration = integrationForKey(db, apiKey);
-      // Local no-login mode: browser requests act as the first active super admin.
-      if (cfg.noLogin && !ctx.user && typeof apiKey !== 'string') {
+      // Local no-login mode: the browser on this computer acts as the first active super admin. A request through a
+      // proxy is someone else's (Caddy forwards the internet to 127.0.0.1 too), so it gets no one.
+      let local = false;
+      if (cfg.noLogin && !ctx.user && typeof apiKey !== 'string' && !proxied(req)) {
         const id = db.value<number>("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.key = 'super_admin' AND u.active = 1 ORDER BY u.id LIMIT 1");
-        if (id) ctx.user = loadUser(db, id);
+        if (id) (ctx.user = loadUser(db, id)), (local = true);
+      }
+      if (!SAFE_METHODS.has(method) && crossSite(req)) throw new HttpError(403, 'Bu istek başka bir siteden geldi. Paneli kendi adresinden açıp tekrar deneyin.', 'csrf');
+      if (ctx.user && mfaRequired && !local && !ctx.user.mfa && !SETUP_ROUTES.has(`${method} ${url.pathname}`)) {
+        throw new HttpError(403, 'Önce iki adımlı doğrulamayı kurun: telefonunuzdaki doğrulayıcı uygulamaya bu hesabı ekleyin.', 'mfa_enroll_required');
       }
       if (method === 'POST' && url.pathname === '/api/app/upload') {
         if (!ctx.user) throw new HttpError(401, 'Oturum açmanız gerekiyor', 'unauthenticated');
@@ -79,18 +126,26 @@ export function createApp(db: Db, cfg: AppConfig, now: () => Date = () => new Da
       }
       const m = router.match(method, url.pathname);
       if (!m) throw new HttpError(404, 'Uç nokta bulunamadı', 'not_found');
-      const raw = method === 'GET' ? '' : await readBody(req);
-      if (raw && !(req.headers['content-type'] ?? '').includes('application/json')) throw new HttpError(415, 'İstek gövdesi application/json olmalı', 'unsupported_media');
+      // Who may send a body comes before it is read: an outsider's body is never read or parsed.
+      if (!m.route.public && !ctx.user) throw new HttpError(401, 'Oturum açmanız gerekiyor', 'unauthenticated');
+      if (m.route.apiKey && !ctx.integration) throw new HttpError(401, 'Geçerli X-Api-Key gerekli', 'unauthenticated');
       let body: any = {};
-      if (raw) {
-        try {
-          body = JSON.parse(raw);
-        } catch {
-          throw new HttpError(400, 'Geçersiz JSON', 'bad_json');
+      if (!SAFE_METHODS.has(method)) {
+        // Exactly application/json (a form or a no-cors fetch from another site cannot send it), for every POST even
+        // without a body, and for any other method that has one.
+        const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+        const hasBody = (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0') || req.headers['transfer-encoding'] !== undefined;
+        if ((method === 'POST' || hasBody) && type !== 'application/json') throw new HttpError(415, 'İstek gövdesi application/json olmalı', 'unsupported_media');
+        const raw = await readBody(req, m.route.maxBody ?? BODY_LIMIT);
+        if (raw) {
+          try {
+            body = JSON.parse(raw);
+          } catch {
+            throw new HttpError(400, 'Geçersiz JSON', 'bad_json');
+          }
         }
       }
-      if (!m.route.public && !ctx.user) throw new HttpError(401, 'Oturum açmanız gerekiyor', 'unauthenticated');
-      const r = { method, path: url.pathname, query: url.searchParams, params: m.params, body, headers: req.headers, ip: req.socket.remoteAddress ?? '', sessionToken: token };
+      const r = { method, path: url.pathname, query: url.searchParams, params: m.params, body, headers: req.headers, ip: clientIp(req), sessionToken: token };
       const out: any = await m.route.handler(r as any, ctx);
       if (out && typeof out === 'object' && '__raw' in out)
         return send(res, 200, out.__raw, { 'content-type': out.__type, 'content-disposition': `attachment; filename="${out.__file}"` });

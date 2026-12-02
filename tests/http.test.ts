@@ -13,7 +13,8 @@ import { PASSWORD, fixture, setup } from './helpers.ts';
 const env = setup();
 const f = fixture(env.db);
 const dataDir = mkdtempSync(join(tmpdir(), 'fc-test-'));
-const server = createApp(env.db, { dataDir, dbPath: ':memory:', cookieSecure: false }, () => new Date('2026-10-15T12:00:00.000Z'));
+// Two-step verification is required in production; these tests of other features log in with a password alone (security.test.ts tests it).
+const server = createApp(env.db, { dataDir, dbPath: ':memory:', cookieSecure: false, mfaOptional: true }, () => new Date('2026-10-15T12:00:00.000Z'));
 let base = '';
 
 before(async () => {

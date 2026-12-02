@@ -4,17 +4,17 @@ const KPIS = [
   ['gross_sales', 'Brüt satışlar', 'Kullanıcı satın alımları (iade öncesi)'],
   ['collected', 'Gerçekleşen tahsilat', 'Brüt − iade/ters ibraz'],
   ['net_revenue', 'Net gelir', 'Tahsilat − vergi − kanal kesintisi'],
-  ['expense_paid', 'Gerçekleşen gider (ödenen)', 'Hakediş ödemeleri + ödenen giderler'],
+  ['expense_paid', 'Gerçekleşen gider (ödenen)', 'Hakediş ödemeleri + uygulamadaki ödemeler + ödenen giderler'],
   ['expense_accrued', 'Tahakkuk eden giderler', 'Komisyon, maaş, servis, katalog, genel gider'],
-  ['commissions_paid', 'Ödenen komisyonlar', 'Dönemde yapılan hakediş ödemeleri'],
-  ['pending_agency', 'Bekleyen ajans hakedişleri', 'Hesaplanan/onaylı ödenmemiş + henüz hakedişe girmemiş'],
-  ['pending_bd', 'Bekleyen BD komisyonları', null],
-  ['pending_publisher', 'Bekleyen yayıncı hakedişleri', 'Maaşlar dahil'],
+  ['commissions_paid', 'Ödenen komisyonlar', 'Hakediş ödemeleri + uygulamada yapılan para çekme ve ajans ödemeleri'],
+  ['pending_agency', 'Bekleyen ajans hakedişleri', 'Panelin kurallarına göre: ödenmemiş hakediş + hakedişe girmemiş − uygulamada ödenen'],
+  ['pending_bd', 'Bekleyen BD komisyonları', 'Panelin kurallarına göre'],
+  ['pending_publisher', 'Bekleyen yayıncı hakedişleri', 'Panelin kurallarına göre, maaşlar dahil; uygulamada ödenen düşülür'],
   ['technical_services', 'Teknik servis giderleri', 'Faturalı + tahmini'],
   ['operating_result', 'Dönem net işletme sonucu', 'Net gelir − tahakkuk eden giderler'],
   ['cash', 'Mevcut nakit', 'Son banka bakiyeleri'],
   ['upcoming_obligations', 'Yaklaşan ödeme yükümlülükleri', 'Ay sonuna kadar'],
-  ['month_end_cash_forecast', 'Tahmini ay sonu nakit', 'Nakit + bekleyen tahsilat − yükümlülük'],
+  ['month_end_cash_forecast', 'Tahmini ay sonu nakit', 'Nakit + ay sonuna kadar gelecek tahsilat − onaylı yükümlülük'],
 ];
 
 export function Dashboard() {
@@ -35,6 +35,8 @@ export function Dashboard() {
           const note =
             missing ? (k === 'cash' || k === 'month_end_cash_forecast' ? 'Nakit bakiyesi girilmemiş' : 'Veri yok')
             : k === 'technical_services' && BigInt(d.services.estimated) > 0n ? `${money(d.services.estimated, cur)} tahmini`
+            // Paid in the app more than the panel's rules accrued: the rules don't match what the app pays (see Raporlar).
+            : k.startsWith('pending_') && BigInt(v) < 0n ? 'Uygulamada ödenen, panel kurallarının tahakkukundan fazla'
             : null;
           return html`<${Kpi} label=${label} value=${missing ? '—' : money(v, cur)} sub=${sub} tone=${note ? 'warn' : tone} note=${note} onClick=${() => setDrill({ k, label })} />`;
         })}
@@ -98,7 +100,7 @@ function Live({ state, cur }) {
         ]}
         rows=${Object.entries(l.metrics).map(([k, m]) => ({
           id: k,
-          k: { active_users_today: 'Bugün aktif kullanıcı', events_last_hour: 'Son 1 saatte olay', voice_call_minutes_today: 'Sesli görüşme dakikası (bugün)', video_call_minutes_today: 'Görüntülü görüşme dakikası (bugün)', connected_users: 'Anlık bağlı kullanıcı', active_rooms: 'Aktif oda', active_voice_connections: 'Aktif sesli bağlantı', active_video_calls: 'Aktif görüntülü görüşme', server_resources: 'Sunucu kaynak kullanımı' }[k] ?? k,
+          k: { active_users_today: 'Bugün aktif kullanıcı (alan, veren, harcayan)', events_last_hour: 'Son 1 saatte defter kaydı', voice_call_minutes_today: 'Sesli görüşme dakikası (bugün)', video_call_minutes_today: 'Görüntülü görüşme dakikası (bugün)', connected_users: 'Anlık bağlı kullanıcı', active_rooms: 'Aktif oda', active_voice_connections: 'Aktif sesli bağlantı', active_video_calls: 'Aktif görüntülü görüşme', server_resources: 'Sunucu kaynak kullanımı' }[k] ?? k,
           v: m.available ? num(m.value) : html`<span class="muted">—</span>`,
           src: m.available ? m.source : html`<${Badge} s="not_connected" label=${m.source} />`,
         }))}

@@ -8,6 +8,7 @@
 // Runs from the pages' "Uygulamadan eşitle" (parties.edit) and every hour on its own (main.ts).
 import { appCall, type AppLink } from './app-admin.ts';
 import { audit, nowIso, type Ctx, type User } from './context.ts';
+import { placeholderAgencyCode } from './domain/ledger.ts';
 
 /** Who the hourly run acts as in the app (read only): never a person. */
 export const SYNC_USER: User = {
@@ -63,9 +64,11 @@ export async function syncFromApp(ctx: Ctx, link: AppLink): Promise<SyncSummary>
     for (const a of r.agencies) {
       const status = a.status === 'approved' ? 'active' : 'passive';
       const bd = a.bd ? (bdIds.get(a.bd) ?? null) : null;
-      const row = db.get<{ id: number }>('SELECT id FROM agencies WHERE app_id = ?', a.id) ?? db.get<{ id: number }>('SELECT id FROM agencies WHERE code = ? AND app_id IS NULL', a.code);
+      const row = db.get<{ id: number; code: string }>('SELECT id, code FROM agencies WHERE app_id = ?', a.id) ?? db.get<{ id: number; code: string }>('SELECT id, code FROM agencies WHERE code = ? AND app_id IS NULL', a.code);
       if (row) {
         db.run('UPDATE agencies SET name = ?, bd_id = ?, status = ?, app_id = ?, app_rate = ?, app_parent_id = ?, synced_at = ? WHERE id = ?', clip(a.name, 200), bd, status, a.id, a.rate, a.parentId, at, row.id);
+        // Opened by a gift's agency_ref before this sync knew it (ledger.ts agencyForApp): it takes the app's code.
+        if (row.code === placeholderAgencyCode(a.id) && !db.get('SELECT 1 FROM agencies WHERE code = ? AND id <> ?', clip(a.code, 40), row.id)) db.run('UPDATE agencies SET code = ? WHERE id = ?', clip(a.code, 40), row.id);
         agencyIds.set(a.id, row.id);
       } else {
         const id = db.run('INSERT INTO agencies (code, name, bd_id, status, app_id, app_rate, app_parent_id, synced_at) VALUES (?,?,?,?,?,?,?,?)', clip(a.code, 40), clip(a.name, 200), bd, status, a.id, a.rate, a.parentId, at).id;

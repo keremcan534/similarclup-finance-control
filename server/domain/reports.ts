@@ -31,6 +31,49 @@ class Acc {
   }
 }
 
+/**
+ * Wallet rows that are earnings (gift_receive, call_earning, or the `types` given) plus the reversals of such rows
+ * (a gift taken back by hand or by a refund), so a reversed gift no longer counts as revenue (numbers audit stats#28).
+ * `w` is the alias of wallet_transactions in the query ('' for none).
+ */
+export function earningRows(w = '', types = "'gift_receive','call_earning'"): string {
+  const c = w ? `${w}.` : '';
+  return `(${c}type IN (${types}) OR (${c}type = 'reversal' AND ${c}reverses_id IN (SELECT id FROM wallet_transactions WHERE type IN (${types}))))`;
+}
+
+/** Payouts made in the app (ingest "payout": withdrawals, agency payouts), as opposed to statement payouts. */
+export const APP_PAYOUT = "type = 'payout' AND json_extract(meta, '$.origin') = 'app'";
+
+/**
+ * Accounts with money activity: users who bought, spent or got coins (user_ref) and the Similar Club accounts that
+ * received gifts or call earnings (a publisher's external_id is its app user id). Receivers used to be left out
+ * (numbers#3: 4 active users shown, 5 had money events).
+ */
+export function activeUsers(db: Db, from: string, to: string): number {
+  return (
+    db.value<number>(
+      `SELECT COUNT(*) FROM (
+         SELECT user_ref AS u FROM wallet_transactions WHERE user_ref IS NOT NULL AND booked_on BETWEEN ? AND ?
+         UNION SELECT p.external_id FROM wallet_transactions w JOIN publishers p ON p.id = w.publisher_id WHERE w.type IN ('gift_receive','call_earning') AND w.booked_on BETWEEN ? AND ?)`,
+      from,
+      to,
+      from,
+      to,
+    ) ?? 0
+  );
+}
+
+/** Dashboard live tiles from the book: today's active accounts and the rows of both ledgers recorded since `since`. */
+export function liveActivity(db: Db, day: string, since: string) {
+  return {
+    active_users: activeUsers(db, day, day),
+    events: (db.value<number>('SELECT (SELECT COUNT(*) FROM wallet_transactions WHERE recorded_at >= ?) + (SELECT COUNT(*) FROM financial_transactions WHERE recorded_at >= ?)', since, since) ?? 0) as number,
+  };
+}
+
+/** The Jeton Noktası channel (the app's wholesale coin sales to dealers). */
+const WHOLESALE = 'jeton_noktasi';
+
 const overlapDays = (aStart: string, aEnd: string, bStart: string, bEnd: string) => {
   const s = aStart > bStart ? aStart : bStart;
   const e = aEnd < bEnd ? aEnd : bEnd;
@@ -65,9 +108,10 @@ export function commissionTotals(db: Db, acc: Acc, from: string, to: string) {
 
 /** Salary, guarantees, bonuses, deductions, adjustments from non-cancelled statements ending in range. */
 export function payrollExtras(db: Db, acc: Acc, from: string, to: string) {
+  // Commissions come from the book itself; a carryover and a payout already made in the app are not a cost.
   const rows = db.all(
     `SELECT l.kind, s.currency, s.period_end AS d, SUM(l.amount_minor) AS total FROM statement_lines l JOIN payout_statements s ON s.id = l.statement_id
-      WHERE s.status <> 'cancelled' AND s.period_end BETWEEN ? AND ? AND l.kind NOT IN ('commission','carryover') GROUP BY l.kind, s.currency, s.period_end`,
+      WHERE s.status <> 'cancelled' AND s.period_end BETWEEN ? AND ? AND l.kind NOT IN ('commission','carryover','app_payout') GROUP BY l.kind, s.currency, s.period_end`,
     from,
     to,
   );
@@ -83,14 +127,16 @@ export function serviceCostTotals(db: Db, acc: Acc, from: string, to: string) {
   const byProvider: Record<string, bigint> = {};
   const byCategory: Record<string, bigint> = {};
   for (const p of monthsBetween(from, to)) {
-    const part = overlapDays(monthStart(p), monthEnd(p), from, to);
-    const whole = daysIn(monthStart(p), monthEnd(p));
-    for (const l of serviceCosts(db, p)) {
+    // serviceCosts gives the range's own cost: the usage recorded inside it, the fixed fee and invoices by days. It
+    // used to price the month's usage so far and then cut that by days again (stats#18: 15,000 TL shown as 7,258).
+    const s = from > monthStart(p) ? from : monthStart(p);
+    const e = to < monthEnd(p) ? to : monthEnd(p);
+    for (const l of serviceCosts(db, p, { from: s, to: e })) {
       if (l.amount_minor === null) {
         missing.push({ provider: l.provider, service: l.service, period: p });
         continue;
       }
-      const v = acc.sum(`service:${l.provider}`, [{ currency: l.currency, d: monthEnd(p), total: Number(prorate(l.amount_minor, part, whole)) }]);
+      const v = acc.sum(`service:${l.provider}`, [{ currency: l.currency, d: monthEnd(p), total: Number(l.amount_minor) }]);
       total += v;
       if (l.status === 'estimated') estimated += v;
       byProvider[l.provider] = (byProvider[l.provider] ?? 0n) + v;
@@ -100,18 +146,33 @@ export function serviceCostTotals(db: Db, acc: Acc, from: string, to: string) {
   return { total, estimated, invoiced: total - estimated, missing, by_provider: byProvider, by_category: byCategory };
 }
 
+/** A game's stakes: its rounds (the app's coin_spend named by the game's id, or a game event's entry). */
+const STAKES = "type IN ('game_entry','coin_spend') AND item_ref = ?";
+/**
+ * Wallet rows of game `?` (bound twice): its stakes, and the bets given back that name one of them (a bonus_grant
+ * reversing it, ledger.ts grant): a rollback counts against the game on its own day, as a refund does against sales.
+ */
+export const GAME_ROWS = `((${STAKES}) OR (type = 'bonus_grant' AND reverses_id IN (SELECT id FROM wallet_transactions WHERE ${STAKES})))`;
+
 /** Games, gifts, emoji, animations: one-off costs on acquisition date, monthly fees prorated, per-use × uses. */
 export function catalogCosts(db: Db, acc: Acc, from: string, to: string) {
   const items = db.all('SELECT * FROM catalog_items');
   const rows: { kind: string; code: string; name: string; uses: number; revenue_coins: number; one_off: bigint; monthly: bigint; per_use: bigint; total: bigint }[] = [];
   for (const it of items) {
-    const usesQuery =
+    const u =
       it.kind === 'game'
         ? // The app sends a coin game's round as a coin_spend named by the game's id (its finance-sync.mjs): uses were
-          // counted from game_entry alone and always came out 0 (owners, 22 Nov 2026).
-          "SELECT COUNT(*) AS n, COALESCE(-SUM(units),0) AS coins FROM wallet_transactions WHERE type IN ('game_entry','coin_spend') AND item_ref = ? AND booked_on BETWEEN ? AND ?"
-        : "SELECT COUNT(*) AS n, COALESCE(-SUM(units),0) AS coins FROM wallet_transactions WHERE type IN ('gift_send','coin_spend') AND item_ref = ? AND booked_on BETWEEN ? AND ?";
-    const u = db.get(usesQuery, it.code, from, to)!;
+          // counted from game_entry alone and always came out 0 (owners, 22 Nov 2026). A round given back (rollback)
+          // is no use, and its coins come off.
+          db.get(
+            `SELECT MAX(0, COUNT(*) FILTER (WHERE type <> 'bonus_grant') - COUNT(DISTINCT reverses_id) FILTER (WHERE type = 'bonus_grant')) AS n, COALESCE(-SUM(units),0) AS coins
+               FROM wallet_transactions WHERE ${GAME_ROWS} AND booked_on BETWEEN ? AND ?`,
+            it.code,
+            it.code,
+            from,
+            to,
+          )!
+        : db.get("SELECT COUNT(*) AS n, COALESCE(-SUM(units),0) AS coins FROM wallet_transactions WHERE type IN ('gift_send','coin_spend') AND item_ref = ? AND booked_on BETWEEN ? AND ?", it.code, from, to)!;
     const oneOff = it.acquired_on && it.acquired_on >= from && it.acquired_on <= to ? BigInt(it.license_cost_minor) + BigInt(it.production_cost_minor) : 0n;
     let monthly = 0n;
     for (const p of monthsBetween(from, to)) monthly += prorate(BigInt(it.monthly_fee_minor), overlapDays(monthStart(p), monthEnd(p), from, to), daysIn(monthStart(p), monthEnd(p)));
@@ -157,35 +218,79 @@ export function cashPosition(db: Db, acc: Acc, asOf: string) {
   return { total, accounts, missing, has_data: accounts.some((a) => a.balance_minor !== null) };
 }
 
+/** A negative statement already carried into a live later statement: counted there, not again (stats#17). */
+export const NOT_CARRIED = `NOT (s.total_minor < 0 AND EXISTS (SELECT 1 FROM statement_lines l JOIN payout_statements c ON c.id = l.statement_id
+  WHERE l.ref = 'carry:' || s.id AND c.status <> 'cancelled'))`;
+
+/** Commission allocations of a party type that no live statement holds yet, booked up to `asOf`. */
+export function unstatedAllocations(db: Db, type: string, asOf: string) {
+  return db.all(
+    `SELECT currency, booked_on AS d, SUM(amount_minor) AS total FROM commission_allocations a
+      WHERE beneficiary_type = ? AND booked_on <= ? AND NOT EXISTS (SELECT 1 FROM statement_items i WHERE i.item_kind = 'allocation' AND i.item_id = a.id)
+      GROUP BY currency, booked_on`,
+    type,
+    asOf,
+  );
+}
+
+/** Payouts made in the app to a party type that no live statement holds yet (positive amounts). */
+export function unstatedAppPayouts(db: Db, type: string, asOf: string) {
+  return db.all(
+    `SELECT currency, booked_on AS d, SUM(-amount_minor) AS total FROM financial_transactions f
+      WHERE ${APP_PAYOUT} AND json_extract(meta, '$.party_type') = ? AND booked_on <= ? AND NOT EXISTS (SELECT 1 FROM statement_items i WHERE i.item_kind = 'app_payout' AND i.item_id = f.id)
+      GROUP BY currency, booked_on`,
+    type,
+    asOf,
+  );
+}
+
 /** Liabilities: statements not yet paid, plus accrued-but-unstated commissions, unpaid expenses and invoices. */
 export function obligations(db: Db, acc: Acc, asOf: string, horizon: string) {
-  const st = db.all("SELECT party_type, status, currency, period_end AS d, SUM(total_minor - paid_minor) AS total FROM payout_statements WHERE status IN ('calculated','approved') GROUP BY party_type, status, currency, period_end");
+  const st = db.all(
+    `SELECT party_type, status, currency, period_end AS d, SUM(total_minor - paid_minor) AS total FROM payout_statements s
+      WHERE status IN ('calculated','approved') AND ${NOT_CARRIED} GROUP BY party_type, status, currency, period_end`,
+  );
   const byParty: Record<string, { approved: bigint; calculated: bigint }> = {};
   for (const r of st) {
     byParty[r.party_type] ??= { approved: 0n, calculated: 0n };
     byParty[r.party_type][r.status as 'approved' | 'calculated'] += acc.sum(`obligation:${r.party_type}`, [r]);
   }
-  const lastStated = (t: string) => db.value<string>("SELECT MAX(period_end) FROM payout_statements WHERE party_type = ? AND status <> 'cancelled'", t) ?? '0000-00-00';
+  // Per party, not from the type's latest statement date: what is not yet on a statement of its own beneficiary,
+  // unmapped and passive parties included (stats#16), and late rows booked into an already stated period (stats#15).
   const unstated: Record<string, bigint> = {};
+  const appPaid: Record<string, bigint> = {};
   for (const t of ['agency', 'bd', 'publisher']) {
-    unstated[t] = acc.sum(
-      `unstated:${t}`,
-      db.all('SELECT currency, booked_on AS d, SUM(amount_minor) AS total FROM commission_allocations WHERE beneficiary_type = ? AND booked_on > ? AND booked_on <= ? GROUP BY currency, booked_on', t, lastStated(t), asOf),
-    );
+    unstated[t] = acc.sum(`unstated:${t}`, unstatedAllocations(db, t, asOf));
+    appPaid[t] = acc.sum(`app_paid:${t}`, unstatedAppPayouts(db, t, asOf));
   }
   const exp = acc.sum('expenses_due', db.all("SELECT currency, COALESCE(due_date, accrual_date) AS d, SUM(amount_minor + tax_minor) AS total FROM expense_records WHERE status = 'unpaid' AND COALESCE(due_date, accrual_date) <= ? GROUP BY currency, d", horizon));
   const inv = acc.sum('invoices_due', db.all('SELECT currency, COALESCE(due_on, created_at) AS d, SUM(amount_minor + tax_minor) AS total FROM service_invoices WHERE paid_on IS NULL AND COALESCE(due_on, ?) <= ? GROUP BY currency, d', horizon, horizon).map((r) => ({ ...r, d: String(r.d).slice(0, 10) })));
   const approved = Object.values(byParty).reduce((s, x) => s + x.approved, 0n);
-  return { by_party: byParty, unstated_commissions: unstated, expenses_due: exp, invoices_due: inv, approved_unpaid: approved, total_due: approved + exp + inv };
+  const pending = (t: string) => (byParty[t]?.approved ?? 0n) + (byParty[t]?.calculated ?? 0n) + unstated[t] - appPaid[t];
+  return {
+    by_party: byParty,
+    unstated_commissions: unstated,
+    app_payouts_unstated: appPaid,
+    pending: { agency: pending('agency'), bd: pending('bd'), publisher: pending('publisher') },
+    expenses_due: exp,
+    invoices_due: inv,
+    approved_unpaid: approved,
+    total_due: approved + exp + inv,
+  };
 }
 
-/** Purchases whose store settlement is still pending (channel delay) — expected inflow. */
-export function pendingCollections(db: Db, acc: Acc, asOf: string) {
+/**
+ * Store money still on its way (channel settlement delay) that arrives after `asOf` and by `until` (the month end for
+ * the month-end forecast; stats#19: a purchase settling in January was counted as December cash).
+ */
+export function pendingCollections(db: Db, acc: Acc, asOf: string, until = '9999-12-31') {
   const rows = db.all(
     `SELECT t.currency, t.booked_on AS d, SUM(t.net_minor) AS total FROM financial_transactions t JOIN payment_channels c ON c.id = t.channel_id
-      WHERE t.type IN ('purchase','refund','chargeback') AND c.settlement_delay_days > 0 AND date(t.booked_on, '+' || c.settlement_delay_days || ' days') > ? AND t.booked_on <= ?
+      WHERE t.type IN ('purchase','refund','chargeback') AND c.settlement_delay_days > 0 AND date(t.booked_on, '+' || c.settlement_delay_days || ' days') > ?
+        AND date(t.booked_on, '+' || c.settlement_delay_days || ' days') <= ? AND t.booked_on <= ?
       GROUP BY t.currency, t.booked_on`,
     asOf,
+    until,
     asOf,
   );
   return acc.sum('pending_collections', rows);
@@ -203,7 +308,8 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
   const cash = cashPosition(db, acc, asOf);
   const monthEndDay = monthEnd(asOf.slice(0, 7));
   const obl = obligations(db, acc, asOf, monthEndDay);
-  const inflow = pendingCollections(db, acc, asOf);
+  const inflow = pendingCollections(db, acc, asOf, monthEndDay);
+  const inflowLater = pendingCollections(db, acc, monthEndDay);
   const paidOut = acc.sum('paid_out', db.all("SELECT currency, booked_on AS d, SUM(-amount_minor) AS total FROM financial_transactions WHERE type IN ('payout','expense_payment') AND booked_on BETWEEN ? AND ? GROUP BY currency, booked_on", from, to));
   const paidCommissions = acc.sum('paid_commissions', db.all("SELECT currency, booked_on AS d, SUM(-amount_minor) AS total FROM financial_transactions WHERE type = 'payout' AND booked_on BETWEEN ? AND ? GROUP BY currency, booked_on", from, to));
   const totalExpense = com.total + pay.total + svc.total + cat.total + exp.total;
@@ -229,9 +335,9 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
       expense_paid: paidOut,
       expense_accrued: totalExpense,
       commissions_paid: paidCommissions,
-      pending_agency: (obl.by_party.agency?.approved ?? 0n) + (obl.by_party.agency?.calculated ?? 0n) + obl.unstated_commissions.agency,
-      pending_bd: (obl.by_party.bd?.approved ?? 0n) + (obl.by_party.bd?.calculated ?? 0n) + obl.unstated_commissions.bd,
-      pending_publisher: (obl.by_party.publisher?.approved ?? 0n) + (obl.by_party.publisher?.calculated ?? 0n) + obl.unstated_commissions.publisher,
+      pending_agency: obl.pending.agency,
+      pending_bd: obl.pending.bd,
+      pending_publisher: obl.pending.publisher,
       technical_services: svc.total,
       operating_result: operating,
       cash: cash.has_data ? cash.total : null,
@@ -241,6 +347,7 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
     cash,
     obligations: obl,
     pending_collections: inflow,
+    pending_collections_after_month: inflowLater,
     data_quality: {
       fx_gaps: acc.gaps,
       open_calculation_issues: issues,
@@ -266,11 +373,10 @@ export function drill(db: Db, metric: string, from: string, to: string, limit = 
         from,
         to,
       );
-    case 'commissions':
     case 'pending_agency':
     case 'pending_bd':
-    case 'pending_publisher': {
-      const bt = metric === 'commissions' ? null : metric.replace('pending_', '');
+    case 'pending_publisher':
+      // The commissions behind the card that are not yet on a statement (statements are on the Hakedişler page).
       return db.all(
         `SELECT a.id, a.tx_kind, a.tx_id, a.direction, r.code AS rule, v.version, a.beneficiary_type, a.beneficiary_id,
                 COALESCE(ag.name, bd.name, p.name, a.beneficiary_name) AS beneficiary, a.currency, a.base_minor, a.amount_minor, a.booked_on
@@ -278,10 +384,23 @@ export function drill(db: Db, metric: string, from: string, to: string, limit = 
            LEFT JOIN agencies ag ON a.beneficiary_type = 'agency' AND ag.id = a.beneficiary_id
            LEFT JOIN business_developers bd ON a.beneficiary_type = 'bd' AND bd.id = a.beneficiary_id
            LEFT JOIN publishers p ON a.beneficiary_type = 'publisher' AND p.id = a.beneficiary_id
-          WHERE a.booked_on BETWEEN ? AND ? ${bt ? 'AND a.beneficiary_type = ?' : ''} ORDER BY a.id DESC LIMIT ${lim}`,
-        ...(bt ? [from, to, bt] : [from, to]),
+          WHERE a.booked_on <= ? AND a.beneficiary_type = ? AND NOT EXISTS (SELECT 1 FROM statement_items i WHERE i.item_kind = 'allocation' AND i.item_id = a.id)
+          ORDER BY a.id DESC LIMIT ${lim}`,
+        to,
+        metric.replace('pending_', ''),
       );
-    }
+    case 'commissions':
+      return db.all(
+        `SELECT a.id, a.tx_kind, a.tx_id, a.direction, r.code AS rule, v.version, a.beneficiary_type, a.beneficiary_id,
+                COALESCE(ag.name, bd.name, p.name, a.beneficiary_name) AS beneficiary, a.currency, a.base_minor, a.amount_minor, a.booked_on
+           FROM commission_allocations a JOIN commission_rule_versions v ON v.id = a.rule_version_id JOIN commission_rules r ON r.id = v.rule_id
+           LEFT JOIN agencies ag ON a.beneficiary_type = 'agency' AND ag.id = a.beneficiary_id
+           LEFT JOIN business_developers bd ON a.beneficiary_type = 'bd' AND bd.id = a.beneficiary_id
+           LEFT JOIN publishers p ON a.beneficiary_type = 'publisher' AND p.id = a.beneficiary_id
+          WHERE a.booked_on BETWEEN ? AND ? ORDER BY a.id DESC LIMIT ${lim}`,
+        from,
+        to,
+      );
     case 'expense_paid':
     case 'commissions_paid':
       return db.all(
@@ -334,13 +453,14 @@ export function dailySeries(db: Db, from: string, to: string) {
 export function agencyContribution(db: Db, from: string, to: string, onlyAgency: number | null = null) {
   const cur = setting(db, 'reporting_currency');
   const acc = new Acc(db, cur);
-  const agencies = db.all(`SELECT id, code, name, bd_id FROM agencies ${onlyAgency ? 'WHERE id = ?' : ''} ORDER BY name`, ...(onlyAgency ? [onlyAgency] : []));
+  // app_rate: the commission rate the app pays the agency (roster sync), shown next to the panel's own rules (numbers#1).
+  const agencies = db.all(`SELECT id, code, name, bd_id, app_rate FROM agencies ${onlyAgency ? 'WHERE id = ?' : ''} ORDER BY name`, ...(onlyAgency ? [onlyAgency] : []));
   return {
     currency: cur,
     rows: agencies.map((a) => {
       const revenue = acc.sum(
         'agency_revenue',
-        db.all("SELECT value_currency AS currency, booked_on AS d, SUM(value_minor) AS total FROM wallet_transactions WHERE type IN ('gift_receive','call_earning') AND agency_id = ? AND booked_on BETWEEN ? AND ? GROUP BY value_currency, booked_on", a.id, from, to),
+        db.all(`SELECT value_currency AS currency, booked_on AS d, SUM(value_minor) AS total FROM wallet_transactions WHERE ${earningRows()} AND agency_id = ? AND booked_on BETWEEN ? AND ? GROUP BY value_currency, booked_on`, a.id, from, to),
       );
       const allocs = db.all(
         `SELECT a.beneficiary_type AS bt, a.currency, a.booked_on AS d, SUM(a.amount_minor) AS total FROM commission_allocations a JOIN wallet_transactions w ON a.tx_kind = 'wallet' AND w.id = a.tx_id
@@ -365,16 +485,53 @@ export function agencyContribution(db: Db, from: string, to: string, onlyAgency:
 /** Unit economics: per active user, per paying user, per voice/video hour. */
 export function unitEconomics(db: Db, from: string, to: string) {
   const s = summary(db, from, to, to);
-  const users = db.value<number>(
-    "SELECT COUNT(DISTINCT user_ref) FROM wallet_transactions WHERE user_ref IS NOT NULL AND booked_on BETWEEN ? AND ?",
+  const acc = new Acc(db, s.currency);
+  const users = activeUsers(db, from, to);
+  // Payers: store and card buyers with a purchase in the range that was not refunded in full. A Jeton Noktası's
+  // wholesale buy is one "payer" with a dealer's amount, so it is shown apart and left out of ARPPU (stats#27).
+  const live = `t.type = 'purchase' AND t.booked_on BETWEEN ? AND ? AND c.code <> '${WHOLESALE}'
+    AND t.amount_minor + COALESCE((SELECT SUM(r.amount_minor) FROM financial_transactions r WHERE r.reverses_id = t.id AND r.type IN ('refund','chargeback')), 0) > 0`;
+  const payers = db.value<number>(`SELECT COUNT(DISTINCT t.user_ref) FROM financial_transactions t JOIN payment_channels c ON c.id = t.channel_id WHERE ${live}`, from, to) ?? 0;
+  // New payers: whose first non-wholesale purchase ever is in the range ("yeni ödeyen başına" divided by every buyer).
+  const newPayers =
+    db.value<number>(
+      `SELECT COUNT(*) FROM (SELECT t.user_ref, MIN(t.booked_on) AS first FROM financial_transactions t JOIN payment_channels c ON c.id = t.channel_id
+         WHERE t.type = 'purchase' AND t.user_ref IS NOT NULL AND c.code <> '${WHOLESALE}' GROUP BY t.user_ref) WHERE first BETWEEN ? AND ?`,
+      from,
+      to,
+    ) ?? 0;
+  const storeNet = acc.sum(
+    'net_retail',
+    db.all(
+      `SELECT t.currency, t.booked_on AS d, SUM(t.net_minor) AS total FROM financial_transactions t JOIN payment_channels c ON c.id = t.channel_id
+        WHERE t.type IN ('purchase','refund','chargeback') AND c.code <> '${WHOLESALE}' AND t.booked_on BETWEEN ? AND ? GROUP BY t.currency, t.booked_on`,
+      from,
+      to,
+    ),
+  );
+  const wholesale = db.get(
+    `SELECT COUNT(DISTINCT t.user_ref) AS buyers FROM financial_transactions t JOIN payment_channels c ON c.id = t.channel_id WHERE t.type = 'purchase' AND c.code = '${WHOLESALE}' AND t.booked_on BETWEEN ? AND ?`,
     from,
     to,
-  ) ?? 0;
-  const payers = db.value<number>("SELECT COUNT(DISTINCT user_ref) FROM financial_transactions WHERE type = 'purchase' AND booked_on BETWEEN ? AND ?", from, to) ?? 0;
+  )!;
   const minutes = (kind: string) =>
     db.all("SELECT quantity FROM wallet_transactions WHERE type = 'call_earning' AND item_ref = ? AND booked_on BETWEEN ? AND ?", kind, from, to).reduce((x, r) => x + dec(r.quantity ?? '0'), ZERO);
-  const voiceSvc = db.all("SELECT quantity FROM service_usage_records WHERE service IN ('voice_minutes','voice_room_minutes') AND period BETWEEN ? AND ?", from.slice(0, 7), to.slice(0, 7)).reduce((x, r) => x + dec(r.quantity), ZERO);
-  const videoSvc = db.all("SELECT quantity FROM service_usage_records WHERE service = 'video_minutes' AND period BETWEEN ? AND ?", from.slice(0, 7), to.slice(0, 7)).reduce((x, r) => x + dec(r.quantity), ZERO);
+  // The app's usage events name its services (finance-sync.mjs USAGE_SERVICES); the older generic names still count.
+  // Records are taken by their day (a record whose day is outside its month counts at that month's end).
+  const usage = (services: string[]) =>
+    db
+      .all(
+        `SELECT quantity FROM service_usage_records WHERE service IN (${services.map(() => '?').join(',')})
+          AND CASE WHEN substr(COALESCE(usage_date, ''), 1, 7) = period THEN usage_date ELSE date(period || '-01', '+1 month', '-1 day') END BETWEEN ? AND ?`,
+        ...services,
+        from,
+        to,
+      )
+      .reduce((x, r) => x + dec(r.quantity), ZERO);
+  const roomSvc = usage(['oda_konusan_dk', 'oda_dinleyen_dk', 'voice_room_minutes']);
+  const callSvc = usage(['sesli_gorusme_dk', 'voice_minutes']);
+  const voiceSvc = roomSvc + callSvc;
+  const videoSvc = usage(['goruntulu_gorusme_dk', 'video_minutes']);
   const costOf = (cat: string) => s.services.by_category[cat] ?? 0n;
   const dec2 = db.get('SELECT decimals FROM currencies WHERE code = ?', s.currency)!.decimals as number;
   const per = (amount: bigint, n: Dec | number) => {
@@ -389,16 +546,22 @@ export function unitEconomics(db: Db, from: string, to: string) {
     paying_users: payers,
     paying_ratio: users ? Math.round((payers / users) * 10000) / 100 : null,
     net_revenue_per_active_user: per(s.revenue.net_collected, users),
-    arppu: per(s.revenue.net_collected, payers),
+    new_paying_users: newPayers,
+    wholesale_buyers: wholesale.buyers as number,
+    arppu: per(storeNet, payers),
     cost_per_active_user: per(s.totals.expense_total, users),
     service_cost_per_active_user: per(s.services.total, users),
     voice_minutes: fmt(voiceSvc || minutes('voice')),
     video_minutes: fmt(videoSvc || minutes('video')),
     voice_cost_per_hour: per(costOf('Sesli oda altyapısı') + costOf('Bire bir sesli görüşme'), hours(voiceSvc || minutes('voice'))),
     video_cost_per_hour: per(costOf('Görüntülü görüşme'), hours(videoSvc || minutes('video'))),
+    room_minutes: fmt(roomSvc),
+    room_cost_per_hour: per(costOf('Sesli oda altyapısı'), hours(roomSvc)),
+    voice_call_minutes: fmt(callSvc || minutes('voice')),
+    voice_call_cost_per_hour: per(costOf('Bire bir sesli görüşme'), hours(callSvc || minutes('voice'))),
     acquisition_cost: s.expenses.by_category['Kullanıcı kazanımı'] ?? 0n,
-    acquisition_cost_per_new_payer: per(s.expenses.by_category['Kullanıcı kazanımı'] ?? 0n, payers),
-    gaps: s.data_quality.fx_gaps,
+    acquisition_cost_per_new_payer: per(s.expenses.by_category['Kullanıcı kazanımı'] ?? 0n, newPayers),
+    gaps: [...s.data_quality.fx_gaps, ...acc.gaps],
   };
 }
 
@@ -408,15 +571,25 @@ export function catalogReport(db: Db, from: string, to: string) {
   const acc = new Acc(db, cur);
   const cat = catalogCosts(db, acc, from, to);
   const items = cat.items.map((i) => {
+    // A game's revenue: its stakes' coin value, less the bets given back that name their stake (GAME_ROWS).
     const rev = acc.sum(
       `catalog_rev:${i.code}`,
-      db.all(
-        `SELECT value_currency AS currency, booked_on AS d, SUM(${i.kind === 'game' ? '-value_minor' : 'value_minor'}) AS total FROM wallet_transactions
-          WHERE item_ref = ? AND type IN (${i.kind === 'game' ? "'game_entry'" : "'gift_receive'"}) AND value_minor IS NOT NULL AND booked_on BETWEEN ? AND ? GROUP BY value_currency, booked_on`,
-        i.code,
-        from,
-        to,
-      ),
+      i.kind === 'game'
+        ? db.all(
+            `SELECT value_currency AS currency, booked_on AS d, SUM(-value_minor) AS total FROM wallet_transactions
+              WHERE ${GAME_ROWS} AND value_minor IS NOT NULL AND booked_on BETWEEN ? AND ? GROUP BY value_currency, booked_on`,
+            i.code,
+            i.code,
+            from,
+            to,
+          )
+        : db.all(
+            `SELECT value_currency AS currency, booked_on AS d, SUM(value_minor) AS total FROM wallet_transactions
+              WHERE item_ref = ? AND ${earningRows('', "'gift_receive'")} AND value_minor IS NOT NULL AND booked_on BETWEEN ? AND ? GROUP BY value_currency, booked_on`,
+            i.code,
+            from,
+            to,
+          ),
     );
     const payouts = i.kind === 'game' ? Number(db.value<number>("SELECT COALESCE(SUM(units),0) FROM wallet_transactions WHERE type = 'game_result' AND item_ref = ? AND booked_on BETWEEN ? AND ?", i.code, from, to) ?? 0) : 0;
     const share = acc.sum(
@@ -434,7 +607,7 @@ export function catalogReport(db: Db, from: string, to: string) {
   const pk = db.all('SELECT * FROM pk_events WHERE substr(ends_at,1,10) BETWEEN ? AND ? ORDER BY starts_at', from, to).map((e) => {
     const gifts = acc.sum(
       `pk:${e.code}`,
-      db.all("SELECT value_currency AS currency, booked_on AS d, SUM(value_minor) AS total FROM wallet_transactions WHERE type = 'gift_receive' AND event_ref = ? AND value_minor IS NOT NULL GROUP BY value_currency, booked_on", e.code),
+      db.all(`SELECT value_currency AS currency, booked_on AS d, SUM(value_minor) AS total FROM wallet_transactions WHERE ${earningRows('', "'gift_receive'")} AND event_ref = ? AND value_minor IS NOT NULL GROUP BY value_currency, booked_on`, e.code),
     );
     const cost = acc.sum(`pk_cost:${e.code}`, [{ currency: e.currency, d: String(e.ends_at).slice(0, 10), total: e.reward_cost_minor }]);
     return { ...e, gift_revenue: gifts, reward_cost: cost, result: gifts - cost };

@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Form, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, dateTr, html, post, put, qs, today, useApi, useApp, useState } from '../lib.js';
+import { Badge, Button, Card, Form, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, dateTr, html, personOf, post, put, qs, today, useApi, useApp, useState } from '../lib.js';
 
 // ---- integrations ------------------------------------------------------------------------
 export function Integrations() {
@@ -35,7 +35,7 @@ Content-Type: application/json
  {"type":"usage","idempotency_key":"agora-2026-10-01","provider_code":"AGORA","service":"voice_minutes","period":"2026-10","quantity":"125000"},
  {"type":"publisher","external_id":"u100","name":"Deniz","agency_code":"AG1"}
 ]}</pre>
-        <p>Olay türleri: purchase, refund, chargeback, gift, call, game, bonus_grant, promotion, coin_spend, usage, publisher. Yanıt her olay için <code>created</code>, <code>duplicate</code> veya <code>error</code> döner; hatalı olaylar diğerlerini durdurmaz.</p>
+        <p>Olay türleri: purchase, refund, chargeback, gift, gift_reversal, call, game, bonus_grant, promotion, coin_spend, usage, publisher, payout, publisher_bonus. Yanıt her olay için <code>created</code>, <code>duplicate</code> veya <code>error</code> döner; hatalı olaylar diğerlerini durdurmaz.</p>
       </${Card}>
       <${Card} title="İçe aktarma geçmişi">
         <${Table} dense columns=${[
@@ -82,16 +82,29 @@ export function Users() {
             { name: 'name', label: 'Ad', required: true },
             { name: 'role_id', label: 'Rol', type: 'select', required: true, options: d.roles.map((r) => [String(r.id), r.name]) },
             { name: 'agency_id', label: 'Ajans (ajans kapsamlı rol için)', type: 'select', options: (agencies.data?.rows ?? []).map((a) => [String(a.id), a.name]) },
-            { name: 'password', label: edit.id ? 'Yeni parola (boş = değişmez)' : 'Geçici parola (en az 10 karakter)', type: 'password', required: !edit.id },
-            ...(edit.id ? [{ name: 'reset_mfa', label: '2FA sıfırla', type: 'checkbox' }, { name: 'active', label: 'Aktif', type: 'checkbox' }] : []),
+            { name: 'password', label: edit.id ? 'Yeni parola (boş = değişmez; açık oturumları kapanır)' : 'Geçici parola (en az 10 karakter)', type: 'password', required: !edit.id },
+            { name: 'app_accounts', label: 'Kendi uygulama hesapları', wide: true, hint: 'Kişinin uygulamadaki kendi hesaplarının ID’leri, virgülle. Uygulamaya bildirilir: kendi talebine karar vermesin diye.' },
+            ...(edit.id
+              ? [
+                  { name: 'reset_mfa', label: 'İki adımlı doğrulamayı sıfırla (telefonunu kaybettiyse; sonraki girişte yeniden kurar)', type: 'checkbox' },
+                  { name: 'end_sessions', label: 'Açık oturumlarını kapat', type: 'checkbox' },
+                  { name: 'active', label: 'Aktif', type: 'checkbox' },
+                ]
+              : []),
           ]}
-          initial=${edit.id ? { name: edit.name, role_id: String(edit.role_id), agency_id: edit.agency_id ? String(edit.agency_id) : '', active: !!edit.active } : {}}
+          initial=${edit.id ? { name: edit.name, role_id: String(edit.role_id), agency_id: edit.agency_id ? String(edit.agency_id) : '', active: !!edit.active, app_accounts: (edit.app_accounts ?? []).join(', ') } : {}}
           onCancel=${() => setEdit(null)}
           onSubmit=${async (v) => {
-            const body = { ...v, role_id: Number(v.role_id), agency_id: v.agency_id ? Number(v.agency_id) : null };
-            if (!body.password) delete body.password;
-            if (edit.id && edit.id === user.id) (delete body.active, delete body.role_id);
-            (await act(() => (edit.id ? put(`/api/users/${edit.id}`, body) : post('/api/users', body)), 'Kaydedildi')) && (setEdit(null), s.reload());
+            const ok = await act(async () => {
+              // Each ID as the person's profile shows it, looked up in the app (an account id is taken as it is).
+              const app_accounts = [];
+              for (const t of String(v.app_accounts ?? '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean)) app_accounts.push((await personOf(t)).id);
+              const body = { ...v, app_accounts, role_id: Number(v.role_id), agency_id: v.agency_id ? Number(v.agency_id) : null };
+              if (!body.password) delete body.password;
+              if (edit.id && edit.id === user.id) (delete body.active, delete body.role_id);
+              return edit.id ? put(`/api/users/${edit.id}`, body) : post('/api/users', body);
+            }, 'Kaydedildi');
+            if (ok) (setEdit(null), s.reload());
           }}
         />
       </${Modal}>`}
@@ -179,7 +192,7 @@ export function Settings() {
       </${Card}>
     </div>`}
     ${tab === 'rates' && html`<${Card} title="Döviz kurları" actions=${edit && html`<${Button} onClick=${() => setForm('rates')}>Kur ekle</${Button}>`}><p class="muted">Her işlem kendi tarihindeki kurla çevrilir; ters yönde kur yoksa ters oran kullanılır. Eksik kur raporlarda belirtilir.</p><${Loading} state=${rates}>${(d) => html`<${Table} dense columns=${[{ key: 'valid_from', label: 'Tarih', render: (r) => dateTr(r.valid_from) }, { key: 'pair', label: 'Parite', render: (r) => `${r.base}/${r.quote}` }, { key: 'rate', label: 'Kur', align: 'right' }, { key: 'source', label: 'Kaynak' }]} rows=${d.rows} />`}</${Loading}></${Card}>`}
-    ${tab === 'valuations' && html`<${Card} title="Sanal birim değerleri" actions=${edit && html`<${Button} onClick=${() => setForm('valuations')}>Değer ekle</${Button}>`}><div class="note">"Gelir karşılığı", jeton harcamasının komisyon matrahındaki parasal değeridir (örn. 1 jeton = 0,10 TRY). "Ödeme karşılığı" yalnız bilgi amaçlı ekonomik değerdir.</div><${Loading} state=${valuations}>${(d) => html`<${Table} dense columns=${[{ key: 'valid_from', label: 'Tarih', render: (r) => dateTr(r.valid_from) }, { key: 'unit', label: 'Birim' }, { key: 'value_per_unit', label: 'Değer', align: 'right', render: (r) => `${r.value_per_unit} ${r.currency}` }, { key: 'purpose', label: 'Amaç' }, { key: 'note', label: 'Not' }]} rows=${d.rows} />`}</${Loading}></${Card}>`}
+    ${tab === 'valuations' && html`<${Card} title="Sanal birim değerleri" actions=${edit && html`<${Button} onClick=${() => setForm('valuations')}>Değer ekle</${Button}>`}><div class="note">"Gelir karşılığı", jeton harcamasının komisyon matrahındaki parasal değeridir (örn. 1 jeton = 0,10 TRY). "Ödeme karşılığı" ekonomik değerdir; elmasınki (DIAMOND), uygulamanın yayıncıya hediye dışında verdiği elmasın (haftalık yayıncı bonusu, ajans asistanı payı) yayıncı kazancı olarak yazılan değeridir: tanımlı değilken bu olaylar reddedilir, uygulama sonra yeniden gönderir.</div><${Loading} state=${valuations}>${(d) => html`<${Table} dense columns=${[{ key: 'valid_from', label: 'Tarih', render: (r) => dateTr(r.valid_from) }, { key: 'unit', label: 'Birim' }, { key: 'value_per_unit', label: 'Değer', align: 'right', render: (r) => `${r.value_per_unit} ${r.currency}` }, { key: 'purpose', label: 'Amaç' }, { key: 'note', label: 'Not' }]} rows=${d.rows} />`}</${Loading}></${Card}>`}
     ${tab === 'taxes' && html`<${Card} title="Vergi parametreleri" actions=${edit && html`<${Button} onClick=${() => setForm('taxes')}>Ekle</${Button}>`}><p class="muted">Sistem yalnız yapılandırılabilir hesaplama sağlar; vergi sınıflandırması ve mevzuata uygunluk ayrıca doğrulanmalıdır.</p><${Loading} state=${taxes}>${(d) => html`<${Table} dense columns=${[{ key: 'name', label: 'Ad' }, { key: 'applies_to', label: 'Uygulama' }, { key: 'percent', label: '%', align: 'right' }, { key: 'inclusive', label: 'Brüt içinde', render: (r) => (r.inclusive ? 'Evet' : 'Hayır') }, { key: 'valid', label: 'Geçerlilik', render: (r) => `${dateTr(r.valid_from)} → ${r.valid_to ? dateTr(r.valid_to) : 'süresiz'}` }]} rows=${d.rows} />`}</${Loading}></${Card}>`}
     ${tab === 'periods' && html`<${Card} title="Finansal dönemler" actions=${can('periods.close') && html`<${Button} onClick=${() => setForm('periods')}>Dönem ekle</${Button}>`}><p class="muted">Kapalı döneme tarihli yeni olaylar ilk açık güne kaydedilir; geçmiş dönem sonuçları değişmez. Kapatma için çözülmemiş hesaplama sorunu ve onaylanmamış hakediş kalmamalıdır.</p><${Loading} state=${periods}>${(d) => html`<${Table} dense columns=${[{ key: 'starts_on', label: 'Başlangıç', render: (r) => dateTr(r.starts_on) }, { key: 'ends_on', label: 'Bitiş', render: (r) => dateTr(r.ends_on) }, { key: 'status', label: 'Durum', render: (r) => html`<${Badge} s=${r.status} />` }, { key: 'closed_at', label: 'Kapatıldı', render: (r) => dateTimeTr(r.closed_at) }, { key: 'a', label: '', render: (r) => r.status === 'open' && can('periods.close') && html`<${Button} onClick=${async () => (await act(() => post(`/api/periods/${r.id}/close`), (x) => (x.status === 'pending' ? 'Kapatma onaya gönderildi' : 'Dönem kapatıldı'))) && periods.reload()}>Kapat</${Button}>` }]} rows=${d.rows} />`}</${Loading}></${Card}>`}
     ${form && form !== 'currency' && html`<${Modal} title=${forms[form].title} onClose=${() => setForm(null)}><${Form} fields=${forms[form].fields} onCancel=${() => setForm(null)} onSubmit=${async (v) => (await act(() => post(`/api/${form}`, v), 'Kaydedildi')) && (setForm(null), forms[form].reload.reload())} /></${Modal}>`}
@@ -188,19 +201,43 @@ export function Settings() {
 }
 
 // ---- own account ---------------------------------------------------------------------------
-export function Account() {
-  const { user } = useApp();
+/**
+ * Two-step set-up (Hesabım, and the first login's set-up screen in app.js): the server makes and keeps the secret; the
+ * phone's code confirms it. Putting it on another phone asks for the password too.
+ */
+export function MfaSetup({ user, onDone }) {
   const [mfa, setMfa] = useState(null);
+  if (!mfa) return html`<${Button} kind="primary" onClick=${async () => setMfa(await act(() => post('/api/auth/mfa/setup')))}>${user.mfa ? 'Başka telefona taşı' : 'Kurulumu başlat'}</${Button}>`;
+  return html`<div>
+    <p>1. Telefonunuza bir doğrulayıcı uygulama kurun (Google Authenticator, Microsoft Authenticator…).</p>
+    <p>2. Uygulamada yeni hesap ekleyin, “anahtarı gir” deyip bunu yazın:</p>
+    <pre>${mfa.secret}</pre>
+    <p class="muted">ya da bağlantı: <code>${mfa.otpauth}</code></p>
+    <p>3. Uygulamanın gösterdiği 6 haneli kodu girin.</p>
+    <${Form}
+      fields=${[{ name: 'code', label: 'Uygulamadaki 6 haneli kod', required: true }, ...(user.mfa ? [{ name: 'password', label: 'Parolanız', type: 'password', required: true }] : [])]}
+      submitLabel="Etkinleştir"
+      onSubmit=${async (v) => (await act(() => post('/api/auth/mfa/confirm', v), 'İki adımlı doğrulama açık')) && (setMfa(null), onDone?.())}
+    />
+  </div>`;
+}
+
+export function Account() {
+  const { user, reloadMeta } = useApp();
+  const pwFields = [
+    { name: 'current', label: 'Mevcut parola', type: 'password', required: true, wide: true },
+    { name: 'password', label: 'Yeni parola (en az 10 karakter)', type: 'password', required: true, wide: true },
+    ...(user.mfa ? [{ name: 'code', label: 'Doğrulama kodu (telefondaki 6 hane)', required: true, wide: true }] : []),
+  ];
   return html`<${Page} title="Hesabım">
     <div class="grid cols2">
       <${Card} title="Parola değiştir">
-        <${Form} fields=${[{ name: 'current', label: 'Mevcut parola', type: 'password', required: true, wide: true }, { name: 'password', label: 'Yeni parola (en az 10 karakter)', type: 'password', required: true, wide: true }]} onSubmit=${async (v) => (await act(() => post('/api/auth/password', v), 'Parola değişti; tekrar giriş yapın')) && location.reload()} />
+        <${Form} fields=${pwFields} onSubmit=${async (v) => (await act(() => post('/api/auth/password', v), 'Parola değişti; tekrar giriş yapın')) && location.reload()} />
       </${Card}>
       <${Card} title="İki adımlı doğrulama (TOTP)">
         <p class="muted">${user.email} · ${user.role_name}</p>
-        ${!mfa && html`<${Button} onClick=${async () => setMfa(await act(() => post('/api/auth/mfa/setup')))}>Kurulumu başlat</${Button}>`}
-        ${mfa && html`<p>Doğrulayıcı uygulamaya bu anahtarı ekleyin:</p><pre>${mfa.secret}</pre><p class="muted">veya bağlantı: <code>${mfa.otpauth}</code></p>
-          <${Form} fields=${[{ name: 'code', label: 'Uygulamadaki 6 haneli kod', required: true }]} submitLabel="Etkinleştir" onSubmit=${async (v) => (await act(() => post('/api/auth/mfa/confirm', { secret: mfa.secret, code: v.code }), '2FA etkin')) && setMfa(null)} />`}
+        <p>${user.mfa ? 'Açık. Telefonunuzu değiştirdiyseniz yenisine buradan taşıyın.' : 'Kapalı. Panel her kullanıcıdan ister: şimdi kurun.'}</p>
+        <${MfaSetup} user=${user} onDone=${reloadMeta} />
       </${Card}>
     </div>
   </${Page}>`;

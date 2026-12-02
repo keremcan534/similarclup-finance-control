@@ -28,7 +28,10 @@ Giriş e-postaları ve parolaları **rastgele üretilir** ve `data/giris-bilgile
   dokunulmaz: Hesabım'dan değiştirilen parola sonraki açılışlarda da geçerli kalır. Ortamdaki parolaya 10 karakter
   kuralı uygulanmaz (sunucunun sahibinin seçimi); panelden konan her parola en az 10 karakterdir.
 
-İlk girişten sonra parolaları **Hesabım** ekranından değiştirin ve dosyayı silin.
+İlk girişte panel **iki adımlı doğrulamayı** kurdurur: telefondaki doğrulayıcı uygulamaya (Google Authenticator,
+Microsoft Authenticator…) hesap eklenir, kodu girilir; kurulmadan başka hiçbir sayfa açılmaz. Sonra parolaları
+**Hesabım** ekranından değiştirin ve dosyayı silin. Telefonunu kaybeden kişinin iki adımlı doğrulamasını Panel
+kullanıcıları'ndan bir süper yönetici sıfırlar; kişi sonraki girişte yeniden kurar.
 
 Demo veritabanında üstte "DEMO VERİSİ" şeridi görünür. Demodaki tüm oranlar ve tutarlar **örnektir**: mağaza kesintisi, KDV ve sözleşme şartları gerçek değildir.
 
@@ -45,7 +48,7 @@ Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve m
 
 | Bölüm | Ne yapar |
 | --- | --- |
-| Ana panel | 14 gösterge kartı vardır: brüt satış, tahsilat, net gelir, ödenen ve tahakkuk eden gider, bekleyen ajans/BD/yayıncı hakedişleri, servis gideri, işletme sonucu, nakit, yükümlülük ve ay sonu tahmini.<br>Her kart, hesaplandığı kayıtlara tıklanarak açılır. Panelde ayrıca günlük seri, gider dağılımı, veri kalitesi paneli ve canlı göstergeler bulunur. Bağlı olmayan kaynaklar boş bırakılır. |
+| Ana panel | 14 gösterge kartı vardır: brüt satış, tahsilat, net gelir, ödenen (panelde ve uygulamada) ve tahakkuk eden gider, bekleyen ajans/BD/yayıncı hakedişleri (panelin kurallarına göre, uygulamada ödenen düşülmüş), servis gideri, işletme sonucu, nakit, yükümlülük ve ay sonu tahmini.<br>Her kart, hesaplandığı kayıtlara tıklanarak açılır. Panelde ayrıca günlük seri, gider dağılımı, veri kalitesi paneli ve canlı göstergeler bulunur. Bağlı olmayan kaynaklar boş bırakılır. |
 | İşlem defteri | Para ve jeton hareketleri listelenir. Her işlemin komisyon dağılımı hesap iziyle birlikte görülür. Ters kayıt ve iade, manuel olay girişi, CSV içe aktarma ve kullanıcı bakiyeleri buradadır. |
 | Ödeme kanalları | Kanal başına sürümlü kesinti girilir: yüzde, işlem başı sabit ücret, iade ücreti, ters ibraz maliyeti ve tahsilatın hesaba geçme süresi. |
 | Komisyon kuralları | Kural düzenleyici; yüzde, sabit, birim başı, kademeli/dilimli ve formül yöntemleri; min/maks sınırı; koşul ve filtreler; aşama (paralel/ardışık); iade davranışı.<br>Ayrıca doğrulama, çakışma uyarısı, örnek işlemle deneme, sürüm geçmişi, yürürlüğe alma (çift onaylı) ve hesaplama sorunlarının yeniden hesaplanması. |
@@ -112,11 +115,37 @@ Content-Type: application/json
 | `purchase` | Jeton satın alma |
 | `refund`, `chargeback` | Kısmi veya tam iade, ters ibraz |
 | `gift` | Hediye gönderme |
+| `gift_reversal` | Alınan hediyenin (ya da ücretli arama dakikasının) bir kısmının ya da tamamının alıcıdan geri alınması |
 | `call` | Sesli veya görüntülü arama (dakika ve jeton) |
 | `game` | Oyun girişi ve sonucu |
 | `bonus_grant`, `promotion`, `coin_spend` | Jeton verme ve harcama |
 | `usage` | Servis kullanımı |
 | `publisher` | Yayıncı ile ajans eşleştirmesi |
+| `payout` | Uygulamada yapılan ödeme: yayıncının para çekmesi ya da ajans ödemesi |
+| `publisher_bonus` | Yayıncıya hediye dışında verilen elmas (haftalık yayıncı bonusu, ajans asistanı payı) ya da bunun geri alınması |
+
+**2 Aralık 2026'da eklenen alanlar ve olaylar** (hepsi isteğe bağlıdır; bunları göndermeyen eski uygulama sürümlerinin olayları eskisi gibi işlenir):
+
+```http
+{"type":"gift","idempotency_key":"ledger-11","sender_ref":"B1","publisher_ref":"H1","coins":5000,"agency_ref":"ag-1"}
+{"type":"gift","idempotency_key":"ledger-32","sender_ref":"B3","publisher_ref":"H1","coins":500,"play_money":true}
+{"type":"refund","idempotency_key":"refund-4","original_key":"purchase-4","coins_recovered":6501}
+{"type":"gift_reversal","idempotency_key":"ledger-21","original_key":"ledger-13","coins":1000,"reason":"İade: hediye elması geri alındı"}
+{"type":"payout","idempotency_key":"withdrawal-7","occurred_at":"2026-12-01T22:10:00Z","beneficiary_type":"publisher","party_ref":"H2","amount":"490.00","currency":"TRY","diamonds":10000}
+{"type":"publisher_bonus","idempotency_key":"ledger-70","occurred_at":"2026-11-30T21:00:00Z","publisher_ref":"H1","agency_ref":"ag-1","diamonds":10000,"kind":"host_bonus"}
+{"type":"publisher_bonus","idempotency_key":"ledger-75","occurred_at":"2026-12-01T09:00:00Z","publisher_ref":"H1","agency_ref":"ag-1","diamonds":4000,"kind":"host_bonus","reversal":true}
+{"type":"bonus_grant","idempotency_key":"ledger-91","user_ref":"B2","coins":500,"campaign_ref":"oyun_bahis_iadesi","original_key":"ledger-90"}
+```
+
+| Alan / olay | Ne yapar |
+| --- | --- |
+| `agency_ref` (`gift`, `call`) | Yayıncının hediye anındaki ajansı (uygulamadaki ajans kimliği, Ajans hesaplarının `app_id`'si). Saatlik eşitlemenin listesinden önce gelir: ajansa yeni giren yayıncının ilk saatindeki hediyeler de o ajansa yazılır. `null`: yayıncı o an ajanssızdı. Alan hiç yoksa son eşitlemedeki ajans kullanılır. Panelin henüz tanımadığı bir ajans kimliği "Eşleşmemiş ajans" olarak açılır; "Uygulamadan eşitle" ona uygulamadaki kodunu, adını ve BD'sini verir. |
+| `play_money: true` (`gift`, `call`) | Test jetonuyla gönderildi: gönderenin jetonu düşer, ama yayıncıya, ajansa ve BD'ye kazanç ve komisyon yazılmaz. |
+| `coins_recovered` (`refund`) | Uygulamanın iadede gerçekten geri aldığı jeton (paketin, ilk alım hediyesinin, ek ve kampanya jetonlarının harcanmamış kısmı). Panel yalnız bu kadarını düşer; harcanmış jeton harcanmış kalır. Yoksa paketin jetonu iade oranında düşülür (eski davranış). |
+| `gift_reversal` | `original_key`: hediye (ya da arama) olayının anahtarı; `coins`: alıcıdan geri alınan jeton/elmas. Alıcının kazancı, ajansın geliri ve o hediyenin komisyonları bu oranda geri alınır. Hediyenin kalanından fazlası reddedilir. |
+| `publisher_bonus` | Uygulamanın yayıncıya hediye dışında verdiği elmas. `kind`: `host_bonus` (haftalık yayıncı bonusu) ya da `assistant_share` (ajans asistanının, ajansın komisyonundan aldığı pay); `publisher_ref`: elması alan kişi; `diamonds`: elmas (pozitif tam sayı); `agency_ref`: hediyedeki gibi, elmasın geldiği ajans (`null`: yok; alan yoksa son eşitlemedeki ajans); `reversal: true`: uygulamanın geri aldığı kısım (yönetim geri aldı, haftanın hediyesi mağazada iade edildi, ajans komisyonu ters kaydedildi). "Yayıncı kazancı" (`publisher_earning`) satırı olarak elmas biriminde yazılır ve olay gününün **elmas ödeme karşılığıyla** (Panel ayarları › Jeton/elmas değeri › DIAMOND, "Ödeme/ekonomik maliyet karşılığı") paraya çevrilir. Sistem kuralı `UYG_YAYINCI_BONUSU` bu değerin tamamını yayıncıya yazar; ajansa ve BD'ye komisyon yoktur (hediye kuralları bu türü almaz). Geri alınan kısım aynı kuralla eksi yazılır. Böylece yayıncının bekleyen hakedişine ve hakedişine girer; bu elmasların uygulamada çekilmesi ("Uygulamada ödenen") kartı artık eksiye düşürmez. Ajans katkısında elmasın geldiği ajansın yayıncı payına girer; gelir değildir. O gün için elmas ödeme karşılığı tanımlı değilse olay reddedilir ve uygulama değer girildikten sonra yeniden gönderir (değeri olayın tarihinden önce başlatın). Uygulamanın geri aldığı kazanç panelde elle ters çevrilemez. |
+| `original_key` (`bonus_grant`) | Geri verilen oyun bahsi (`oyun_bahis_iadesi`): bahsin olayının (`coin_spend`, ya da `game` olayının girişi) anahtarı. Oyunun geliri, jetonu ve kullanım sayısı (Raporlar › Katalog) bu iadeyi düşer; iade kendi gününe yazılır. Bulunamayan, başka kullanıcının ya da bahsin kalanından büyük iade reddedilir. Alanı göndermeyen eski uygulamanın iadesi eskisi gibi yalnız bonus jeton olur, oyunun rakamlarını değiştirmez. |
+| `payout` | `idempotency_key`: `withdrawal-<id>` ya da `agency-payout-<id>`; `beneficiary_type`: `publisher` ya da `agency`; `party_ref`: yayıncının kullanıcı kimliği ya da ajansın uygulamadaki kimliği; `amount` + `currency`: gönderilen para; `diamonds`: karşılığı elmas (bilgi). Ödeme olarak kaydedilir: "Gerçekleşen gider (ödenen)" ve "Ödenen komisyonlar" kartlarına girer, o tarafın bekleyen hakedişinden düşer, sonraki hakedişinde "Uygulamada ödenen" satırı olur. |
 
 **Davranış:**
 
@@ -124,6 +153,7 @@ Content-Type: application/json
 - **Hatalı olay diğerlerini durdurmaz.** Her olay için ayrı sonuç döner: `created`, `duplicate` veya `error`.
 - **Bilinmeyen yayıncı id'si** "Eşleşmemiş" yayıncı olarak açılır ve uyarı üretir.
 - **Kapalı döneme ait gecikmiş olaylar** ilk açık güne kaydedilir. Geçmiş dönem sonuçları değişmez.
+- **Hakedişi hesaplanmış döneme geç gelen olayın** komisyonu kendi gününe yazılır ve o tarafın bir sonraki hakedişine "önceki dönemlerden" satırıyla girer; o zamana kadar bekleyen hakedişte görünür.
 
 ## Similar Club'ı yönetme
 
@@ -163,7 +193,8 @@ Hangi panel kullanıcısının hangi sayfayı kullanacağını bu panelin roller
 | `app.agency_ledger` | Uygulama › Ajans merkezi › Defter ve kurallar (kritik) | Süper yönetici, finans yöneticisi |
 | `app.sanctions` | Uygulama › Yaptırımlar (moderatör yetkisi) | Süper yönetici, operasyon yöneticisi, moderatör |
 | `app.sanctions_full` | Uygulama › Yaptırımlar (tam yetki: onay, ceza kademeleri, yaptırım yetkileri, cihaz riski) | Süper yönetici, operasyon yöneticisi |
-| `app.agency_staff` | Uygulama › Ajans personeli | Süper yönetici, operasyon yöneticisi |
+| `app.agency_staff` | Uygulama › Ajans personeli (listeler, personeli çıkarma, BD, puan, ihlal, itiraz, işler) | Süper yönetici, operasyon yöneticisi |
+| `app.agency_roles` | Uygulama › Ajans personeli › rol oluşturma ve merkez personeline rol verme (kritik: ödeme onayı, komisyon defteri gibi yetkiler verir) | Yalnız süper yönetici |
 | `app.economy` | Uygulama › Mağaza eşyaları | Süper yönetici, operasyon yöneticisi |
 | `app.jeton` | Uygulama › Jeton Noktası | Süper yönetici, finans yöneticisi |
 
@@ -177,7 +208,10 @@ deposunda `docs/KIMLIK_NUMARASI.md`.
 Panelden yapılan her işlem uygulamada tek bir hesaptan (Finance Control) yapılmış sayılır; kimin yaptığı iki tarafın
 denetim kaydında da yazar. Bunun bir sonucu: ajans ödemelerinde **iki kişili onay** açıksa, panelden onaylanan bir
 ödemenin "Ödendi" işaretini uygulamadaki Yönetim'den başka bir yönetici koymalıdır (uygulama onaylayanla ödeyeni
-aynı hesap sayar). Kendi talebine karar verememe gibi kurallar uygulamanın kendisinde kalır.
+aynı hesap sayar). Kendi talebine karar verememe gibi kurallar uygulamanın kendisinde kalır. Bunun için Panel
+kullanıcıları'nda her kişinin **kendi uygulama hesapları** yazılır; panel bunları her istekte uygulamaya bildirir
+(`X-Panel-User` içinde `appUsers`). Bu hesapların talebine o kişinin karar vermesini reddetmek uygulamanın işidir
+(uygulama deposunda `withdraw.mjs` ve `agency-admin.mjs`; o taraf bu alanı okuyana kadar kural panelden işlemez).
 
 Uygulamada kalanlar: **Yaptırımlar** (kanıt, onay, itiraz, cihaz engeli, personelin yaptırım yetkileri), ajans
 merkezinin **personel rolleri ve yetkileri**, BD atama, operasyon puanı, ihlal ve itirazlar, arka plan işleri,
@@ -254,11 +288,32 @@ Veri büyüdüğünde PostgreSQL'e geçmek mümkündür. Bunun için `db.ts` ve 
 
 - Orijinal payların iade oranı kadarı, ayrı ters kayıtla geri alınır.
 - Kümülatif geri alma orijinal tutarı geçemez.
+- Vergi iade oranında geri alınır. Kanalın satıştaki kesintisi (yüzde + sabit) de, kanal iadede kesintiyi geri veriyorsa (Google Play, App Store) iade oranında geri döner; son iade kalanını alır. Kesinti sürümünde "İadede kanal kesintisi geri döner mi?" boşsa mağaza türündeki kanalda evet, diğerlerinde hayırdır. İade ücreti ayrıca yazılır. Önceden yazılmış iade satırları değişmez.
+- Jeton: uygulama `coins_recovered` gönderirse o kadar jeton düşülür, göndermezse paketin jetonu iade oranında.
 
 **Hakediş:**
 
-- Hakediş şu kalemlerden oluşur: dönem komisyonları (kural bazında, dönem sonu kuruyla), dönemsel kurallar (hedef, kademe, prim, kesinti), sözleşme maaşı (sözleşme dönemin ortasında başlarsa gün bazında oranlanır) ve minimum garanti tamamlaması.
-- Bunlara dönem düzeltmeleri ve önceki dönemden devreden negatif bakiye eklenir.
+- Hakediş şu kalemlerden oluşur: dönem komisyonları (kural bazında, dönem sonu kuruyla), dönemsel kurallar (hedef, kademe, prim, kesinti), sözleşme maaşı ve minimum garanti tamamlaması.
+- Maaş ve garanti sözleşmenin ödeme takvimine göre gün gün hesaplanır: aylık tutarın her gün o ayın gün sayısına bölünmüş payı, haftalık tutarın yedide biri. Aylık maaşlı sözleşmenin 23–29 Kasım hakedişine 7/30'u girer (önceden her haftaya bütün ay yazılıyordu). Tam ay ve ay ortasında başlayan sözleşme eskisi gibidir. Garanti, dönemin kendi kazancıyla karşılaştırılır.
+- Bunlara dönem düzeltmeleri, uygulamada o tarafa yapılmış ödemeler ("Uygulamada ödenen", eksi) ve önceki dönemden devreden negatif bakiye eklenir.
+- Her hakediş aldığı komisyon kayıtlarını, düzeltmeleri ve uygulama ödemelerini kendine bağlar (`statement_items`). Bir kayıt yalnız bir hakedişte olur; iptal edilen hakedişin kayıtları serbest kalır. Bir hakediş, kendi döneminden önce olup henüz hiçbir hakedişe girmemiş kayıtları da "önceki dönemlerden" satırlarıyla alır (geç gelen olaylar). Bu değişiklikten önce hesaplanmış hakedişler kendi tarihlerindeki kayıtlarla bağlandı; tutarları değişmedi.
+- Aynı tarafın başka bir hakedişiyle tarihleri çakışan dönem hesaplanmaz (haftalık ve aylık hakediş yan yana aynı kazancı iki kez ödüyordu). Aynı dönemi yeniden hesaplamak serbesttir.
+
+**Bekleyen hakediş (ana panel):**
+
+- Taraf türü başına: hesaplanmış ya da onaylı hakedişlerin ödenmemiş kısmı + henüz hiçbir hakedişe girmemiş komisyon kayıtları (ajanssız "Eşleşmemiş" yayıncılar ve pasif taraflar dahil) − uygulamada yapılmış ama henüz hakedişe girmemiş ödemeler.
+- Sonraki hakedişe devredilmiş negatif hakediş bir daha düşülmez.
+- Rakamlar panelin komisyon kurallarına göredir. Uygulama ajansa kendi oranıyla elmas üzerinden öder; bu oran Raporlar › Ajans katkısı'nda "Uygulamadaki oran" olarak görünür. Uygulamada ödenen tutar panelin tahakkukundan fazlaysa kart eksi gösterir.
+
+**Kural yürürlüğü:** seçilen gün Türkiye saatiyle 00:00'da başlar (bugün seçilirse şimdiden). Gece 00:00–03:00 arasında "hemen" geriye dönük sayılmaz.
+
+**Servis maliyeti:** bir ayın bir kısmı için (ör. ay başından bugüne) sabit ücret gün oranıyla, kullanım bazlı ücret o günlerde kaydedilen kullanımla hesaplanır (ayın kotası ve kademeleri tarih sırasıyla tükenir). Fatura bütün ayındır, gün oranıyla bölünür. Ödenmiş olarak girilen fatura ödemesiyle birlikte kaydedilir.
+
+**Ay sonu nakit tahmini:** nakit + ay sonuna kadar hesaba geçecek kanal tahsilatı − ay sonuna kadar vadesi gelen onaylı hakediş, gider ve faturalar. Ay sonundan sonra geçecek mağaza parası tahmine girmez.
+
+**Katkı ve birim ekonomi:** ajans ve katalog katkısı, alınan hediyelerin jeton değeriyle (KDV ve mağaza kesintisi içinde, bedava jetonla gönderilenler dahil) hesaplanır; ekranlarda "brüt jeton değeriyle" yazar. Geri alınan hediye gelirden ve dönem hedeflerinden düşer. Oyunun geliri, uygulamanın gönderdiği oyun turlarının (`coin_spend`) jeton değeridir; bahsi söyleyen iadeler (`original_key`) gelirden, jetondan ve kullanım sayısından düşer. Aktif kullanıcı, jeton alan, harcayan ve hediye ya da arama kazancı alan farklı hesaplardır. Ödeme yapan: dönemde mağazadan alımı olan ve alımı tamamen iade edilmemiş kişi; Jeton Noktası toptan alıcıları ayrı sayılır ve ARPPU'ya girmez. Kazanım gideri, ilk alımı dönemde olan yeni ödeyenlere bölünür. Ses ve görüntü dakikaları uygulamanın gönderdiği servis adlarından (`oda_konusan_dk`, `oda_dinleyen_dk`, `sesli_gorusme_dk`, `goruntulu_gorusme_dk`) okunur.
+
+**Simülasyon:** komisyonlar, defterdeki gibi hediyeye giden jetonların brüt değeri (iade sonrası brüt satış × hediye oranı) üzerinden hesaplanır.
 
 **Gelir tablosu:**
 
@@ -280,9 +335,22 @@ Veri büyüdüğünde PostgreSQL'e geçmek mümkündür. Bunun için `db.ts` ve 
 
 **Kimlik doğrulama ve oturum:**
 
-- Parolalar scrypt ile saklanır. 5 hatalı denemede hesap 15 dakika kilitlenir.
-- İsteğe bağlı TOTP (2FA) vardır.
-- Oturum çerezi HttpOnly ve SameSite=Strict'tir. Gövde yalnız JSON kabul edilir.
+- Parolalar scrypt ile saklanır. Yanlış parola geldiği adrese göre sayılır: bir adresten aynı giriş adına 5 yanlış
+  deneme o adresi o ad için, 20 yanlış deneme (adlar ne olursa olsun) adresi 15 dakika durdurur. Var olan ve olmayan
+  giriş adı aynı cevabı alır; başka yerden deneyen biri gerçek kişiyi kilitleyemez. Adres, aynı makinedeki Caddy'nin
+  `X-Forwarded-For` başlığından okunur.
+- İki adımlı doğrulama (TOTP) **herkes için zorunludur**; kurmamış kişi ilk girişte yalnız kurulum ekranını görür
+  (yerel `FC_NO_LOGIN` modu hariç). Parola doğruyken 5 yanlış kod hesabı 15 dakika kilitler (parolayı bilen biri kod
+  deniyor demektir); her kod bir kez geçer. Yanlış kodlar, kilitler ve durdurulan adresler denetim kaydına yazılır.
+- Yönetici bir kişinin parolasını ya da iki adımlı doğrulamasını sıfırlayınca, ya da "Açık oturumlarını kapat" deyince,
+  o kişinin açık oturumları kapanır.
+- Oturum çerezi HttpOnly ve SameSite=Strict'tir. Değişiklik isteklerinin gövdesi tam olarak `application/json` olmalıdır;
+  başka siteden gelen istek (`Sec-Fetch-Site`, `Origin`) reddedilir. Oturumsuz isteğin gövdesi okunmaz; gövde en çok
+  1 MB'tır (giriş 16 KB, CSV ve olay aktarımı 10 MB).
+- Uygulamaya gönderilen bir değişikliğin cevabı gelmezse panel "işlem yapılmış olabilir" der (504) ve denemeyi denetim
+  kaydına yazar. Para formları aynı işlemi yeniden gönderirken aynı `ref`'i kullanır, uygulama onu bir kez yapar.
+- `FC_NO_LOGIN=1` yalnız kendi bilgisayarınızda çalışır: `FC_COOKIE_SECURE=1` ile başlamaz, vekilden gelen isteği yönetici
+  saymaz.
 - CSP ve diğer güvenlik başlıkları gönderilir.
 
 **Yetki ve görev ayrılığı:**

@@ -112,8 +112,10 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/task-rewards', 'app.levels'],
   ['POST', '/api/admin/task-rewards', 'app.levels'],
   ['POST', '/api/admin/task-rewards/delete', 'app.levels'],
-  // Para çekme
+  // Para çekme: Ödemeye başla (locks the request before the bank transfer: the person can't cancel it any more),
+  // then Ödendi or Reddet.
   ['GET', '/api/admin/withdrawals', 'app.withdrawals'],
+  ['POST', '/api/admin/withdrawals/start', 'app.withdrawals'],
   ['POST', '/api/admin/withdrawals/decide', 'app.withdrawals'],
   // Yayıncı haftalık bonusu (the app's host-bonus.mjs): the weeks and their bonuses, a skipped week paid, a bonus taken back.
   ['GET', '/api/admin/host-bonus', 'app.host_bonus'],
@@ -303,11 +305,12 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/agency/periods/close', 'app.agency_ledger'],
   ['POST', '/api/admin/agency/settings', 'app.agency_ledger'],
   // Ajans merkezi's staff: roles and who holds them, BD assignment, operations score, violations and appeals, the
-  // background jobs run now
+  // background jobs run now. Making a role or giving a person the centre's powers (payout approval, the commission
+  // ledger: used in the app with that account's own session) is the Süper yönetici's alone (app.agency_roles).
   ['GET', '/api/admin/agency/roles', 'app.agency_staff'],
-  ['POST', '/api/admin/agency/roles', 'app.agency_staff'],
+  ['POST', '/api/admin/agency/roles', 'app.agency_roles'],
   ['GET', '/api/admin/agency/staff', 'app.agency_staff'],
-  ['POST', '/api/admin/agency/staff/set', 'app.agency_staff'],
+  ['POST', '/api/admin/agency/staff/set', 'app.agency_roles'],
   ['POST', '/api/admin/agency/staff/remove', 'app.agency_staff'],
   ['POST', '/api/admin/agency/bd', 'app.agency_staff'],
   ['POST', '/api/admin/agency/ops-score', 'app.agency_staff'],
@@ -378,7 +381,8 @@ function panelHeaders(ctx: Ctx, link: NonNullable<AppLink>) {
   const u = ctx.user!;
   // perms: this user's Uygulama permissions, for the app's rules that go finer than a page (sanctions.mjs permsOf).
   const perms = [...u.permissions].filter((p) => p.startsWith('app.')).sort();
-  const who = Buffer.from(JSON.stringify({ id: u.id, email: u.email, name: u.name, role: u.role_key, perms }), 'utf8').toString('base64url');
+  // appUsers: the person's own app accounts (Panel kullanıcıları), so the app can refuse a decision on their own request.
+  const who = Buffer.from(JSON.stringify({ id: u.id, email: u.email, name: u.name, role: u.role_key, perms, appUsers: u.app_accounts ?? [] }), 'utf8').toString('base64url');
   return { 'x-panel-key': link.key, 'x-panel-user': who };
 }
 
@@ -395,10 +399,25 @@ export function localFiles(v: unknown): unknown {
   return v;
 }
 
+/** Failures where the request never reached the app (nothing happened there). */
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EADDRNOTAVAIL']);
+function neverSent(e: any): boolean {
+  const codes: unknown[] = [];
+  for (let c = e?.cause; c; c = c.cause) codes.push(c.code, ...(Array.isArray(c.errors) ? c.errors.map((x: any) => x?.code) : []));
+  return codes.some((c) => typeof c === 'string' && NOT_SENT.has(c));
+}
+/**
+ * A change sent to the app whose answer was lost (a timeout, the connection dropped after the request went out): it may
+ * have been done. A money form sends the same ref again on a retry (web/intent-ref.js), so the app does it once.
+ */
+const unknown = () => new HttpError(504, 'Uygulamanın cevabı gelmedi: işlem yapılmış olabilir. Tekrar denemeden önce listeyi yenileyip bakın.', 'app_unknown');
+
 /** One call to the app's API as the signed-in panel user; its refusals come back with the app's own sentence. */
 export async function appCall(ctx: Ctx, link: AppLink, method: string, path: string, body?: unknown, { raw = false, timeoutMs = 30_000 } = {}): Promise<any> {
   if (!link) throw off();
+  const changes = method !== 'GET' && method !== 'HEAD';
   let res: Response;
+  let text: string;
   try {
     res = await fetch(link.url + path, {
       method,
@@ -406,10 +425,11 @@ export async function appCall(ctx: Ctx, link: AppLink, method: string, path: str
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
+    text = await res.text();
+  } catch (e) {
+    if (changes && !neverSent(e)) throw unknown();
     throw new HttpError(502, 'Uygulama sunucusuna ulaşılamıyor', 'app_unreachable');
   }
-  const text = await res.text();
   let data: any = {};
   try {
     data = text ? JSON.parse(text) : {};
@@ -417,7 +437,9 @@ export async function appCall(ctx: Ctx, link: AppLink, method: string, path: str
     data = { error: text.slice(0, 200) };
   }
   if (res.status === 401) throw new HttpError(502, 'Uygulama sunucusu panelin anahtarını kabul etmedi (PANEL_API_KEY ile FC_APP_API_KEY aynı olmalı)', 'app_key');
-  if (!res.ok) throw new HttpError(res.status, typeof data?.error === 'string' ? data.error : `Uygulama hatası (${res.status})`, 'app_error');
+  // The app's own code (account_banned, rate_changed, …) goes on in details.app_code, so a page can offer the next step.
+  if (!res.ok)
+    throw new HttpError(res.status, typeof data?.error === 'string' ? data.error : `Uygulama hatası (${res.status})`, 'app_error', typeof data?.code === 'string' ? { app_code: data.code } : undefined);
   return raw ? data : localFiles(data);
 }
 
@@ -472,11 +494,18 @@ export function appRoutes(r: Router<Ctx>, link: AppLink) {
     r.add(method, localPath(path), async (req, ctx) => {
       if (!perms.some((p) => can(ctx, p))) need(ctx, perms[0]);
       const query = method === 'GET' ? req.query.toString() : '';
-      const out = await appCall(ctx, link, method, `${path}${query ? `?${query}` : ''}`, method === 'GET' ? undefined : req.body);
       // A preview (Canlı ayarlar, a performance dry run: dryRun) or a calculation changes nothing: no row for it.
-      if (method !== 'GET' && !COMPUTE_ONLY.has(path) && (req.body as { dryRun?: unknown } | null)?.dryRun !== true) {
-        audit(ctx, `app${path.slice('/api/admin'.length).replace(/\//g, '.')}`, 'app', null, null, { method, path, body: req.body });
+      const logged = method !== 'GET' && !COMPUTE_ONLY.has(path) && (req.body as { dryRun?: unknown } | null)?.dryRun !== true;
+      const action = `app${path.slice('/api/admin'.length).replace(/\//g, '.')}`;
+      let out: unknown;
+      try {
+        out = await appCall(ctx, link, method, `${path}${query ? `?${query}` : ''}`, method === 'GET' ? undefined : req.body);
+      } catch (e) {
+        // Sent, but whether it was done is unknown: written down too, so the log shows the attempt.
+        if (logged && e instanceof HttpError && e.code === 'app_unknown') audit(ctx, action, 'app', null, null, { method, path, body: req.body, result: 'unknown' });
+        throw e;
       }
+      if (logged) audit(ctx, action, 'app', null, null, { method, path, body: req.body });
       return out;
     });
   }

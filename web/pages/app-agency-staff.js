@@ -2,7 +2,11 @@
 // API (server/app-admin.ts, permission app.agency_staff; the app's agency-admin.mjs checks and records each one):
 // who on the platform staff holds which centre role, the roles and their permissions (platform and agency ones), an
 // agency's BD, operations score and violation points, agencies' appeals, the network's background jobs run now.
-import { Button, Card, ID_HINT, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, html, num, post, toast, useApi, usePrompt, useState } from '../lib.js';
+// Making a role or giving a person a centre role (payout approval, the commission ledger: powers they then use in the
+// app with their own account) needs app.agency_roles, the Süper yönetici's alone; others see the lists.
+import { Button, Card, ID_HINT, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, html, num, post, toast, useApi, useApp, usePrompt, useState } from '../lib.js';
+
+const ROLES_NOTE = 'Rol oluşturmayı ve merkez personeline rol vermeyi yalnız Süper yönetici yapar: bu roller uygulamada ödeme onayı ve komisyon defteri yetkisi verir.';
 
 const Tag = ({ c, label }) => html`<span class=${`badge ${c}`}>${label}</span>`;
 const SCOPE = { platform: 'Merkez', agency: 'Ajans' };
@@ -33,6 +37,8 @@ export function AppAgencyStaff() {
 }
 
 function Staff() {
+  const { can } = useApp();
+  const grant = can('app.agency_roles');
   const staff = useApi('/api/app/agency/staff');
   const roles = useApi('/api/app/agency/roles');
   const [ask, prompt] = usePrompt();
@@ -57,7 +63,7 @@ function Staff() {
   };
   return html`<div style="margin-top:10px">
     ${prompt}
-    <div class="row" style="margin-bottom:8px"><${Button} kind="primary" disabled=${!platformRoles.length} onClick=${() => set(null)}>Personel ekle</${Button}></div>
+    ${grant ? html`<div class="row" style="margin-bottom:8px"><${Button} kind="primary" disabled=${!platformRoles.length} onClick=${() => set(null)}>Personel ekle</${Button}></div>` : html`<p class="muted">${ROLES_NOTE}</p>`}
     <${Loading} state=${staff}>${(x) => html`<${Table}
       empty="Ajans merkezinde personel yok"
       columns=${[
@@ -69,7 +75,7 @@ function Staff() {
           key: 'a',
           label: '',
           render: (s) => html`<span class="row gap">
-            <${Button} onClick=${() => set(s)}>Rol değiştir</${Button}>
+            ${grant && html`<${Button} onClick=${() => set(s)}>Rol değiştir</${Button}>`}
             <${Button} kind="ghost" onClick=${() => remove(s)}>Çıkar</${Button}>
           </span>`,
         },
@@ -80,11 +86,13 @@ function Staff() {
 }
 
 function Roles() {
+  const { can } = useApp();
+  const grant = can('app.agency_roles');
   const roles = useApi('/api/app/agency/roles');
   const [edit, setEdit] = useState(null);
   return html`<div style="margin-top:10px">
     <${Loading} state=${roles}>${(x) => html`
-      <div class="row" style="margin-bottom:8px"><${Button} kind="primary" onClick=${() => setEdit({ name: '', scope: 'platform', permissions: [] })}>Yeni rol</${Button}></div>
+      ${grant ? html`<div class="row" style="margin-bottom:8px"><${Button} kind="primary" onClick=${() => setEdit({ name: '', scope: 'platform', permissions: [] })}>Yeni rol</${Button}></div>` : html`<p class="muted">${ROLES_NOTE}</p>`}
       <${Table}
         empty="Rol yok"
         columns=${[
@@ -98,7 +106,7 @@ function Roles() {
               return html`<span class="muted" style="white-space:normal" title=${names.join('\n')}>${names.slice(0, 3).join(' · ') || '—'}${names.length > 3 ? ` · +${names.length - 3}` : ''}</span>`;
             },
           },
-          { key: 'a', label: '', render: (r) => !r.protected && !r.archived && html`<${Button} onClick=${() => setEdit(r)}>Düzenle</${Button}>` },
+          { key: 'a', label: '', render: (r) => grant && !r.protected && !r.archived && html`<${Button} onClick=${() => setEdit(r)}>Düzenle</${Button}>` },
         ]}
         rows=${x.roles}
       />

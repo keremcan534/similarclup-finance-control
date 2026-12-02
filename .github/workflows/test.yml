@@ -1,0 +1,24 @@
+name: Test
+
+# The panel's tests and type check on every pull request and every push. The app repo's deploy (server.yml) runs the
+# same before it puts the panel on the server; this shows a broken panel here first, before it is merged.
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npx tsc --noEmit

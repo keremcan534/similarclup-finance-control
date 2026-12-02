@@ -12,10 +12,12 @@ export const useApp = () => useContext(App);
 
 // ---- API -----------------------------------------------------------------------------
 export class ApiError extends Error {
-  constructor(message, status, details) {
+  constructor(message, status, details, code) {
     super(message);
     this.status = status;
     this.details = details;
+    // The panel's code (app_error, conflict, …); an app refusal's own code is in details.app_code.
+    this.code = code;
   }
 }
 let onUnauthorized = () => {};
@@ -36,7 +38,7 @@ export async function api(method, path, body) {
     data = text;
   }
   if (res.status === 401 && !path.endsWith('/auth/login')) onUnauthorized();
-  if (!res.ok) throw new ApiError(data?.error ?? `Hata ${res.status}`, res.status, data?.details);
+  if (!res.ok) throw new ApiError(data?.error ?? `Hata ${res.status}`, res.status, data?.details, data?.code);
   return data;
 }
 export const get = (p) => api('GET', p);

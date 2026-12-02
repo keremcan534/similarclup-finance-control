@@ -4,6 +4,7 @@
 // refund left for staff to look at. Jeton Noktası (app.jeton, critical): an account made a bank or back, selling a bank
 // its stock for a receipt.
 import { Button, Card, ID_HINT, Loading, Page, Table, Tabs, act, dateTimeTr, html, num, personOf, personText, post, toast, useApi, useApp, usePrompt, useState } from '../lib.js';
+import { intentRef } from '../intent-ref.js';
 
 const Tag = ({ c, label }) => html`<span class=${`badge ${c}`}>${label}</span>`;
 /** economy.mjs stateOf. */
@@ -12,8 +13,9 @@ const STATE = { live: ['ok', 'Kullanımda'], ended: ['muted', 'Süresi doldu'], 
 const KIND = { frame: 'Çerçeve', entry: 'Giriş efekti', ride: 'Binek', bubble: 'Sohbet balonu', specialId: 'Özel ID', wave: 'Ses dalgası', sticker: 'Çıkartma paketi', micfx: 'Mikrofon efekti', noble: 'Rütbe' };
 /** entitlements.source (020_economy.sql, 085_bag_rewards.sql); a reward's `origin` says which ("VIP 5", an event's title). */
 const SOURCE = { buy: 'Satın aldı', bridge: 'Satın aldı (eski uygulama)', migrate: 'Önceki sürümden', admin: 'Yönetim verdi', event: 'Etkinlik ödülü', task: 'Görev ödülü', level: 'Seviye ödülü' };
-/** A request id for the app's once-only rule (REF: 8–64 of [A-Za-z0-9_-]). */
-const ref = () => `fc${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+/** Request ids for the app's once-only rule: one per action, the same again on a retry after a lost answer. */
+const grantRef = intentRef('fc');
+const saleRef = intentRef('fc');
 /** What the app takes as someone's ID (lib.js personOf): an account id, or digits with an optional "ID". */
 const ACCOUNT = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(ID\s*:?\s*)?[\d\s.-]{1,20})$/i;
 
@@ -79,8 +81,8 @@ function Owned({ id, onBack }) {
     if (!v) return;
     const item = x.grantable.find((g) => g.sku === v.sku);
     const days = v.days === '' || v.days === undefined || item?.days === null ? undefined : Number(v.days);
-    const r = await act(() => post('/api/app/economy/grant', { userId: x.user.id, sku: v.sku, ...(days ? { days } : {}), reason: v.reason, ref: ref() }));
-    if (r) (toast(`${item?.name ?? v.sku} verildi`), data.reload());
+    const r = await act(() => post('/api/app/economy/grant', { userId: x.user.id, sku: v.sku, ...(days ? { days } : {}), reason: v.reason, ref: grantRef.for({ userId: x.user.id, sku: v.sku, days }) }));
+    if (r) (grantRef.done(), toast(`${item?.name ?? v.sku} verildi`), data.reload());
   };
   const revoke = async (e) => {
     const v = await ask(`Geri al: ${e.name}`, { text: 'Kişi eşyayı kullanamaz; ödediği jeton geri dönmez.', label: 'Neden' });
@@ -167,8 +169,8 @@ export function AppJeton() {
     const bank = await act(() => personOf(v.bank));
     if (!bank) return;
     if (!confirm(`${num(Number(v.coins))} jeton ${bank.name ? `${personText(bank)} Jeton Noktası'na` : "bu Jeton Noktası'na"} geçecek. Emin misin?`)) return;
-    const r = await act(() => post('/api/app/jeton/wholesale', { bank: bank.id, coins: Number(v.coins), paymentRef: v.paymentRef.trim(), note: v.note ?? '', ref: ref() }));
-    if (r) (setLast(r), toast(`${num(Number(v.coins))} jeton satıldı`));
+    const r = await act(() => post('/api/app/jeton/wholesale', { bank: bank.id, coins: Number(v.coins), paymentRef: v.paymentRef.trim(), note: v.note ?? '', ref: saleRef.for({ bank: bank.id, coins: Number(v.coins) }) }));
+    if (r) (saleRef.done(), setLast(r), toast(`${num(Number(v.coins))} jeton satıldı`));
   };
   return html`<${Page} title="Jeton Noktası" subtitle="Jeton Noktası hesapları ve onlara toptan jeton satışı. Her işlem uygulamada senin adınla kaydedilir; satış finans paneline de gelir.">
     ${prompt}

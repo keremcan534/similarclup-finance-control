@@ -9,6 +9,10 @@ const TABS = [
   ['catalog', 'Oyun ve hediye'],
 ];
 
+// Right after a tab change the previous tab's report is still the loaded data; it is not drawn with this tab's layout
+// (the P&L threw on the unit report's data and the page stopped drawing).
+const FITS = { pnl: (d) => !!d.revenue, agencies: (d) => Array.isArray(d.rows), bds: (d) => Array.isArray(d.rows), publishers: (d) => Array.isArray(d.rows), unit: (d) => 'active_users' in d, catalog: (d) => Array.isArray(d.items) };
+
 export function Reports({ query }) {
   const { can, meta, user } = useApp();
   const agencyUser = user.scope === 'agency';
@@ -23,42 +27,46 @@ export function Reports({ query }) {
     actions=${html`<${DateRange} value=${range} onChange=${setRange} />${can('reports.export') && html`<${Button} onClick=${() => downloadUrl(`/api/reports/${tab}${qs({ ...range, format: 'csv' })}`)}>CSV indir</${Button}>`}`}
   >
     <${Tabs} tabs=${tabs} value=${tab} onChange=${setTab} />
-    <${Loading} state=${s}>${(d) => {
+    <${Loading} state=${s.data && !FITS[tab](s.data) ? { ...s, data: null, loading: true } : s}>${(d) => {
       switch (tab) {
         case 'pnl':
           return html`<${Pnl} d=${d} />`;
         case 'agencies':
           return html`<${Table} columns=${[
             { key: 'name', label: 'Ajans' }, { key: 'publishers', label: 'Yayıncı', align: 'right' }, { key: 'active_publishers', label: 'Aktif', align: 'right' },
-            { key: 'revenue', label: 'Uygun gelir', money: cur }, { key: 'agency_commission', label: 'Ajans komisyonu', money: cur }, { key: 'publisher_share', label: 'Yayıncı payı', money: cur },
-            { key: 'bd_share', label: 'BD payı', money: cur }, { key: 'other_share', label: 'Diğer', money: cur }, { key: 'net_contribution', label: 'Net katkı', money: cur },
-          ]} rows=${d.rows} />${gaps(d.gaps)}`;
+            { key: 'revenue', label: 'Hediye değeri (brüt)', money: cur }, { key: 'agency_commission', label: 'Ajans komisyonu', money: cur }, { key: 'publisher_share', label: 'Yayıncı payı', money: cur },
+            { key: 'bd_share', label: 'BD payı', money: cur }, { key: 'other_share', label: 'Diğer', money: cur }, { key: 'net_contribution', label: 'Katkı (brüt jeton değeriyle)', money: cur },
+            { key: 'app_rate', label: 'Uygulamadaki oran', align: 'right', render: (r) => (r.app_rate === null || r.app_rate === undefined ? '—' : `%${num(r.app_rate * 100, 1)}`) },
+          ]} rows=${d.rows} /><p class="muted">Gelir, alınan hediyelerin jeton değeridir (1 jeton = Panel ayarlarındaki değer): KDV ve mağaza kesintisi içindedir, bedava jetonla (ilk alım hediyesi, ödül, çevirme) gönderilenler de sayılır. Bu yüzden katkı brüt jeton değeriyle hesaplanır, şirkete kalan net para değildir. Komisyonlar panelin kurallarından gelir; uygulamanın ajansa ödediği oran (elmas üzerinden) yanında gösterilir.</p>${gaps(d.gaps)}`;
         case 'bds':
         case 'publishers':
           return html`<${Table} columns=${[
-            ...(tab === 'publishers' ? [{ key: 'external_id', label: 'Similar Club id' }] : [{ key: 'code', label: 'Kod' }]),
+            ...(tab === 'publishers' ? [{ key: 'external_id', label: 'Similar Club id' }, { key: 'status', label: 'Durum', render: (r) => (r.status === 'unmapped' ? 'Ajanssız' : r.status === 'passive' ? 'Pasif' : 'Aktif') }] : [{ key: 'code', label: 'Kod' }]),
             { key: 'name', label: 'Ad' },
             { key: 'eligible_revenue', label: 'Uygun gelir', align: 'right', render: (r) => decMoney(r.eligible_revenue, r.currency) },
             { key: 'commission_total', label: 'Komisyon', align: 'right', render: (r) => decMoney(r.commission_total, r.currency) },
             ...(tab === 'bds' ? [{ key: 'agency_count', label: 'Ajans', align: 'right' }, { key: 'new_agencies', label: 'Yeni ajans', align: 'right' }, { key: 'active_publishers', label: 'Aktif yayıncı', align: 'right' }] : [{ key: 'gift_coins', label: 'Hediye jetonu', align: 'right', render: (r) => num(r.gift_coins) }, { key: 'call_minutes', label: 'Arama dk', align: 'right', render: (r) => num(r.call_minutes) }]),
             { key: 'total_minor', label: 'Dönem hakedişi', money: 'currency' },
-            { key: 'paid_minor', label: 'Ödenen', money: 'currency' },
-            { key: 'pending_minor', label: 'Bekleyen', money: 'currency' },
+            { key: 'paid_minor', label: 'Ödenen (dönemde, uygulama dahil)', money: 'currency' },
+            { key: 'pending_minor', label: 'Bekleyen (dönemin onaylı hakedişleri)', money: 'currency' },
           ]} rows=${d.rows} />`;
         case 'unit':
           return html`<div class="grid cols2"><${Card} title="Birim ekonomi"><dl class="kv">
             <dt>Aktif kullanıcı</dt><dd>${num(d.active_users)}</dd>
-            <dt>Ödeme yapan kullanıcı</dt><dd>${num(d.paying_users)} (${d.paying_ratio ?? '—'}%)</dd>
+            <dt>Ödeme yapan kullanıcı</dt><dd>${num(d.paying_users)} (${d.paying_ratio ?? '—'}%) · ilk kez ${num(d.new_paying_users)}</dd>
+            <dt>Jeton Noktası toptan alıcı</dt><dd>${num(d.wholesale_buyers)}</dd>
             <dt>Aktif kullanıcı başına net gelir</dt><dd>${dm(d.net_revenue_per_active_user)}</dd>
-            <dt>Ödeme yapan başına gelir (ARPPU)</dt><dd>${dm(d.arppu)}</dd>
+            <dt>Ödeme yapan başına gelir (ARPPU, toptan hariç)</dt><dd>${dm(d.arppu)}</dd>
             <dt>Aktif kullanıcı başına toplam maliyet</dt><dd>${dm(d.cost_per_active_user)}</dd>
             <dt>Aktif kullanıcı başına servis maliyeti</dt><dd>${dm(d.service_cost_per_active_user)}</dd>
             <dt>Sesli dakika / saatlik maliyet</dt><dd>${num(d.voice_minutes)} dk · ${dm(d.voice_cost_per_hour)}</dd>
+            <dt>· Sesli oda (konuşan + dinleyen)</dt><dd>${num(d.room_minutes)} dk · ${dm(d.room_cost_per_hour)}</dd>
+            <dt>· Bire bir sesli görüşme</dt><dd>${num(d.voice_call_minutes)} dk · ${dm(d.voice_call_cost_per_hour)}</dd>
             <dt>Görüntülü dakika / saatlik maliyet</dt><dd>${num(d.video_minutes)} dk · ${dm(d.video_cost_per_hour)}</dd>
             <dt>Kullanıcı kazanım gideri</dt><dd>${money(d.acquisition_cost, cur)} · yeni ödeyen başına ${dm(d.acquisition_cost_per_new_payer)}</dd>
-          </dl></${Card}><${Card} title="Yöntem"><p class="muted">Aktif kullanıcı: dönemde jeton hareketi olan farklı kullanıcı. Ödeme yapan: dönemde satın alma yapan. Saatlik ses/video maliyeti, ilgili kategorideki servis maliyetinin servis kullanım kayıtlarındaki dakikaya bölünmesidir (kayıt yoksa arama olaylarının dakikası kullanılır). Veri yoksa "—" gösterilir.</p>${gaps(d.gaps)}</${Card}></div>`;
+          </dl></${Card}><${Card} title="Yöntem"><p class="muted">Aktif kullanıcı: dönemde jeton alan, harcayan, hediye ya da arama kazancı alan farklı hesap. Ödeme yapan: dönemde mağazadan alım yapan ve alımı tamamen iade edilmemiş kişi; Jeton Noktası'nın toptan alımı ayrı sayılır, ARPPU'ya girmez. Yeni ödeyen: ilk alımı bu dönemde olan. Saatlik ses/video maliyeti, ilgili kategorideki servis maliyetinin uygulamanın gönderdiği dakikaya bölünmesidir (oda: konuşan + dinleyen; arama: sesli ve görüntülü görüşme; kayıt yoksa arama olaylarının dakikası kullanılır). Veri yoksa "—" gösterilir.</p>${gaps(d.gaps)}</${Card}></div>`;
         case 'catalog':
-          return html`<${Table} columns=${[{ key: 'name', label: 'Öğe' }, { key: 'kind', label: 'Tür' }, { key: 'uses', label: 'Kullanım', align: 'right' }, { key: 'revenue', label: 'Gelir', money: cur }, { key: 'commissions', label: 'Pay', money: cur }, { key: 'total', label: 'Maliyet', money: cur }, { key: 'net_contribution', label: 'Net', money: cur }]} rows=${d.items} />`;
+          return html`<${Table} columns=${[{ key: 'name', label: 'Öğe' }, { key: 'kind', label: 'Tür' }, { key: 'uses', label: 'Kullanım', align: 'right' }, { key: 'revenue', label: 'Gelir', money: cur }, { key: 'commissions', label: 'Pay', money: cur }, { key: 'total', label: 'Maliyet', money: cur }, { key: 'net_contribution', label: 'Katkı (brüt jeton değeriyle)', money: cur }]} rows=${d.items} />`;
       }
     }}</${Loading}>
   </${Page}>`;
@@ -96,17 +104,21 @@ function Pnl({ d }) {
     <${Card} title="Nakit akışı ve yükümlülükler">
       <div class="table-wrap"><table>
         ${L('Mevcut nakit', d.totals.cash ?? 0)}
-        ${L('Bekleyen kanal tahsilatı', d.pending_collections)}
+        ${L('Ay sonuna kadar gelecek kanal tahsilatı', d.pending_collections)}
         ${L('Onaylı ödenmemiş hakedişler', neg(d.obligations.approved_unpaid))}
         ${L('Vadesi gelen giderler', neg(d.obligations.expenses_due))}
         ${L('Vadesi gelen faturalar', neg(d.obligations.invoices_due))}
         ${L('Tahmini ay sonu nakit', d.totals.month_end_cash_forecast ?? 0, true)}
       </table></div>
       ${d.totals.cash === null && html`<div class="note warn">Nakit bakiyesi girilmediği için nakit tahmini hesaplanamaz.</div>`}
+      ${BigInt(d.pending_collections_after_month ?? 0) !== 0n && html`<p class="muted">Ay sonundan sonra gelecek kanal tahsilatı: ${money(d.pending_collections_after_month, c)} (tahmine katılmadı). Hesaplanmış ama onaylanmamış hakedişler ve hakedişe girmemiş tahakkuklar da tahmine katılmaz.</p>`}
       <h3>Hakedişe henüz girmemiş tahakkuklar</h3>
       <dl class="kv">${Object.entries(d.obligations.unstated_commissions).map(([k, v]) => html`<dt>${({ agency: 'Ajans', bd: 'BD', publisher: 'Yayıncı' })[k]}</dt><dd>${money(v, c)}</dd>`)}</dl>
+      ${Object.values(d.obligations.app_payouts_unstated ?? {}).some((v) => BigInt(v) !== 0n) && html`<h3>Uygulamada ödenen, hakedişe girmemiş</h3>
+      <dl class="kv">${Object.entries(d.obligations.app_payouts_unstated).filter(([, v]) => BigInt(v) !== 0n).map(([k, v]) => html`<dt>${({ agency: 'Ajans', bd: 'BD', publisher: 'Yayıncı' })[k]}</dt><dd>${money(v, c)}</dd>`)}</dl>`}
       <h3>Dönemde gerçekleşen çıkışlar</h3>
-      <dl class="kv"><dt>Hakediş ödemeleri</dt><dd>${money(d.totals.commissions_paid, c)}</dd><dt>Toplam ödenen</dt><dd>${money(d.totals.expense_paid, c)}</dd></dl>
+      <dl class="kv"><dt>Hakediş ve uygulama ödemeleri</dt><dd>${money(d.totals.commissions_paid, c)}</dd><dt>Toplam ödenen</dt><dd>${money(d.totals.expense_paid, c)}</dd></dl>
+      <p class="muted">İşletme sonucu tahakkuk esaslıdır: yayıncı ve ajans maliyeti panelin komisyon kurallarından gelir, uygulamada yapılan ödeme ayrıca gider yazılmaz.</p>
     </${Card}>
   </div>`;
 }
