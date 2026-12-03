@@ -615,7 +615,7 @@ function SettingEditor({ s, onClose, onSave }) {
     </tbody></table>
     <p class="note">Paketin kendi jetonu ve fiyatı Google Play'deki ürüne bağlı, burada değişmez. Ek jeton ve ilk alım hediyesi en çok paketin kendi jetonu kadar olabilir. Gizlemek için "Gizli paketler" ayarını kullanın.</p>`;
   else if (s.type === 'tiers')
-    input = html`<label class="field inline"><span>Bonus açık (kapalıyken biten hafta ödenmez; Yayıncı haftalık bonusu sayfasından sonradan ödenebilir)</span><input type="checkbox" checked=${tiersOn} onChange=${(e) => setTiersOn(e.target.checked)} /></label>
+    input = html`${b.min ? html`<p class="muted">Haftalık alt sınır: bonus için en az ${num(b.min)} elmas kazanılmalı; daha düşük barem kaydedilemez.</p>` : ''}<label class="field inline"><span>Bonus açık (kapalıyken biten hafta ödenmez; Yayıncı haftalık bonusu sayfasından sonradan ödenebilir)</span><input type="checkbox" checked=${tiersOn} onChange=${(e) => setTiersOn(e.target.checked)} /></label>
     <table class="table dense"><thead><tr><th>#</th><th>Haftalık kazanç (elmas, en az)</th><th>Bonus (elmas)</th><th>Aralık</th><th></th></tr></thead><tbody>
       ${tiers.map(
         (t, i) => html`<tr key=${i}>
