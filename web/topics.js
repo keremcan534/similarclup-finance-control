@@ -44,7 +44,7 @@ export const TOPICS = [
     group('Aile', [page('app-families', 'Aileler', 'Aileleri bulun, yönetin, inceleyin.'), set('aile'), set('aile-yetki'), set('aile-asistan'), set('aile-guvenlik')]),
     group('Aile büyümesi', [set('aile-gelisim'), set('aile-gorev'), set('aile-rekabet'), set('aile-eko')]),
     group('İlişki', [page('app-relationships', 'İlişkiler', 'Çiftler, teklifler ve incelemeler.'), set('iliski'), set('iliski-yarisma')]),
-    group('Bağlar', [page('app-bonds', 'Bağ işaretleri', 'Bağların seviye seviye resimleri.'), set('baglar')]),
+    group('Bağlar', [page('app-bond-list', 'Bağlar', 'Kim kiminle bağlı; puan düzeltin, bağı bitirin.'), page('app-bonds', 'Bağ işaretleri', 'Bağların seviye seviye resimleri.'), set('baglar')]),
   ]),
   topic('msg', 'Topluluk', '💬', 'Mesaj ve arama', 'Mesaj ve arama ücretleri, otomatik mesajlar.', [
     group('Ücretler', [set('arama')]),

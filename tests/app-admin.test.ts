@@ -1223,6 +1223,26 @@ test('Özel albüm: Kullanıcılar yetkisiyle görülür ve fotoğraf kaldırıl
   assert.equal(no.json.error, 'Fotoğraf bulunamadı');
 });
 
+test('Bağlar: Kullanıcılar yetkisiyle; puan ve bitirme uygulamaya aynen gider, kaydı düşer; finans yöneticisi göremez', async () => {
+  env.as('operations_manager', 'ops-bag@test.local');
+  env.as('finance_manager', 'fin-bag@test.local');
+  const ops = await loginAs('ops-bag@test.local');
+  const fin = await loginAs('fin-bag@test.local');
+  const r = await call('GET', '/api/app/bonds?status=active&offset=0&kind=kanka&q=384920175562', undefined, ops);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.path, '/api/admin/bonds?status=active&offset=0&kind=kanka&q=384920175562');
+  assert.equal((await call('GET', '/api/app/bonds/stats', undefined, ops)).status, 200);
+  for (const [what, body] of [['score', { id: 7, amount: -5, reason: 'Destek talebi' }], ['end', { id: 7, reason: 'Kural ihlali' }]] as const) {
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === 'POST' && p === `/api/admin/bonds/${what}`)?.[2], 'app.users');
+    assert.equal((await call('POST', `/api/app/bonds/${what}`, body, ops)).status, 200);
+    assert.equal(seen.at(-1)!.path, `/api/admin/bonds/${what}`);
+    assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+    assert.ok(env.db.get(`SELECT 1 FROM audit_logs WHERE action = 'app.bonds.${what}'`));
+    assert.equal((await call('POST', `/api/app/bonds/${what}`, body, fin)).status, 403);
+  }
+  for (const p of ['', '/stats']) assert.equal((await call('GET', `/api/app/bonds${p}`, undefined, fin)).status, 403);
+});
+
 test('İlişkiler: Kullanıcılar yetkisiyle okunur; arama ve sayfa uygulamaya aynen gider; finans yöneticisi göremez', async () => {
   for (const [method, path] of [['GET', '/api/admin/relationships'], ['GET', '/api/admin/relationships/stats']]) {
     assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
