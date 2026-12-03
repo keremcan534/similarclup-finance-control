@@ -30,6 +30,7 @@ import { AppAgencyStaff } from './pages/app-agency-staff.js';
 import { AppEconomy, AppJeton } from './pages/app-economy.js';
 import { AppSanctions } from './pages/app-sanctions.js';
 import { AppVerify } from './pages/app-verify.js';
+import { AppBondList } from './pages/app-bond-list.js';
 import { AppBonds } from './pages/app-bond-looks.js';
 import { AppJetonLoad } from './pages/app-jeton-load.js';
 import { AppHostBonus } from './pages/app-host-bonus.js';
@@ -57,7 +58,8 @@ export const PAGES = [
   ['app-emojis', 'Emojiler', 'app.emojis', AppEmojis, 'emoji çıkartma sticker paket lottie'],
   ['app-shop', 'Mağaza', 'app.shop', AppShop, 'mağaza çerçeve giriş efekti ejderha video svga isim plakası fiyat satış'],
   ['app-economy', 'Mağaza eşyaları (kişiye)', 'app.economy', AppEconomy, 'mağaza eşya çerçeve vip giriş efekti binek balon ver geri al kişi'],
-  ['app-bonds', 'Bağlar', 'app.gifts', AppBonds, 'bağ ilişki çift kardeş seviye ikon svga resim hareketli işaret koltuk'],
+  ['app-bond-list', 'Bağlar', 'app.users', AppBondList, 'bağ kardeş bacı ağabey abla yenge enişte kanka puan seviye düzelt bitir kayıt'],
+  ['app-bonds', 'Bağ işaretleri', 'app.gifts', AppBonds, 'bağ ilişki çift kardeş seviye ikon svga resim hareketli işaret koltuk'],
   ['app-rocket', 'Oda roketi', 'app.rocket', AppRocket, 'roket oda hediye seviye hedef ödül kalkış çekiliş jeton'],
   ['app-dance', 'Dans Pisti', 'app.dance', AppDance, 'dans pisti müzik şarkı hazır parça tempo bpm hız vuruş jöle karakter oda telif hak mp3'],
   ['app-games', 'API oyunları', 'app.games', AppGames, 'oyun oyunlar api sağlayıcı provider cüzdan wallet anahtar secret bahis kazanç oyun jetonu şans bulmaca rapor'],

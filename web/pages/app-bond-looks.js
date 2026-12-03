@@ -6,7 +6,7 @@
 // turns into both, as Mağaza's frames), how big it is drawn, and a preview between two sample seats. The rules are in
 // web/bond-looks.js.
 import { Badge, Button, Loading, Modal, Page, Table, act, dateTimeTr, html, post, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
-import { LIMITS, SIZES, designedCount, levelRows, saveBody, showsText, sizeText } from '../bond-looks.js';
+import { LIMITS, SIZES, designedCount, levelRows, ownMark, saveBody, showsText, sizeText } from '../bond-looks.js';
 import { upload } from './app-gifts.js';
 import { sizeOf, stillOf, webpFlags } from './app-shop.js';
 
@@ -18,13 +18,13 @@ const MARK = 30;
 /** A design's picture as this panel shows it (the moving one when there is one). */
 const shown = (x) => x?.motion?.url ?? x?.art?.url ?? null;
 
-/** Two sample seats with the mark between them, as the app draws it (`src` null: a plain ring for the app's own). */
+/** Two sample seats with the mark between them, as the app draws it (`src` null: nothing yet). */
 function SeatsPreview({ src, size = 1, dark = true }) {
   const side = Math.round(MARK * size);
   return html`<div style=${`display:flex;align-items:center;justify-content:center;gap:${MARK + 6}px;padding:22px 14px;border-radius:12px;background:${dark ? '#1d0f24' : '#f6eef6'};position:relative`}>
     <img src=${SAMPLE_PHOTO} alt="" style=${`width:${SEAT}px;height:${SEAT}px;border-radius:50%`} />
     <div style=${`position:absolute;left:50%;top:50%;width:${side}px;height:${side}px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center`}>
-      ${src ? html`<img src=${src} alt="" style="width:100%;height:100%;object-fit:contain" />` : html`<div style=${`width:${MARK}px;height:${MARK}px;border-radius:50%;border:3px solid #ff5fa2;background:#2a1631`}></div>`}
+      ${src && html`<img src=${src} alt="" style="width:100%;height:100%;object-fit:contain" />`}
     </div>
     <img src=${SAMPLE_PHOTO} alt="" style=${`width:${SEAT}px;height:${SEAT}px;border-radius:50%`} />
   </div>`;
@@ -47,9 +47,9 @@ export function BondLooks({ state }) {
     const rows = levelRows(d.looks, kind, d.kinds.find((k) => k.kind === kind)?.levels ?? d.levels);
     const label = d.kinds.find((k) => k.kind === kind)?.label ?? kind;
     return html`
-      <p class="muted">Bağlı iki kişi mikrofonda yan yana oturunca aralarında ve profilin Bağlar satırında görünen işaret. Her bağ türü için seviye seviye tasarım yükleyin: bir seviyeye yüklenen tasarım, kendi tasarımı olan bir üst seviyeye kadar devam eder. Hiç tasarım yoksa uygulama kendi işaretini çizer (türün resmi, beş seviyede bir değişen halka). Değişiklik uygulama güncellemesi olmadan telefonlara gider.</p>
-      ${kind === 'kalp' && html`<p class="note">İlişki'nin <b>Kalp Seviyesi</b> kalpleri: profilde iki fotoğrafın ortasında, İlişki Merkezi'nde ve seviye atlamada görünür. Yüklenmeyen seviyede uygulama kendi çizdiği kalbi gösterir (her seviyenin kendi rengi ve süsü). Şeffaf, kare PNG ya da hareketli WebP; SVGA çevrilir. Seviye numarası resme yazılmaz, uygulama ekler.</p>`}
-      <p class="muted">Hareketli hali varsa telefon onu, yoksa durağan resmi çizer. SVGA yüklerseniz uygulamanın sunucusu ondan ikisini de yapar. Bu tasarımları yalnız yeni APK çizer; eski APK'lar kendi işaretini göstermeye devam eder.</p>
+      <p class="muted">Yüklenen tasarım bir sonraki tasarıma kadar sürer; tasarım yoksa uygulamanın kendi simgesi çizilir.</p>
+      ${kind === 'kalp' && html`<p class="note">Kalpler ilişkisi olan çiftlerde görünür. Seviye numarasını uygulama yazar, resme eklemeyin.</p>`}
+      <p class="muted">Hareketli hali varsa telefon onu oynatır. SVGA kendiliğinden çevrilir. Eski APK'lar kendi işaretini gösterir.</p>
       ${!d.storage && html`<p class="note warn">Uygulamanın dosya deposu ayarlı değil: resim yüklenemez.</p>`}
       <div class="row gap wrap" style="margin:10px 0">
         ${d.kinds.map((k) => html`<button class=${`chip ${kind === k.kind ? 'on' : ''}`} onClick=${() => setKind(k.kind)}>${k.label}${count[k.kind] ? ` (${count[k.kind]})` : ''}</button>`)}
@@ -62,10 +62,10 @@ export function BondLooks({ state }) {
             key: 'shows',
             label: 'Görünen',
             render: (r) => html`<div class="row gap" style="align-items:center">
-              <div style="width:44px;height:44px;border-radius:10px;background:#1d0f24;display:flex;align-items:center;justify-content:center;opacity:${r.own ? 1 : 0.55}">
-                ${shown(r.shows) ? html`<img src=${shown(r.shows)} alt="" style="width:40px;height:40px;object-fit:contain" />` : html`<div style="width:22px;height:22px;border-radius:50%;border:2px solid #ff5fa2"></div>`}
+              <div style="width:44px;height:44px;border-radius:10px;background:#1d0f24;display:flex;align-items:center;justify-content:center;opacity:${r.own || !r.shows ? 1 : 0.55}">
+                <img src=${shown(r.shows) ?? ownMark(kind, r.level)} alt="" style="width:40px;height:40px;object-fit:contain" />
               </div>
-              <div class="cell-wrap" style="max-width:260px">${showsText(r)}${r.own?.updatedAt ? html`<br /><small class="muted">${dateTimeTr(r.own.updatedAt)}</small>` : ''}</div>
+              <div class="cell-wrap" style="max-width:260px">${showsText(r, kind)}${r.own?.updatedAt ? html`<br /><small class="muted">${dateTimeTr(r.own.updatedAt)}</small>` : ''}</div>
             </div>`,
           },
           {
@@ -195,9 +195,9 @@ function LookEditor({ kind, label, level, own, from, limits, svga, onClose, onSa
       </div>
       <div>
         <div class="muted" style="font-size:12px;margin-bottom:6px">Önizleme (odada iki koltuk arası)</div>
-        <${SeatsPreview} src=${motionShown ?? artShown} size=${size} />
+        <${SeatsPreview} src=${motionShown ?? artShown ?? ownMark(kind, level)} size=${motionShown || artShown ? size : 1} />
         <div style="height:8px"></div>
-        <${SeatsPreview} src=${motionShown ?? artShown} size=${size} dark=${false} />
+        <${SeatsPreview} src=${motionShown ?? artShown ?? ownMark(kind, level)} size=${motionShown || artShown ? size : 1} dark=${false} />
       </div>
     </div>
     ${busy && html`<p class="note">${busy}</p>`}
@@ -215,7 +215,7 @@ function LookEditor({ kind, label, level, own, from, limits, svga, onClose, onSa
 export function AppBonds() {
   const { meta } = useApp();
   const state = useApi(meta.app_link ? '/api/app/bond-looks' : null);
-  return html`<${Page} title="Bağlar" subtitle="Her bağ türünün (Çift, Kardeş, …) seviye seviye işareti: ikon, resim, hareketli resim ve SVGA. İki kişi yan yana mikrofonda otururken ve profildeki Bağlar satırında görünür.">
+  return html`<${Page} title="Bağ işaretleri" subtitle="Bağlı iki kişinin arasında görünen simge, seviye seviye.">
     ${!meta.app_link ? html`<div class="empty">Uygulama bağlantısı ayarlı değil.</div>` : html`<${BondLooks} state=${state} />`}
   </${Page}>`;
 }

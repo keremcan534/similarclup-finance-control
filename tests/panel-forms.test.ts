@@ -4,6 +4,7 @@
 // app's server checks (its global-gifts.mjs, profile-mark-rules.mjs, mark-kinds.mjs), so a save the page lets through
 // isn't refused there for a reason the page could have said, and the body sent is what the app reads.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 
 const gift: any = await import(new URL('../web/gift-fields.js', import.meta.url).href);
@@ -394,7 +395,9 @@ test('Bağ işaretleri: tasarımı olmayan seviye bir alttakini gösterir; kayde
   assert.equal(bondLooks.showsText(rows[2]), 'Bu seviyenin kendi tasarımı');
   assert.equal(bondLooks.showsText(rows[8]), 'Lv3 tasarımı devam ediyor');
   assert.equal(rows[19].from, 10);
-  assert.equal(bondLooks.showsText(bondLooks.levelRows([], 'abla', 20)[15]), 'Uygulamanın kendi işareti (Elmas halka ve yıldız)');
+  assert.equal(bondLooks.showsText(bondLooks.levelRows([], 'abla', 20)[15], 'abla'), 'Uygulamanın kendi simgesi (8/10)');
+  // The app's own picture of every kind and level is in the panel.
+  for (const kind of [...bondLooks.EMBLEM_KINDS, 'cift', 'kalp']) for (let lv = 1; lv <= 20; lv++) assert.ok(existsSync(new URL(`../web${bondLooks.ownMark(kind, lv)}`, import.meta.url)), `${kind} Lv${lv}`);
   assert.deepEqual(bondLooks.designedCount(looks), { cift: 2, kanka: 1 });
   const was = looks[0];
   assert.equal(bondLooks.saveBody('cift', 3, was, { art: 'a3', motion: null, size: 1.5 }), null, 'değişiklik yok');

@@ -249,6 +249,12 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/intro-screens/toggle', 'app.notices'],
   ['POST', '/api/admin/intro-screens/remove', 'app.notices'],
   ['GET', '/api/admin/intro-screens/stats', 'app.notices'],
+  // Bağlar (the app's bond-admin.mjs): the other bonds by the 12-digit ID, their numbers, a points correction and ending
+  // one, each with its reason (the app audits them too).
+  ['GET', '/api/admin/bonds', 'app.users'],
+  ['GET', '/api/admin/bonds/stats', 'app.users'],
+  ['POST', '/api/admin/bonds/score', 'app.users'],
+  ['POST', '/api/admin/bonds/end', 'app.users'],
   // İlişki (the app's relationships.mjs): the relationships by the 12-digit ID and the numbers; people's data, so the
   // staff who look into accounts.
   ['GET', '/api/admin/relationships', 'app.users'],

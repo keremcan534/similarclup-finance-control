@@ -2,7 +2,8 @@
 // read them. The app's bond-looks.mjs keeps, for each bond kind (Çift, Kardeş, …), the levels staff designed: a still
 // picture and/or a moving one, and how big it is drawn (GET /api/admin/bond-looks → { kinds, levels, looks, limits,
 // storage, svga }). A level without its own design shows the nearest lower one's; below the kind's first design the
-// app draws its own mark (the kind's picture in a ring that changes every five levels).
+// app draws its own mark (ten emblems a kind, a new one every two levels; Çift: its picture in a ring that changes every
+// five levels; Kalp Seviyesi: its ten hearts). web/img/bag has them, as the app's assets/bonds and assets/hearts do.
 
 /** How big a design may be drawn next to the app's own mark (the app takes 1–3). */
 export const SIZES = [
@@ -19,6 +20,15 @@ export const LIMITS = { artBytes: 4 * 1024 * 1024, artPxMin: 64, artPxMax: 1024,
 
 /** The app's own ring for a level (bond-rules.mjs tierOf: every five levels). */
 export const OWN_RINGS = ['İnce halka', 'Renkli parlayan halka', 'Altın halka', 'Elmas halka ve yıldız'];
+/** The kinds with emblems of their own (cix app/src/components/bond-art.ts). */
+export const EMBLEM_KINDS = ['kardes', 'baci', 'agabey', 'abla', 'yenge', 'enishte', 'kanka'];
+/** The app's emblem of a level, 1 to 10 (cix lib/bond-link bondStage). */
+export const ownStage = (level) => Math.min(10, Math.max(1, Math.ceil(level / 2)));
+/** The app's own picture of `kind` at `level`. */
+export function ownMark(kind, level) {
+  if (EMBLEM_KINDS.includes(kind)) return `/img/bag/${kind}-${ownStage(level)}.webp`;
+  return kind === 'kalp' ? `/img/bag/kalp-${Math.min(10, Math.max(1, level))}.webp` : '/img/bag/cift.webp';
+}
 export const ownRing = (level) => OWN_RINGS[Math.min(3, Math.max(0, Math.ceil(level / 5) - 1))];
 
 /** `looks` of one kind by level: level → design. */
@@ -45,10 +55,11 @@ export function levelRows(looks, kind, levels = 20) {
 }
 
 /** A row's "what shows" in words. */
-export function showsText(r) {
+export function showsText(r, kind = 'cift') {
   if (r.own) return 'Bu seviyenin kendi tasarımı';
   if (r.shows) return `Lv${r.from} tasarımı devam ediyor`;
-  return `Uygulamanın kendi işareti (${ownRing(r.level)})`;
+  if (EMBLEM_KINDS.includes(kind)) return `Uygulamanın kendi simgesi (${ownStage(r.level)}/10)`;
+  return kind === 'kalp' ? 'Uygulamanın kendi kalbi' : `Uygulamanın kendi işareti (${ownRing(r.level)})`;
 }
 
 /** How many levels of each kind have a design of their own: kind → n. */
