@@ -11,7 +11,7 @@ const ending = (name) => (/\.([A-Za-z0-9]{1,8})$/.exec(name ?? '')?.[1] ?? '').t
 const PACK_TR = { name: 'ad', price: 'fiyat', minVip: 'VIP', enabled: 'rafta / kapalı', soon: 'Yakında' };
 const STICKER_TR = { pack: 'paket', name: 'ad', emoji: 'emoji', enabled: 'rafta / kapalı', art: 'resim' };
 const listOf = (fields, tr) => (fields ?? []).map((f) => tr[f] ?? f).join(', ');
-/** Stickers shown in a closed pack's card. */
+/** Stickers shown in a closed pack's card (a Sahne pack is never closed). */
 const PEEK = 12;
 
 /** What a picked picture is uploaded as (the app's stickerart kind), or null. */
@@ -119,7 +119,9 @@ export function AppEmojis() {
         const matching = packHit ? p.stickers : p.stickers.filter((s) => hit(s.name, s.emoji, s.id));
         if (w && !packHit && !matching.length) return '';
         if (kind && (kind === 'stage') !== !!p.stage) return '';
-        const shown = w ? matching : open.has(p.id) ? p.stickers : p.stickers.slice(0, PEEK);
+        // Sahne is always whole: what the app shows on a mic is what is seen here.
+        const cut = !p.stage && p.stickers.length > PEEK;
+        const shown = w ? matching : open.has(p.id) || !cut ? p.stickers : p.stickers.slice(0, PEEK);
         const dragPack = edit ? drag('packs', d.packs.map((x) => x.id), p.id) : {};
         return html`<${Card}
           key=${p.id}
@@ -164,8 +166,8 @@ export function AppEmojis() {
               },
             )}
           </div>
-          ${!w && (p.stickers.length > PEEK || (edit && p.stickers.length > 1))
-            ? html`<${Button} kind="ghost" onClick=${() => fold(p.id)}>${open.has(p.id) ? 'Kapat' : p.stickers.length > PEEK ? `Hepsini göster (${p.stickers.length})` : 'Sırala'}</${Button}>`
+          ${!w && (cut || (edit && p.stickers.length > 1))
+            ? html`<${Button} kind="ghost" onClick=${() => fold(p.id)}>${open.has(p.id) ? (cut ? 'Kapat' : 'Sıralamayı bitir') : cut ? `${p.stickers.length - PEEK} çıkartma daha var: hepsini göster` : 'Sırala'}</${Button}>`
             : ''}
         </${Card}>`;
       })}`}</${Loading}>
