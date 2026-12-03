@@ -1,6 +1,6 @@
 // İlişkiler (the owners' "Master Relationship System v1.0", 29 Nov 2026; cix docs/ILISKI_SISTEMI_PLAN.md): the app's
 // relationships (a Çift bond with its two partners, cix server/api/relationships.mjs) to look into. People by their
-// 12-digit ID, never the server's ids. The numbers (proposal hours, ages, …) are Canlı ayarlar › İlişki; the proposal
+// 12-digit ID, never the server's ids. The numbers (proposal hours, ages, …) are Aile ve ilişki › İlişki kuralları; the proposal
 // gifts are marked in Hediyeler ("İlişki teklifinde kullanılır"). Faz 2: each relationship's Kalp Seviyesi and İlişki
 // Deneyimi (İDP), the level distribution, and a correction of a couple's İDP with its reason (spec §28: audited on both
 // sides). The hearts' pictures are designed in Hediyeler › Bağ işaretleri › Kalp Seviyesi. Faz 3: Çift Sıralaması to
@@ -39,7 +39,7 @@ export function AppRelationships() {
   return html`<${Page}
     title="İlişkiler"
     subtitle="Uygulamadaki ilişkiler: kim kiminle, ne zamandan beri, nasıl başladı ve nasıl bitti. Kişiler uygulamadaki 12 haneli ID ile görünür."
-    actions=${html`<a class="btn secondary" href="#/app-settings-iliski">İlişki ayarları</a><a class="btn secondary" href="#/app-gifts">Teklif hediyeleri</a>`}
+    actions=${html`<a class="btn secondary" href="#/ayar/iliski">İlişki ayarları</a><a class="btn secondary" href="#/app-gifts">Teklif hediyeleri</a>`}
   >
     <${Loading} state=${stats}>${(d) => html`<div class="kpis">
       <${Kpi} label="Aktif ilişki" value=${num(d.stats.active)} sub=${`bu hafta +${num(d.stats.newWeek)}`} />
@@ -57,7 +57,7 @@ export function AppRelationships() {
       ${d.stats.tasksToday !== undefined && html`<${Kpi} label="Bugün biten ortak görev" value=${num(d.stats.tasksToday)} sub=${`${num(d.stats.taskCouples)} çift · bu hafta ${num(d.stats.tasksWeek)}`} />`}
     </div>
     ${d.levels && html`<${Card} title="Kalp Seviyesi dağılımı" actions=${html`<a class="btn secondary" href="#/app-gifts">Kalp görselleri</a>`}>
-      <p class="muted" style="margin-top:0">Eşikler ve unvanlar Canlı ayarlar › İlişki'de. Kalp görselleri Hediyeler › Bağ işaretleri › Kalp Seviyesi'nde; yüklenmeyen seviyede uygulama kendi çizdiği kalbi gösterir.</p>
+      <p class="muted" style="margin-top:0">Eşikler ve unvanlar Aile ve ilişki › İlişki kuralları’nda. Kalp görselleri Aile ve ilişki › Bağ işaretleri › Kalp Seviyesi'nde; yüklenmeyen seviyede uygulama kendi çizdiği kalbi gösterir.</p>
       <${Table}
         rows=${d.levels.map((l) => ({ ...l, id: l.level }))}
         dense
@@ -140,7 +140,7 @@ function Ranks({ canClose }) {
     </div>`}
   >
     <p class="muted" style="margin-top:0">
-      Haftalık ve aylık puan 100 üzerinden: aktif gün 20, ortak oda 20, sohbet 15, görev 20, etkinlik 10, hediye 15 (haftada 30.000 jetonda tavan). Ağırlıklar ve hedefler Canlı ayarlar › İlişki'de. Yalnız iki partnerin de "Sıralamada görün" dediği aktif ilişkiler sıralanır; banlı hesap çıkar. Sıralama her dakika yeniden hesaplanır. Pazartesi 00:00 ve ayın 1'i 00:00 (İstanbul) dönem kendiliğinden kapanır: haftalık ilk 10 ve aylık ilk 3 rozet, çerçeve ya da özel kalp alır (yalnız görünüş, jeton ya da elmas yok).
+      Haftalık ve aylık puan 100 üzerinden: aktif gün 20, ortak oda 20, sohbet 15, görev 20, etkinlik 10, hediye 15 (haftada 30.000 jetonda tavan). Ağırlıklar ve hedefler Aile ve ilişki › İlişki kuralları’nda. Yalnız iki partnerin de "Sıralamada görün" dediği aktif ilişkiler sıralanır; banlı hesap çıkar. Sıralama her dakika yeniden hesaplanır. Pazartesi 00:00 ve ayın 1'i 00:00 (İstanbul) dönem kendiliğinden kapanır: haftalık ilk 10 ve aylık ilk 3 rozet, çerçeve ya da özel kalp alır (yalnız görünüş, jeton ya da elmas yok).
     </p>
     <${Loading} state=${data}>${(d) => html`
       ${d.closings?.length > 0 && html`<div class="row gap wrap" style="margin-bottom:10px">
@@ -181,7 +181,7 @@ const WATCH = {
 function Suspicious() {
   const list = useApi('/api/app/relationships/suspicious');
   return html`<${Card} title="Şüpheli hareketler">
-    <p class="muted" style="margin-top:0">Uygulamanın sunucusu bu çiftleri incelemeniz için işaretler; kendiliğinden puan silmez. Özel mesaj ya da ses okunmaz, yalnız sayılara bakılır. Gerekirse yukarıdaki listede "İDP düzelt" ile gerekçe yazarak puan düşürün. Eşikler Canlı ayarlar › İlişki'de.</p>
+    <p class="muted" style="margin-top:0">Uygulamanın sunucusu bu çiftleri incelemeniz için işaretler; kendiliğinden puan silmez. Özel mesaj ya da ses okunmaz, yalnız sayılara bakılır. Gerekirse yukarıdaki listede "İDP düzelt" ile gerekçe yazarak puan düşürün. Eşikler Aile ve ilişki › İlişki kuralları’nda.</p>
     <${Loading} state=${list}>${(d) => html`<${Table}
       rows=${d.couples}
       dense

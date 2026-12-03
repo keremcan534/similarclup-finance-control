@@ -187,7 +187,7 @@ export function AppGames() {
               : html`<div class="empty">Henüz sağlayıcı yok. Bir oyun şirketiyle anlaştığınızda “Sağlayıcı ekle” ile ekleyin.</div>`}
             <p class="muted"><small>
               Cüzdan adresinin başına uygulama sunucusunun adresi gelir (https://…). Sağlayıcıya bu adresi, gizli anahtarı ve uygulamanın belgesindeki “Sağlayıcı için teknik bilgi” bölümünü verin.
-              Şans oyunu yalnız 18 yaşını doldurmuş (doğum tarihi girilmiş) hesaplara görünür. Bahis sınırı ${num(d.settings?.maxBet)} jeton, bir turun kazancı en çok bahsin ${num(d.settings?.maxWinX)} katı (Canlı ayarlar › API oyunları).
+              Şans oyunu yalnız 18 yaşını doldurmuş (doğum tarihi girilmiş) hesaplara görünür. Bahis sınırı ${num(d.settings?.maxBet)} jeton, bir turun kazancı en çok bahsin ${num(d.settings?.maxWinX)} katı (Odalar ve oyunlar › Oyun sınırları).
             </small></p>
             <style>${TREE_CSS}</style>
           </${Card}>

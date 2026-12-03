@@ -387,7 +387,7 @@ export function scoreSummary(f) {
     nextStep: next === null ? 'En üst seviye' : `Lv.${Number(f.level) + 1}${f.nextName ? ` ${f.nextName}` : ''}: ${n(next)} AXP · ${n(Math.max(0, next - xp))} kaldı`,
     abp: n(f?.abp),
     seeded: f?.seededAt ? `Geçiş deneyimi yazıldı: ${when(f.seededAt)}` : '',
-    off: f?.on === false ? 'Yeni seviyeler kapalı — Canlı ayarlar › Aile gelişimi' : '',
+    off: f?.on === false ? 'Yeni seviyeler kapalı — Aile ve ilişki › Aile gelişimi' : '',
   };
 }
 /** Who a movement is for: the member (name and 12-digit ID), or the family itself (the transition, a shared task). */
@@ -1053,11 +1053,11 @@ export const memberGrantOptions = (items, memberOwned, no, now = Date.now()) =>
 /** The line under the members' pieces when the app has more than the 300 it sent ('' when not). */
 export const memberOwnedMoreText = (d) => (d?.memberOwnedMore ? 'Yalnız en yeni 300 parça gösteriliyor; üyelerin daha eski parçaları var.' : '');
 /** The note over the tab when the ecosystem is off in the app ('' when on, or an app that doesn't say). */
-export const ecoOffText = (f) => (f?.eco === false ? 'Aile ekosistemi kapalı — Canlı ayarlar › Aile ekosistemi' : '');
+export const ecoOffText = (f) => (f?.eco === false ? 'Aile ekosistemi kapalı — Aile ve ilişki › Aile ekosistemi' : '');
 
 // ---- Şüpheli (the app's family-guard.mjs GET /api/admin/families/suspicions, POST …/suspicions/decide,
 // …/suspicions/scan; Aile Faz 6) ----------------------------------------------------------------------------------
-/** What the scan flags (the app's KIND_NAME, in its order): [kind, name, when (its defaults: Canlı ayarlar › Aile güvenliği)]. */
+/** What the scan flags (the app's KIND_NAME, in its order): [kind, name, when (its defaults: Aile ve ilişki › Aile güvenliği)]. */
 export const SUSPICION_KINDS = [
   ['shared_device', 'Aynı cihazdan birden çok üye', 'Ailenin birkaç üyesi son 30 günde aynı telefonu kullandı (aynı evden aile de olabilir: inceleyin).'],
   ['join_hop', 'Sık aile değiştirme', 'Son 7 günde birçok kez aileye katıldı (ödül için ya da bir aileyi şişirmek için).'],
@@ -1170,7 +1170,7 @@ export const suspicionCountsText = (c) => `Bakılacak ${Number(c?.open ?? 0).toL
  * many are new (or opened again) and how many it saw in all (the open and held ones seen again too).
  */
 export function scanDone(r) {
-  if (r?.off) return 'Tarama kapalı: hiçbir şey taranmadı (Canlı ayarlar › Aile güvenliği › Şüpheli etkinlik taraması)';
+  if (r?.off) return 'Tarama kapalı: hiçbir şey taranmadı (Aile ve ilişki › Aile güvenliği › Şüpheli etkinlik taraması)';
   const n = (v) => Number(v ?? 0).toLocaleString('tr-TR');
   const found = Number(r?.found ?? 0);
   if (!found) return `Tarama bir şey bulmadı · ${suspicionCountsText(r?.counts)}`;

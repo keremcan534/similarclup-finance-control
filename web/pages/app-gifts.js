@@ -176,7 +176,7 @@ export function AppGifts({ query }) {
       ? kinds.data && html`<${Button} kind="primary" onClick=${() => setAddKind(true)}>Yeni tür</${Button}>`
       : html`<${Button} kind="primary" disabled=${!list.data?.storage} onClick=${() => setEdit({})}>Yeni hediye</${Button}>`)}
   >
-    <${Tabs} tabs=${[['gifts', 'Hediyeler'], ['kinds', `İz türleri${kinds.data?.kinds ? ` (${kinds.data.kinds.length})` : ''}`], ['bonds', 'Bağ işaretleri']]} value=${tab} onChange=${setTab} />
+    <${Tabs} tabs=${[['gifts', 'Hediyeler'], ['kinds', `İz türleri${kinds.data?.kinds ? ` (${kinds.data.kinds.length})` : ''}`], ...(tab === 'bonds' ? [['bonds', 'Bağ işaretleri']] : [])]} value=${tab} onChange=${setTab} />
     ${tab === 'kinds' && edit && html`<p class="note warn" style="margin-top:10px">${edit.gift ? `“${edit.gift.name}” hediyesinin formu` : 'Yeni hediye formu'} açık bekliyor: yazdıklarınız duruyor, henüz kaydedilmedi. <button type="button" class="btn link" onClick=${() => setTab('gifts')}>Hediye formuna dön</button></p>`}
     ${tab === 'bonds' && html`<div style="margin-top:10px"><${BondLooks} state=${bondLooks} /></div>`}
     ${tab === 'kinds' && html`<div style="margin-top:10px"><${MarkKinds} state=${kinds} gifts=${list.data?.gifts} storage=${list.data?.storage !== false} adding=${addKind} onAdded=${() => setAddKind(false)} /></div>`}
@@ -605,7 +605,7 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
   const warnings = ruleNow.mark ? markWarnings(ruleNow.mark, { kinds, gifts: admin.gifts, self: gift?.id }) : [];
   const timeHint =
     kindsMode === 'missing'
-      ? "1–168 saat; boş: Canlı ayarlar › Profil izleri'ndeki süre."
+      ? "1–168 saat; boş: Kullanıcılar › Profil izleri ve özel albüm'ndeki süre."
       : `1–168 saat ya da 5–10.080 dakika; boş: ${kindNow?.minutes ? `türün süresi (${durationText(kindNow.minutes)})` : `Canlı ayardaki süre${kindsAnswer?.hours > 0 ? ` (${durationText(kindsAnswer.hours * 60)})` : ''}`}.`;
   const kindIntro = kindEdit?.art
     ? `Hediye formu açık kalır, yazdıklarınız durur. Resim türündür: bu türü kullanan bütün hediyelerde görünür. Kaydedince forma dönersiniz; hediyeyi orada Kaydet ile kaydedin.`

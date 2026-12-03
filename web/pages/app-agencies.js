@@ -46,7 +46,6 @@ export function AppAgencies() {
     ['agencies', 'Ajanslar'],
     ['applications', 'Başvurular'],
     ['transfers', 'Transferler'],
-    ['levels', 'Haftalık seviyeler'],
     ['report', 'Rapor'],
     ['simulate', 'Simülasyon'],
     ['audit', 'Denetim'],
@@ -58,11 +57,10 @@ export function AppAgencies() {
     subtitle=${`Uygulamanın ajans ağı, merkezin gözünden: ağaç, başvurular, durum, haftalık seviyeler (komisyon her ajansın kendi yayıncılarının haftasından), transferler, rapor ve simülasyon${can('app.agency_ledger') ? ', komisyon defteri ve ağ kuralları' : ''}. Her adımı uygulama denetler ve ajansa bildirir; geçmiş kazançlar hiçbir değişiklikle değişmez. Personel rolleri, BD atama, ihlal ve itirazlar uygulamada.`}
   >
     <${Tabs} tabs=${tabs} value=${tab} onChange=${setTab} />
-    ${tab === 'overview' && html`<${Overview} onTab=${setTab} />`}
+    ${tab === 'overview' && html`<${Overview} onTab=${(k) => (k === 'levels' ? (location.hash = '#/app-agency-levels') : setTab(k))} />`}
     ${tab === 'agencies' && html`<${Agencies} s=${s} />`}
     ${tab === 'applications' && html`<${Applications} />`}
     ${tab === 'transfers' && html`<${Transfers} s=${s} />`}
-    ${tab === 'levels' && html`<${Levels} />`}
     ${tab === 'report' && html`<${Report} />`}
     ${tab === 'simulate' && html`<${Simulate} s=${s} />`}
     ${tab === 'audit' && html`<${Audit} />`}
@@ -387,7 +385,7 @@ function Transfers({ s }) {
 /**
  * Ajans seviyeleri (the app's agency-levels.mjs): every agency's week, which level it is in and why, how many agencies
  * sit in each level, and (the week running) what the next level still needs and how far the active-streamer rule is.
- * Its own menu item (AppAgencyLevels) and a tab of Ajans merkezi.
+ * A page of its own in the menu (AppAgencyLevels).
  */
 function Levels() {
   const { can } = useApp();

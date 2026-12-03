@@ -1,7 +1,7 @@
 // Oda sıralaması (the owners' "Dinamik Oda Sıralama Sistemi", 29 Nov 2026): the app's Odalar › Popüler order. The app
 // counts every open room every minute (cix server/api/room-rank.mjs): this page shows each room's score and its six
 // parts, recounts now, and pins a room (by its owner's 12-digit ID) to a place at the top of the list, for good or until
-// a time. The numbers behind the score are Canlı ayarlar › Oda sıralaması (a card per criterion); this page sums
+// a time. The numbers behind the score are Odalar ve oyunlar › Sıralama kuralları (a card per criterion); this page sums
 // them up on top ("Puan nasıl hesaplanır").
 import { Button, Card, Loading, Modal, Page, Table, ID_HINT, act, dateTimeTr, html, num, post, toast, useApi, useApp, useState } from '../lib.js';
 
@@ -45,7 +45,7 @@ export function AppRoomRank() {
     title="Oda sıralaması"
     subtitle="Uygulamadaki Odalar › Popüler sırası. Her açık oda her dakika 100 puan üzerinden hesaplanır; sabitlenen odalar en başta durur."
     actions=${html`
-      <a class="btn secondary" href="#/app-settings-siralama">Oranları değiştir</a>
+      <a class="btn secondary" href="#/ayar/siralama">Oranları değiştir</a>
       ${editable && html`<${Button} onClick=${recompute} disabled=${busy}>${busy ? 'Hesaplanıyor…' : 'Şimdi hesapla'}</${Button}>`}
       ${editable && html`<${Button} kind="primary" onClick=${() => setPin({})}>+ Oda sabitle</${Button}>`}
     `}
@@ -120,7 +120,7 @@ function HowItCounts({ r }) {
     ['returning', '6. Tekrar gelenler', `Son ${fmt(r.rankReturnWindowH)} saatte odaya gelmiş, en az ${fmt(r.rankReturnGapMin)} dakika ayrı kalıp dönen her kişi ${fmt(r.rankReturnPer)} puan`],
   ].map(([k, name, how]) => ({ k, name, how, on: !!r[ON[k]], max: r[PARTS.find(([p]) => p === k)[2]] }));
   const total = rows.filter((x) => x.on).reduce((a, x) => a + x.max, 0);
-  return html`<${Card} title="Puan nasıl hesaplanır" actions=${html`<a class="btn secondary" href="#/app-settings-siralama">Değiştir</a>`}>
+  return html`<${Card} title="Puan nasıl hesaplanır" actions=${html`<a class="btn secondary" href="#/ayar/siralama">Değiştir</a>`}>
     <p class="muted" style="margin-top:0">Her açık oda her ${fmt(r.rankEverySec)} saniyede bir puanlanır. Puan altı kriterin toplamıdır; her kriter kendi en çok puanını aşamaz. Sabitlenen odalar puandan bağımsız olarak en üstte durur.</p>
     <${Table} dense rows=${rows} columns=${[
       { key: 'name', label: 'Kriter', render: (x) => html`<strong>${x.name}</strong>` },

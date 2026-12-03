@@ -98,7 +98,7 @@ export function AppUsers() {
   >
     ${prompt}
     <form class="row gap" style="margin-bottom:10px" onSubmit=${(e) => (e.preventDefault(), setOffset(0), setSearch(text.trim()))}>
-      <input value=${text} onInput=${(e) => setText(e.target.value)} placeholder="Ad, kullanıcı adı, e-posta ya da ID" title=${ID_HINT} style="min-width:360px" />
+      <input value=${text} onInput=${(e) => setText(e.target.value)} placeholder="Ad, kullanıcı adı, e-posta ya da ID" title=${ID_HINT} style="width:360px" />
       <button class="btn" type="submit">Ara</button>
       ${search && html`<${Button} kind="ghost" onClick=${() => (setText(''), setSearch(''), setOffset(0))}>Temizle</${Button}>`}
     </form>
@@ -168,7 +168,7 @@ export function PrivateAlbum({ user, onClose }) {
   return html`<${Modal} title=${`Özel albüm: ${user.name ?? ''}`} wide onClose=${onClose}>
     ${prompt}
     <${Loading} state=${data}>${(d) => html`
-      <p class="muted">${d.can ? 'Ajanstaki onaylı yayıncı: özel albümü açık.' : 'Şu an ajansta onaylı yayıncı değil: albümü satılmıyor (önceden açanlar görmeye devam eder).'} Fiyat (herkese aynı): ${d.price > 0 ? `${num(d.price)} jeton` : 'kapalı (0)'} · Canlı ayarlar › Özel albüm. ${num(d.unlocks)} kişi açtı, toplam ${num(d.coins)} jeton.</p>
+      <p class="muted">${d.can ? 'Ajanstaki onaylı yayıncı: özel albümü açık.' : 'Şu an ajansta onaylı yayıncı değil: albümü satılmıyor (önceden açanlar görmeye devam eder).'} Fiyat (herkese aynı): ${d.price > 0 ? `${num(d.price)} jeton` : 'kapalı (0)'} · Kullanıcılar › Profil izleri ve özel albüm. ${num(d.unlocks)} kişi açtı, toplam ${num(d.coins)} jeton.</p>
       <${Table} dense empty="Bu kişinin özel albümünde fotoğraf yok" columns=${[
         { key: 'url', label: 'Fotoğraf', render: (p) => html`<${Pic} src=${p.url} size=${72} />` },
         { key: 'at', label: 'Eklendi', render: (p) => dateTimeTr(p.at) },
@@ -253,7 +253,7 @@ export function ProfileMarks({ user, onClose }) {
     <${Loading} state=${list}>${(d) => {
       const showing = d.marks.filter((m) => m.showing);
       return html`
-        ${!d.on && html`<p class="note warn">Profil izleri şu an kapalı (Canlı ayarlar › Profil izleri › süre 0): hiçbir iz görünmüyor.</p>`}
+        ${!d.on && html`<p class="note warn">Profil izleri şu an kapalı (Kullanıcılar › Profil izleri ve özel albüm › süre 0): hiçbir iz görünmüyor.</p>`}
         <p class="muted">İz bırakan bir hediye (ör. 💩 Kaka Şakası) alıcının fotoğrafında süresi bitene, temizleyen hediye (ör. 💧 Temizlik Suyu) gelene ya da buradan kaldırılana kadar kalır; profilde aynı anda tek iz olur. Kişi kendi izini kaldıramaz: Gizlilik'ten yalnız kimlerin yeni iz bırakabileceğini seçer. İz bırakanı engellerse o kişinin izleri kalkar. Son 50 iz, görünenler önce.</p>
         ${can('app.users') && showing.length > 0 && html`<div class="row gap wrap" style="margin-bottom:10px">
           <${Button} kind="danger" onClick=${() => clear(null)}>Görünen bütün izleri kaldır (${num(showing.length)})</${Button}>
@@ -407,7 +407,7 @@ const ticketTitle = (t) => `${t.number} · ${t.feedback ? 'Geri bildirim' : t.ca
 const usd = (n) => `${Number(n ?? 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
 /** Why Destek's AI answers or doesn't now (the app's support-ai.mjs). */
 export function aiState(a) {
-  if (!a.on) return ['Kapalı', 'Açmak için: Canlı ayarlar › Destek › “Destek: yapay zekâ yanıtı” = 1.'];
+  if (!a.on) return ['Kapalı', 'Açmak için: Şikâyet ve destek › Destek yapay zekâsı › Açık.'];
   if (!a.key) return ['Anahtar yok', 'Açık ama sunucuda ANTHROPIC_API_KEY yok; talepler personele kalıyor.'];
   if (a.totalFull) return ['Durdu', 'Toplam sınır doldu. Kendiliğinden açılmaz; talepler personele kalıyor.'];
   if (a.dayFull) return ['Durdu', 'Bugünkü sınır doldu, yarın sürer; talepler personele kalıyor.'];
