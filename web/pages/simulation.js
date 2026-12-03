@@ -31,7 +31,7 @@ export function Simulation() {
     run();
   }, []);
   return html`<${Page} title="Büyüme simülasyonu ve başa baş" subtitle="Tahminler gerçekleşen verilerle karıştırılmaz; tüm sonuçlar soldaki varsayımlara dayanır.">
-    <div class="grid" style="grid-template-columns:minmax(260px,360px) minmax(0,1fr)">
+    <div class="grid side-form">
       <${Card} title="Varsayımlar">
         ${meta.simulation_inputs.map((i) => html`<label class="field" style="margin-bottom:6px"><span>${i.label} (${i.unit === 'para' ? cur : i.unit})</span><input inputmode="decimal" value=${inputs[i.key]} onInput=${(e) => setInputs({ ...inputs, [i.key]: e.target.value.replace(',', '.') })} /></label>`)}
         <div class="row gap wrap end">

@@ -54,7 +54,7 @@ export function Capacity() {
       </${Loading}>
     </${Card}>
 
-    <div class="grid" style="grid-template-columns:minmax(260px,380px) minmax(0,1fr)">
+    <div class="grid side-form">
       <${Card} title="Şu kadar kişi gelirse">
         <${Number_} label="Aynı anda seslide kişi" value=${f.voice} set=${set('voice')} presets=${[50, 100, 200, 500, 1000]} />
         <${Choice} label="Bir odada aynı anda konuşan" value=${f.speakers} set=${set('speakers')} options=${[1, 2, 3, 5, 10].map((x) => [String(x), `${x} kişi`])} />

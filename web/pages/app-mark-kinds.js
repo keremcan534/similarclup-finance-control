@@ -53,7 +53,7 @@ export function MarkKinds({ state, gifts, storage, adding, onAdded }) {
     (await act(() => post('/api/app/mark-kinds/delete', { kind: k.kind }), 'Tür silindi')) && state.reload();
   };
   return html`<${Loading} state=${state}>${(d) => html`
-    ${!d.on && html`<p class="note warn">Profil izleri şu an kapalı (Canlı ayarlar › Profil izleri › süre 0): hiçbir hediye iz bırakmıyor, hiçbir iz görünmüyor.</p>`}
+    ${!d.on && html`<p class="note warn">Profil izleri şu an kapalı (Kullanıcılar › Profil izleri ve özel albüm › süre 0): hiçbir hediye iz bırakmıyor, hiçbir iz görünmüyor.</p>`}
     <p class="muted">Bir tür, iz bırakan hediyeyle onu temizleyen hediyelerin paylaştığı anahtardır. Yeni bir şaka çifti için: önce burada türü ekleyin (resmiyle), sonra Hediyeler'de iz bırakan ve ondan pahalı temizleyen hediyeyi bu türle kurun. Kendi süresi olmayan türün izi Canlı ayardaki süre kadar kalır${d.hours > 0 ? ` (şu an ${durationText(d.hours * 60)})` : ''}. Profilde aynı anda tek iz olur. ${OTHER_KIND_TEXT}</p>
     <p class="muted">Yüklenen resmi yalnız yeni APK (1.1.0) çizer. Ondan önceki APK Kaka İzi'ni kendi resmiyle, öteki türleri hediyenin rozetiyle gösterir; Profil izinden önceki APK'lar iz kurallı hediyeleri hiç göstermez. Telefonda bakmak için: Yönetim › Hediyeler › İz türlerini önizle.</p>
     <${Table}

@@ -228,10 +228,16 @@ export function Card({ title, actions, children, class: cls = '', ...more }) {
   </section>`;
 }
 
+/** Where the open page sits in the menu (web/topics.js): its name and its one sentence; null outside the menu (and in tests). */
+export const Place = createContext(null);
+/** A page's head: the menu's own name and sentence for it; the page's longer words under "Nasıl çalışır?". */
 export function Page({ title, subtitle, actions, children }) {
+  const place = useContext(Place);
+  const about = place?.about ?? subtitle;
+  const more = place && typeof subtitle === 'string' && subtitle.length > about.length ? subtitle : null;
   return html`<div class="page">
     <header class="page-h">
-      <div><h1>${title}</h1>${subtitle && html`<p class="muted">${subtitle}</p>`}</div>
+      <div><h1>${place?.title ?? title}</h1>${about && html`<p class="muted">${about}</p>`}${more && html`<details class="how"><summary>Nasıl çalışır?</summary>${more.split(/(?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ])/).map((x) => html`<p>${x}</p>`)}</details>`}</div>
       <div class="row gap wrap">${actions}</div>
     </header>
     ${children}
@@ -239,6 +245,7 @@ export function Page({ title, subtitle, actions, children }) {
 }
 
 export function Loading({ state, children }) {
+  if (!state) return html`<div class="empty">Yükleniyor…</div>`;
   if (state.error) return html`<div class="empty bad">${state.error.message}</div>`;
   if (state.loading && !state.data) return html`<div class="empty">Yükleniyor…</div>`;
   return children(state.data);

@@ -108,7 +108,7 @@ function TaskRewards() {
     const item = new Map(d.items.map((x) => [x.sku, x]));
     return html`
       <div class="row gap" style="align-items:center;margin:10px 0">
-        <span class="muted">Sunucuda sayılan görevler: ${Object.values(d.tasks).join(', ')}. Görevin jeton ödülü ve çanta hediyesi Canlı ayarlar'da.</span>
+        <span class="muted">Sunucuda sayılan görevler: ${Object.values(d.tasks).join(', ')}. Görevin jeton ödülü ve çanta hediyesi Sistem › Bütün ayarlar’da.</span>
         <span style="flex:1"></span>
         <${Button} kind="primary" onClick=${() => add(d)}>Ödül ekle</${Button}>
       </div>

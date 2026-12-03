@@ -68,7 +68,7 @@ export function AppDance() {
     <p class="note warn"><b>Hız (BPM):</b> ${bpmWarning(L)}</p>
     <${Loading} state=${list}>${(d) => html`
       <div class="kpis">
-        <${Kpi} label="Dans Pisti" value=${d.on ? 'Açık' : 'Kapalı'} tone=${d.on ? 'ok' : ''} sub="Canlı ayarlar › Dans Pisti" onClick=${can('app.settings') ? () => (location.hash = '#/app-settings') : undefined} />
+        <${Kpi} label="Dans Pisti" value=${d.on ? 'Açık' : 'Kapalı'} tone=${d.on ? 'ok' : ''} sub="Dans Pisti kuralları" onClick=${can('app.settings') ? () => (location.hash = '#/ayar/dans') : undefined} />
         <${Kpi} label="Şu an pisti açık oda" value=${num(d.floors)} />
         <${Kpi} label="Açık şarkı" value=${num(d.tracks.filter((t) => t.enabled).length)} sub=${`${num(d.tracks.length)} şarkıdan (en fazla ${num(L.tracks)})`} />
       </div>

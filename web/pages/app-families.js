@@ -831,7 +831,7 @@ function FamilyTasks() {
   };
   return html`<${Loading} state=${t}>${(d) => html`
     <div class="row gap wrap" style="align-items:center;margin-bottom:10px">
-      <p class="muted" style="margin:0;flex:1">Ailelerin Görev merkezindeki görevler; uygulamada Canlı ayarlar › Aile gelişimi açıkken görünür. Günlük, haftalık ve özel dönem görevi her üyenin kendisinin: ödülü katkı puanı (AKP; aileye deneyim olarak da yazılır, bir günde en çok Canlı ayarlar’daki “Günlük sınır: Görev tamamlama” kadar) ve isteğe bağlı birlik puanı (ABP). Ortak görev ailenin birlikte: ödülü yalnız birlik puanı, dönemde bir kez.</p>
+      <p class="muted" style="margin:0;flex:1">Ailelerin Görev merkezindeki görevler; uygulamada Aile ve ilişki › Aile gelişimi açıkken görünür. Günlük, haftalık ve özel dönem görevi her üyenin kendisinin: ödülü katkı puanı (AKP; aileye deneyim olarak da yazılır, bir günde en çok Canlı ayarlar’daki “Günlük sınır: Görev tamamlama” kadar) ve isteğe bağlı birlik puanı (ABP). Ortak görev ailenin birlikte: ödülü yalnız birlik puanı, dönemde bir kez.</p>
       ${may && html`<${Button} kind="primary" onClick=${() => setForm({ task: null })}>+ Görev ekle</${Button}>`}
     </div>
     <${Table}
@@ -1101,7 +1101,7 @@ function FamilySuspicions({ status, setStatus, onOpenFamily }) {
   };
   return html`
     <div class="row gap wrap" style="align-items:center;margin-bottom:10px">
-      <p class="muted" style="margin:0;flex:1">Uygulamanın hile taraması (saatte bir; açık/kapalı, sıklık ve eşikler Canlı ayarlar › Aile güvenliği): ${SUSPICION_KINDS.map(([, name]) => name.toLocaleLowerCase('tr-TR')).join(', ')}. Tarama yalnız işaretler, hiçbir şeyi kendisi almaz: karar yönetimin, gerekçeyle; her karar uygulamanın denetim kaydına yazılır. Son 200 kayıt, itiraz yazılmış bekletilenler önce.</p>
+      <p class="muted" style="margin:0;flex:1">Uygulamanın hile taraması (saatte bir; açık/kapalı, sıklık ve eşikler Aile ve ilişki › Aile güvenliği): ${SUSPICION_KINDS.map(([, name]) => name.toLocaleLowerCase('tr-TR')).join(', ')}. Tarama yalnız işaretler, hiçbir şeyi kendisi almaz: karar yönetimin, gerekçeyle; her karar uygulamanın denetim kaydına yazılır. Son 200 kayıt, itiraz yazılmış bekletilenler önce.</p>
       <select value=${status} aria-label="Durum" onChange=${(e) => setStatus(e.target.value)}>
         ${SUSPICION_FILTERS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
       </select>
@@ -1228,7 +1228,7 @@ function FamilyItems() {
   };
   return html`<${Loading} state=${t}>${(d) => html`
     <div class="row gap wrap" style="align-items:center;margin-bottom:10px">
-      <p class="muted" style="margin:0;flex:1">Koleksiyon parçaları (uygulamada Aile Hazinesi › Koleksiyon); uygulamada Canlı ayarlar › Aile ekosistemi açıkken (Aile gelişimi de açık olmalı) görünür ve kazanılır. Aile parçası ailenin profiline takılır (${slotsText('family')}), kişi parçası üyenin kendisine (${slotsText('member')}); diğer türler şimdilik yalnız koleksiyonda durur. Parça kaynağından kendiliğinden gelir: aile ya da kişisel seviye, haftanın ilk üçü, mücadele kazanma, Birlik Anıtı aşaması, Aile Hazinesi sandığı; “Yönetim” parçasını yalnız yönetim verir. Bir aileye ya da üyesine parça vermek ve geri almak ailenin penceresinde (Koleksiyon ve Anıt).</p>
+      <p class="muted" style="margin:0;flex:1">Koleksiyon parçaları (uygulamada Aile Hazinesi › Koleksiyon); uygulamada Aile ve ilişki › Aile ekosistemi açıkken (Aile gelişimi de açık olmalı) görünür ve kazanılır. Aile parçası ailenin profiline takılır (${slotsText('family')}), kişi parçası üyenin kendisine (${slotsText('member')}); diğer türler şimdilik yalnız koleksiyonda durur. Parça kaynağından kendiliğinden gelir: aile ya da kişisel seviye, haftanın ilk üçü, mücadele kazanma, Birlik Anıtı aşaması, Aile Hazinesi sandığı; “Yönetim” parçasını yalnız yönetim verir. Bir aileye ya da üyesine parça vermek ve geri almak ailenin penceresinde (Koleksiyon ve Anıt).</p>
       ${may && html`<${Button} kind="primary" onClick=${() => setForm({ item: null })}>+ Parça ekle</${Button}>`}
     </div>
     <${Table}
@@ -1403,7 +1403,7 @@ function FamilyCollection({ family, members, live, onChanged }) {
       ${memberOwnedMoreText(d) && html`<p class="muted">${memberOwnedMoreText(d)}</p>`}
     </${Card}>
     <${Card} title="Birlik Anıtı">
-      <p class="muted" style="margin-top:0">Ayın beş aşaması üyelerin birlikte yaptıklarından (oda dakikası, sohbet, farklı üyelerle konuşma, Aile Merkezi ziyareti, görevler, o gün etkin üye), jetondan değil; ay Türkiye saatiyle başlar. Her aşama ayda bir kez deneyim, birlik puanı ve varsa Anıt parçası verir (hedefleri ve ödülleri Canlı ayarlar › Aile ekosistemi). Son 12 ay.</p>
+      <p class="muted" style="margin-top:0">Ayın beş aşaması üyelerin birlikte yaptıklarından (oda dakikası, sohbet, farklı üyelerle konuşma, Aile Merkezi ziyareti, görevler, o gün etkin üye), jetondan değil; ay Türkiye saatiyle başlar. Her aşama ayda bir kez deneyim, birlik puanı ve varsa Anıt parçası verir (hedefleri ve ödülleri Aile ve ilişki › Aile ekosistemi). Son 12 ay.</p>
       <${Table}
         dense
         empty="Bu ailenin Anıt kaydı yok"

@@ -680,7 +680,7 @@ test('Aileler › Puanlar: sekmeler, seviye ve sonraki adım, hareketler (kim, k
   const top = family.scoreSummary({ ...f, level: 10, name: 'Similar Hanedanı', next: null, nextName: null, seededAt: null, on: false });
   assert.equal(top.nextStep, 'En üst seviye');
   assert.equal(top.seeded, '');
-  assert.equal(top.off, 'Yeni seviyeler kapalı — Canlı ayarlar › Aile gelişimi');
+  assert.equal(top.off, 'Yeni seviyeler kapalı — Aile ve ilişki › Aile gelişimi');
 
   assert.deepEqual([5, -500, 0, null, 12_000].map(family.signed), ['+5', '−500', '—', '—', '+12.000']);
   const ayse = { name: 'Ayşe', no: '104829301457' };
@@ -1100,7 +1100,7 @@ test('Aileler › Koleksiyon ve Anıt: ailenin parçaları (kaynak, durum, süre
   assert.deepEqual([done.current, done.stageText, done.done], [false, '5/5 · Birlik Anıtı', true]);
   assert.equal(family.monumentRow({ season: '2026-09-01', points: 120, stage: 0, reached: {} }, now).stageText, 'Henüz aşama yok');
   // The ecosystem off in the app (the detail's `eco`); an app that doesn't say: nothing.
-  assert.equal(family.ecoOffText({ eco: false }), 'Aile ekosistemi kapalı — Canlı ayarlar › Aile ekosistemi');
+  assert.equal(family.ecoOffText({ eco: false }), 'Aile ekosistemi kapalı — Aile ve ilişki › Aile ekosistemi');
   assert.deepEqual([family.ecoOffText({ eco: true }), family.ecoOffText({})], ['', '']);
 });
 
@@ -1285,7 +1285,7 @@ test('Aileler › Şüpheli: türler, ne görüldü, durumlar ve süzgeç, hangi
   assert.equal(family.scanDone({ found: 3, fresh: 1, off: false, counts: { open: 5, held: 1 } }), '1 yeni · bu taramada 3 kayıt görüldü · Bakılacak 5 · Bekletilen 1');
   assert.equal(family.scanDone({ found: 2, fresh: 0, off: false, counts: { open: 2, held: 0 } }), '0 yeni · bu taramada 2 kayıt görüldü · Bakılacak 2 · Bekletilen 0');
   assert.equal(family.scanDone({ found: 0, fresh: 0, off: false, counts: { open: 5, held: 1 } }), 'Tarama bir şey bulmadı · Bakılacak 5 · Bekletilen 1');
-  assert.equal(family.scanDone({ found: 0, fresh: 0, off: true, counts: { open: 5, held: 1 } }), 'Tarama kapalı: hiçbir şey taranmadı (Canlı ayarlar › Aile güvenliği › Şüpheli etkinlik taraması)');
+  assert.equal(family.scanDone({ found: 0, fresh: 0, off: true, counts: { open: 5, held: 1 } }), 'Tarama kapalı: hiçbir şey taranmadı (Aile ve ilişki › Aile güvenliği › Şüpheli etkinlik taraması)');
 
   // Puanlar: a movement written while held waits ("bekliyor") until released; one taken back doesn't wait.
   assert.deepEqual([{ held: true, reversed: null }, { held: true, reversed: { at: 'x' } }, { held: false }, {}].map(family.heldEvent), [true, false, false, false]);
@@ -1393,7 +1393,7 @@ test('Aileler › Şüpheli sayfası: sekme, süzgeç, uçlar, durumuna göre ka
   assert.ok(page.includes('${heldEvent(event)\n') || page.includes('${heldEvent(event)\r\n'), 'Geri al: bekleyen hareket iptal olur');
   for (const label of ['Bütün türler', 'Bu süzgeçle kayıt yok', 'toplamlara hiç eklenmedi', 'bekleyen puanları iptal olur', 'Bekleyen puanların hepsi']) assert.ok(page.includes(label), label);
   for (const gone of ['serbest kalınca da gelmez', 'bekletilirken yazılmayan puan geri gelmez', 'bir daha işaretlemez']) assert.ok(!page.includes(gone), `eski cümle: ${gone}`);
-  for (const label of ['Şimdi tara', 'Aileyi aç', 'Ne görüldü', 'İlk / son görülme', 'İtiraz / karar', 'Şüpheli kayıt yok', 'Kaç günün puanı', 'Canlı ayarlar › Aile güvenliği']) assert.ok(page.includes(label), label);
+  for (const label of ['Şimdi tara', 'Aileyi aç', 'Ne görüldü', 'İlk / son görülme', 'İtiraz / karar', 'Şüpheli kayıt yok', 'Kaç günün puanı', 'Aile ve ilişki › Aile güvenliği']) assert.ok(page.includes(label), label);
   // A person is their name and 12-digit ID: no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event|leader|disputeBy|decided\.by|by)\.id\}/);
 });

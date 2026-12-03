@@ -54,6 +54,7 @@ export function AppEmojis() {
   const [packEdit, setPackEdit] = useState(null);
   const [stickerEdit, setStickerEdit] = useState(null);
   const [q, setQ] = useState('');
+  const [kind, setKind] = useState('');
   const order = async (path, body) => (await act(() => post(path, body), 'Sıra kaydedildi')) && list.reload();
   // Packs and a pack's stickers are dragged apart: the group is 'packs', or 'in:' and the pack's id.
   const drag = useDragOrder((group, ids) => (group === 'packs' ? order('/api/app/emoji/packs/order', { ids }) : order('/api/app/emoji/stickers/order', { pack: group.slice(3), ids })));
@@ -100,6 +101,7 @@ export function AppEmojis() {
   >
     <${Loading} state=${list}>${(d) => html`
       ${!d.storage && html`<div class="empty bad">Uygulamanın dosya deposu açık değil: çıkartma resmi yüklenemez, yeni çıkartma eklenemez.</div>`}
+      ${d.packs.some((p) => p.stage) && html`<div class="row gap wrap" style="margin-bottom:10px">${[['', 'Hepsi'], ['stage', 'Sahne emojileri'], ['other', 'Çıkartmalar']].map(([k, l]) => html`<button class=${`chip ${kind === k ? 'on' : ''}`} onClick=${() => setKind(k)}>${l}</button>`)}</div>`}
       <div class="row gap wrap" style="margin-bottom:10px">
         <input type="search" class="list-search" style="margin-left:0" placeholder="Paket ya da çıkartma ara: ad, emoji ya da kimlik" aria-label="Emoji ara" value=${q} onInput=${(e) => setQ(e.target.value)} />
       </div>
@@ -116,6 +118,7 @@ export function AppEmojis() {
         const packHit = !w || hit(p.name, p.id, p.original?.name);
         const matching = packHit ? p.stickers : p.stickers.filter((s) => hit(s.name, s.emoji, s.id));
         if (w && !packHit && !matching.length) return '';
+        if (kind && (kind === 'stage') !== !!p.stage) return '';
         const shown = w ? matching : open.has(p.id) ? p.stickers : p.stickers.slice(0, PEEK);
         const dragPack = edit ? drag('packs', d.packs.map((x) => x.id), p.id) : {};
         return html`<${Card}
@@ -144,8 +147,9 @@ export function AppEmojis() {
               (s, k) => {
                 const dragSticker = edit ? drag(`in:${p.id}`, p.stickers.map((x) => x.id), s.id) : {};
                 return html`<div key=${s.id} ...${dragSticker} class=${`sticker-tile ${s.enabled ? '' : 'off'} ${dragSticker.class ?? ''}`}>
-                <button class="sticker-face" title=${`${s.name} (${s.id})`} disabled=${!edit} onClick=${() => setStickerEdit({ sticker: s, pack: p })}><${Face} s=${s} /></button>
+                <button class="sticker-face" title=${`${s.name}: düzenle`} disabled=${!edit} onClick=${() => setStickerEdit({ sticker: s, pack: p })}><${Face} s=${s} /></button>
                 <small>${s.name}</small>
+                ${edit && html`<${Button} aria-label=${`${s.name}: düzenle`} onClick=${() => setStickerEdit({ sticker: s, pack: p })}>Düzenle</${Button}>`}
                 <span class="row gap">
                   ${s.art?.kind === 'lottie' && html`<${Badge} label="Lottie" />`}
                   ${!s.enabled && html`<${Badge} s="passive" label="Kapalı" />`}
@@ -165,15 +169,15 @@ export function AppEmojis() {
             : ''}
         </${Card}>`;
       })}`}</${Loading}>
-    ${packEdit && list.data && html`<${PackEditor} pack=${packEdit.pack} stageKnown=${list.data.packs.some((p) => p.stage)} limits=${list.data.limits} onClose=${() => setPackEdit(null)} onSaved=${(t) => (setPackEdit(null), done(t))} />`}
-    ${stickerEdit && list.data && html`<${StickerEditor} sticker=${stickerEdit.sticker} pack=${stickerEdit.pack} packs=${list.data.packs} limits=${list.data.limits} onClose=${() => setStickerEdit(null)} onSaved=${(t) => (setStickerEdit(null), done(t))} />`}
+    ${packEdit && list.data && html`<${PackEditor} pack=${packEdit.pack} paidStage=${!!packEdit.stage} stageKnown=${list.data.packs.some((p) => p.stage)} limits=${list.data.limits} onClose=${() => setPackEdit(null)} onSaved=${(t) => (setPackEdit(null), done(t))} />`}
+    ${stickerEdit && list.data && html`<${StickerEditor} sticker=${stickerEdit.sticker} pack=${stickerEdit.pack} packs=${list.data.packs} limits=${list.data.limits} onClose=${() => setStickerEdit(null)} onSaved=${(t) => (setStickerEdit(null), done(t))} onNewPaid=${() => (setStickerEdit(null), setPackEdit({ stage: true }))} />`}
   </${Page}>`;
 }
 
-function PackEditor({ pack, stageKnown, limits: L, onClose, onSaved }) {
+function PackEditor({ pack, stageKnown, paidStage = false, limits: L, onClose, onSaved }) {
   const app = !!pack?.builtin;
   const o = pack?.original;
-  const [v, setV] = useState({ name: pack?.name ?? '', price: String(pack?.price ?? 0), minVip: String(pack?.minVip ?? 0), enabled: pack ? pack.enabled : true, soon: !!pack?.soon, stage: false });
+  const [v, setV] = useState({ name: pack?.name ?? '', price: paidStage ? '' : String(pack?.price ?? 0), minVip: String(pack?.minVip ?? 0), enabled: pack ? pack.enabled : true, soon: !!pack?.soon, stage: paidStage });
   // Yakında (owners, 25 Nov 2026): only for an app server that knows it (its packs say `soon`).
   const soonKnown = !!pack && typeof pack.soon === 'boolean';
   const [busy, setBusy] = useState(false);
@@ -181,6 +185,7 @@ function PackEditor({ pack, stageKnown, limits: L, onClose, onSaved }) {
   const save = async () => {
     const name = v.name.replace(/\s+/g, ' ').trim();
     const price = Number(v.price);
+    if (paidStage && !(price > 0)) return showError(new Error('Ücretli paket için fiyat yazın'));
     const minVip = Number(v.minVip);
     if (name.length < L.packNameMin || name.length > L.packNameMax) return showError(new Error(`Ad ${L.packNameMin}–${L.packNameMax} karakter olmalı`));
     if (!Number.isSafeInteger(price) || price < 0 || price > L.priceMax) return showError(new Error(`Fiyat 0–${num(L.priceMax)} jeton olmalı (0: ücretsiz)`));
@@ -195,7 +200,7 @@ function PackEditor({ pack, stageKnown, limits: L, onClose, onSaved }) {
         onSaved('Paket kaydedildi');
       } else {
         await post('/api/app/emoji/packs', { ...fields, ...(stageKnown && v.stage ? { stage: true } : {}) });
-        onSaved('Paket eklendi; şimdi çıkartmalarını ekleyin');
+        onSaved(paidStage ? 'Ücretli paket açıldı; şimdi emojiyi Düzenle’den bu pakete alın' : 'Paket eklendi; şimdi çıkartmalarını ekleyin');
       }
     } catch (e) {
       showError(e);
@@ -203,7 +208,7 @@ function PackEditor({ pack, stageKnown, limits: L, onClose, onSaved }) {
       setBusy(false);
     }
   };
-  return html`<${Modal} title=${pack ? `${pack.name}${app ? ' (uygulamanın paketi)' : ''}` : 'Yeni paket'} onClose=${onClose}>
+  return html`<${Modal} title=${pack ? `${pack.name}${app ? ' (uygulamanın paketi)' : ''}` : paidStage ? 'Yeni ücretli Sahne paketi' : 'Yeni paket'} onClose=${onClose}>
     <div class="form"><div class="grid2">
       <label class="field"><span>Ad *</span><input value=${v.name} maxlength=${L.packNameMax} onInput=${(e) => setV({ ...v, name: e.target.value })} placeholder="Ör. Kedi Sarayı" />${was(v.name.trim() !== o?.name, o?.name)}</label>
       <label class="field"><span>Fiyat (jeton)</span><input inputmode="numeric" value=${v.price} disabled=${closed(pack)} onInput=${(e) => setV({ ...v, price: e.target.value.replace(/[^\d]/g, '') })} /><small class="muted">0: ücretsiz (ya da yalnız VIP ile açılır). ${pack?.stage || v.stage ? 'Odadaki emoji panelinden bu fiyatla alınır.' : 'Mağazada bu fiyatla satılır.'}</small>${was(Number(v.price) !== o?.price, `${num(o?.price)} jeton`)}</label>
@@ -220,7 +225,7 @@ function PackEditor({ pack, stageKnown, limits: L, onClose, onSaved }) {
   </${Modal}>`;
 }
 
-function StickerEditor({ sticker, pack, packs, limits: L, onClose, onSaved }) {
+function StickerEditor({ sticker, pack, packs, limits: L, onClose, onSaved, onNewPaid }) {
   const app = !!sticker?.builtin;
   const o = sticker?.original;
   const [v, setV] = useState({ name: sticker?.name ?? '', emoji: sticker?.emoji ?? '', pack: sticker?.pack ?? pack.id, enabled: sticker ? sticker.enabled : true });
@@ -300,12 +305,13 @@ function StickerEditor({ sticker, pack, packs, limits: L, onClose, onSaved }) {
     <div class="form"><div class="grid2">
       <label class="field"><span>Ad *</span><input value=${v.name} maxlength=${L.nameMax} onInput=${(e) => setV({ ...v, name: e.target.value })} placeholder="Ör. Mırnav" />${was(v.name.trim() !== o?.name, o?.name)}</label>
       <label class="field"><span>Emoji</span><input value=${v.emoji} maxlength="8" onInput=${(e) => setV({ ...v, emoji: e.target.value })} placeholder=${app ? o.emoji : '🙂'} /><small class="muted">Yazı satırlarında ve resmin çizilemediği yerde görünür.</small>${was(v.emoji.trim() && v.emoji.trim() !== o?.emoji, o?.emoji)}</label>
+      ${pack.stage && html`<div class="field"><span>Ücret</span><div class="row gap wrap">${choices.map((p) => html`<button type="button" class=${`chip ${v.pack === p.id ? 'on' : ''}`} onClick=${() => setV({ ...v, pack: p.id })}>${p.price > 0 ? `${num(p.price)} jeton` : p.minVip ? `VIP ${p.minVip}+` : 'Ücretsiz'} · ${p.name}</button>`)}${onNewPaid && html`<button type="button" class="chip" onClick=${onNewPaid}>+ Ücretli paket aç</button>`}</div><small class="muted">Ücret pakete göredir: kişi paketi bir kez alır, içindeki bütün emojileri kullanır. Tek emojiyi ayrı satmak için içine yalnız onu koyun.</small></div>`}
       <label class="field"><span>Paket</span><select value=${v.pack} onChange=${(e) => setV({ ...v, pack: e.target.value })}>${choices.map((p) => html`<option value=${p.id}>${p.name}</option>`)}</select>${was(v.pack !== o?.pack, packs.find((p) => p.id === o?.pack)?.name ?? o?.pack)}</label>
       <label class="field inline"><span>Açık (panelde görünür)</span><input type="checkbox" checked=${v.enabled} onChange=${(e) => setV({ ...v, enabled: e.target.checked })} /></label>
     </div></div>
 
     <h3>Resim</h3>
-    ${pack.stage && html`<p class="note">Sahne animasyonu yalnız Lottie (JSON) olur: mikrofondaki kişinin fotoğrafı üstünde bir kez oynar. Ücretli yapmak için fiyatlı bir Sahne paketine taşıyın.</p>`}
+    ${pack.stage && html`<p class="note">Sahne animasyonu yalnız Lottie (JSON) olur: mikrofondaki kişinin fotoğrafı üstünde bir kez oynar. Boyut ve süre dosyanın kendisinden gelir; değiştirmek için düzenlenmiş dosyayı yükleyin.</p>`}
     <p class="muted">Saydam (arka planı silinmiş) PNG ya da WebP, kare, ${L.artMinPx}–${L.artMaxPx} piksel (önerilen 256 × 256), ya da en çok ${num(L.lottieMaxMs / 1000)} saniyelik bir Lottie animasyonu (JSON, resimleri dosyanın içinde); en çok ${kb(L.artBytes)}. Lottie telefonda oynar; burada emojisi görünür.${app ? ' Seçmezseniz uygulamanın resmi kalır.' : ''}</p>
     <div class="row gap wrap">
       <input type="file" accept="image/png,image/webp,application/json,.json" aria-label="Çıkartma resmi" onChange=${pick} />
