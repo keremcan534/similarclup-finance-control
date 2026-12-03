@@ -39,7 +39,7 @@ export function AppHostBonus() {
     }
   };
 
-  return html`<${Page} title="Yayıncı haftalık bonusu" subtitle="Ajansa bağlı yayıncılar ve yönetim yayıncıları (kayıttan 3 gün sonra ajansı olmayan ya da ajanstan düşen), haftada (Pazartesi 00:00 – Pazar 23:59:59, Türkiye saati) kazandıkları elmasla ulaştıkları baremin bonusunu her Pazartesi 00:00’da elmas olarak alır; bildirim SimilarClub Sistem’den gider. Bonustan ajans komisyonu çıkmaz. Baremler ve açma/kapama: Canlı ayarlar › Yayıncı haftalık bonusu.">
+  return html`<${Page} title="Yayıncı haftalık bonusu" subtitle="Ajansa bağlı yayıncılar ve yönetim yayıncıları (kayıttan 3 gün sonra ajansı olmayan ya da ajanstan düşen), haftada (Pazartesi 00:00 – Pazar 23:59:59, Türkiye saati) kazandıkları elmasla ulaştıkları baremin bonusunu her Pazartesi 00:00’da elmas olarak alır; bildirim SimilarClub Sistem’den gider. Bonus için haftada en az 10.000 elmas (10 $) kazanmak gerekir. Bonustan ajans komisyonu çıkmaz. Baremler ve açma/kapama: Canlı ayarlar › Yayıncı haftalık bonusu.">
     ${prompt}
     <${Loading} state=${data}>${(d) => html`
       ${!d.on && html`<p class="note bad">Bonus şu an kapalı: kapalıyken biten hafta ödenmez (atlanır). Atlanan haftayı bu sayfadan ödeyebilirsiniz.</p>`}
@@ -81,7 +81,8 @@ export function AppHostBonus() {
         <${Table} dense columns=${[
           { key: 'from', label: 'Haftalık kazanç', render: (t) => `${num(t.from)}${t.to ? ` – ${num(t.to)}` : ' ve üstü'} 💎` },
           { key: 'bonus', label: 'Bonus', align: 'right', render: (t) => `${num(t.bonus)} 💎` },
-        ]} rows=${d.tiers.map((t, i) => ({ ...t, to: d.tiers[i + 1] ? d.tiers[i + 1].from - 1 : null }))} />
+          ...(d.perUsd ? [{ key: 'usd', label: 'Bonus / $', align: 'right', render: (t) => `$${num(t.bonus / d.perUsd)}` }] : []),
+        ]} rows=${[...(d.tiers[0]?.from > 1 ? [{ from: 0, bonus: 0, to: d.tiers[0].from - 1 }] : []), ...d.tiers.map((t, i) => ({ ...t, to: d.tiers[i + 1] ? d.tiers[i + 1].from - 1 : null }))]} />
       </${Card}>`}</${Loading}>
   </${Page}>`;
 }
