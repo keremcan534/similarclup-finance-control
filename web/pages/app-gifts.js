@@ -223,7 +223,7 @@ export function AppGifts({ query }) {
             key: 'price',
             label: 'Fiyat (jeton)',
             align: 'right',
-            render: (g) => html`${num(g.price)}${g.builtin && g.price !== g.original.price ? html`<br /><small class="muted">uygulamada <s>${num(g.original.price)}</s></small>` : ''}${g.sent.count ? html`<br /><small class="muted" title=${`${num(g.sent.coins)} jeton${g.sent.days ? `, son ${g.sent.days} gün` : ''}`}>${num(g.sent.count)} gönderim</small>` : ''}`,
+            render: (g) => html`${g.price === 0 ? 'Ücretsiz' : num(g.price)}${g.builtin && g.price !== g.original.price ? html`<br /><small class="muted">uygulamada <s>${num(g.original.price)}</s></small>` : ''}${g.sent.count ? html`<br /><small class="muted" title=${`${num(g.sent.coins)} jeton${g.sent.days ? `, son ${g.sent.days} gün` : ''}`}>${num(g.sent.count)} gönderim</small>` : ''}`,
           },
           {
             key: 'enabled',
@@ -523,7 +523,10 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
     const name = v.name.replace(/\s+/g, ' ').trim();
     const price = Number(v.price);
     if (name.length < L.nameMin || name.length > L.nameMax) return showError(new Error(`Ad ${L.nameMin}–${L.nameMax} karakter olmalı`));
-    if (!Number.isSafeInteger(price) || price < 1 || price > L.priceMax) return showError(new Error(`Fiyat 1–${num(L.priceMax)} jeton arasında bir tam sayı olmalı`));
+    // 0: a free gift (owners, 4 Dec 2026; the app caps it a day per person, Canlı ayarlar › Ücretsiz hediye), never a
+    // bond gift or Koruma Kartı (the app's sentences).
+    if (v.price === '' || !Number.isSafeInteger(price) || price < 0 || price > L.priceMax) return showError(new Error(`Fiyat 0–${num(L.priceMax)} jeton arasında bir tam sayı olmalı (0: ücretsiz)`));
+    if (price === 0 && plainOnly(gift?.id)) return showError(new Error('Bağ hediyesi ve Koruma Kartı ücretsiz olamaz'));
     if (!gift && !icon) return showError(new Error('İkon seçin'));
     if (proposalOn && v.proposal && v.cat !== 'couple') return showError(new Error('İlişki teklifinde yalnız Çift rafındaki hediyeler kullanılır'));
     // Profil izi and Global hediye, checked here as the app's server checks them (its sentence still wins).
@@ -571,8 +574,8 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
         const patch = {};
         for (const k of ['name', 'price', 'cat', 'minSvip', 'enabled']) if (fields[k] !== gift[k]) patch[k] = fields[k];
         if (fields.minRank !== undefined && fields.minRank !== (gift.minRank ?? 0)) patch.minRank = fields.minRank;
-        // Yakında (the app server's soon, 22 Nov 2026): only on the app's own gifts, only on a server that answers it.
-        if (gift.soon !== undefined && !!v.soon !== (gift.soon === true)) patch.soon = !!v.soon;
+        // Yakında (the app server's soon, 22 Nov 2026; admins' own gifts too since 4 Dec 2026).
+        if (!!v.soon !== (gift.soon === true)) patch.soon = !!v.soon;
         // İlişki teklifinde kullanılır: off by itself when the gift leaves the Çift shelf.
         const proposal = !!v.proposal && v.cat === 'couple';
         if (proposalOn && gift.proposal !== undefined && proposal !== (gift.proposal === true)) patch.proposal = proposal;
@@ -615,13 +618,13 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
     ${app && html`<p class="note">Uygulamayla gelen bir hediye. Değiştirdiğiniz her şey uygulama güncellemesi olmadan telefonlara gider; listedeki <b>Orijinale dön</b> hepsini geri alır. Fiyatı değişirse eski APK'lar bu hediyeyi göstermez (yanlış fiyat göstermesinler diye).</p>`}
     <div class="form"><div class="grid2">
       <label class="field"><span>Ad *</span><input value=${v.name} maxlength=${L.nameMax} onInput=${set('name')} placeholder="Ör. Altın Yıldız" />${was(v.name.trim() !== o?.name, o?.name)}</label>
-      <label class="field"><span>Fiyat (jeton) *</span><input inputmode="numeric" value=${v.price} onInput=${(e) => setV({ ...v, price: e.target.value.replace(/[^\d]/g, '') })} placeholder="Ör. 9999" /><small class="muted">${isBondGift(gift) ? 'Bağ isteğinin fiyatı. Değişiklik yeni isteklerden itibaren geçer; bekleyen istekler kendi fiyatını tutar. Fiyat uygulamanınkinden farklıyken eski APK\'lar bağ isteği gönderemez, güncelleme ister.' : `1–${num(L.priceMax)} jeton; değişiklik yeni gönderimlerden itibaren geçer.`}</small>${was(price !== o?.price, `${num(o?.price)} jeton`)}</label>
+      <label class="field"><span>Fiyat (jeton) *</span><input inputmode="numeric" value=${v.price} onInput=${(e) => setV({ ...v, price: e.target.value.replace(/[^\d]/g, '') })} placeholder="Ör. 9999" /><small class="muted">${isBondGift(gift) ? 'Bağ isteğinin fiyatı. Değişiklik yeni isteklerden itibaren geçer; bekleyen istekler kendi fiyatını tutar. Fiyat uygulamanınkinden farklıyken eski APK\'lar bağ isteği gönderemez, güncelleme ister.' : `0–${num(L.priceMax)} jeton (0: ücretsiz; kişi başı günlük sınırı Canlı ayarlar › Ücretsiz hediye'de). Değişiklik yeni gönderimlerden itibaren geçer.`}</small>${was(price !== o?.price, `${num(o?.price)} jeton`)}</label>
       <label class="field"><span>Raf</span><select value=${v.cat} onChange=${set('cat')}>${(isBondGift(gift) ? CATS.filter(([k]) => k === 'family' || k === 'couple') : app ? CATS.filter(([k]) => k !== 'rank') : CATS).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>${isBondGift(gift) ? html`<small class="muted">Bağ hediyesi Aile ve Dost ya da Çift rafında olur.</small>` : ''}${was(v.cat !== o?.cat, `${CAT[o?.cat]}${o?.cat === 'privilege' ? ` · VIP ${o.minSvip}+` : ''}`)}</label>
       ${v.cat === 'rank' && html`<label class="field"><span>En düşük rütbe</span><select value=${v.minRank} onChange=${set('minRank')}>${[1, 2, 3, 4, 5].map((n) => html`<option value=${String(n)}>${rankName(n, admin.rankTiers)} ve üzeri</option>`)}</select><small class="muted">Yalnız bu rütbe ve üstündekiler gönderir; hediye yine jetonla gönderilir, alıcıya rütbe şartı yoktur.</small></label>`}
       ${v.cat === 'privilege' && html`<label class="field"><span>En düşük VIP seviyesi</span><select value=${v.minSvip} onChange=${set('minSvip')}>${Array.from({ length: L.svipMax }, (_, i) => html`<option value=${String(i + 1)}>VIP ${i + 1}</option>`)}</select></label>`}
       <label class="field"><span>Emoji ${app ? '' : '(isteğe bağlı)'}</span><input value=${v.emoji} maxlength="8" onInput=${set('emoji')} placeholder=${app ? o.emoji : '🎁'} /><small class="muted">Sohbet satırlarında ve ikon yüklenmeden önce görünür.</small>${was(v.emoji.trim() && v.emoji.trim() !== o?.emoji, o?.emoji)}</label>
       <label class="field inline"><span>Rafta (herkes görür)</span><input type="checkbox" checked=${v.enabled} onChange=${set('enabled')} />${was(!!v.enabled !== o?.enabled, o?.enabled ? 'rafta' : 'duraklatılmış')}</label>
-      ${gift?.soon !== undefined && html`<label class="field inline wide"><span><b>Yakında</b> (rafta soluk görünür, üstünde "Yakında" yazar, gönderilemez${isBondGift(gift) ? '; bu bağ türü için yeni istek de gönderilemez, kurulmuş bağlar sürer' : ''})<br /><small class="muted">Eski APK'lar Yakında hediyeyi rafta hiç görmez.</small></span><input type="checkbox" checked=${v.soon} onChange=${set('soon')} />${was(!!v.soon !== !!o?.soon, o?.soon ? 'yakında' : 'açık')}</label>`}
+      ${gift && html`<label class="field inline wide"><span><b>Yakında</b> (rafta soluk görünür, üstünde "Yakında" yazar, gönderilemez${isBondGift(gift) ? '; bu bağ türü için yeni istek de gönderilemez, kurulmuş bağlar sürer' : ''})<br /><small class="muted">Eski APK'lar Yakında hediyeyi rafta hiç görmez.</small></span><input type="checkbox" checked=${v.soon} onChange=${set('soon')} />${was(!!v.soon !== !!o?.soon, o?.soon ? 'yakında' : 'açık')}</label>`}
       ${relOn && html`<label class="field wide"><span><b>İlişki hediyesi</b> (yalnız gönderenin partnerine gider; seçilen Kalp Seviyesinden itibaren)<br /><small class="muted">Eski uygulamalar bu hediyeyi görmez. Alıcının elması hediye kurallarıyla aynıdır; seviye ya da ilişki ek kazanç getirmez.</small></span><select value=${v.relLevel} onChange=${set('relLevel')}><option value="0">Hayır (herkese gönderilir)</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => html`<option value=${String(n)}>Evet, Kalp Lv${n} ve üstü</option>`)}</select>${was(Number(v.relLevel) !== (o?.relLevel ?? 0), 'yok')}</label>`}
       ${proposalOn && v.cat === 'couple' && html`<label class="field inline wide"><span><b>İlişki teklifinde kullanılır</b> (İlişki teklifi gönderilirken seçilebilir: jeton bekletilir; kabul edilirse hediye gibi alana elmas olur, reddedilir ya da süresi dolarsa gönderene döner)<br /><small class="muted">Kaldırılırsa yeni tekliflerde görünmez; bekleyen teklifler kendi hediyesiyle sürer. Yalnız Çift rafındaki hediyelerde.</small></span><input type="checkbox" checked=${v.proposal} onChange=${set('proposal')} />${was(!!v.proposal !== !!o?.proposal, o?.proposal ? 'teklifte' : 'teklifte değil')}</label>`}
       ${!box.hidden && html`<label class="field inline wide"><span><b>Global hediye</b> (ülkedeki bütün odalarda duyurulur: gönderenin ve alıcının adıyla)<br /><small class="muted">${box.hint}</small></span><input type="checkbox" checked=${v.global} disabled=${box.disabled} onChange=${set('global')} />${was(!!v.global !== !!o?.global, o?.global ? 'global' : 'global değil')}</label>`}
@@ -683,7 +686,7 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
       <div class="gift-tile">
         ${iconUrl ? html`<img src=${iconUrl} alt="" />` : html`<span class="gift-emoji">${v.emoji.trim() || o?.emoji || '🎁'}</span>`}
         <b>${v.name.trim() || 'Hediye adı'}</b>
-        <small>${v.cat === 'privilege' ? `VIP ${v.minSvip}` : `🪙 ${Number.isSafeInteger(price) && price > 0 ? num(price) : '—'}`}</small>
+        <small>${v.cat === 'privilege' ? `VIP ${v.minSvip}` : v.price !== '' && price === 0 ? 'Ücretsiz' : `🪙 ${Number.isSafeInteger(price) && price > 0 ? num(price) : '—'}`}</small>
       </div>
       ${iconUrl && html`<img class="gift-big" src=${iconUrl} alt="" />`}
       <div class="muted">${CAT[v.cat]} rafı · ${v.enabled ? 'rafta' : 'kapalı'}</div>

@@ -60,6 +60,13 @@ const SHORT = 'Merhaba 👋';
 const LONG = 'Bu akşam saat 9’da odada buluşuyoruz, herkes gelsin! 🎉';
 const FIELD_TR = { name: 'ad', price: 'fiyat', days: 'süre', minVip: 'VIP', enabled: 'rafta / kapalı', look: 'renk' };
 const daysText = (d) => (d ? `${num(d)} gün` : 'süresiz');
+const priceText = (p) => (p === 0 ? 'Ücretsiz' : `🪙 ${num(p)}`);
+/** POST /api/app/shop/delete's answer as a sentence: { deleted, refunded: { people, coins, rooms } } (an older app server: none). */
+const refundText = (r) => {
+  const b = r?.refunded;
+  if (!b || !(b.people || b.rooms)) return 'Silindi';
+  return `Silindi: ${b.rooms ? `${num(b.rooms)} odadan geri alındı, ` : ''}${num(b.people)} kişiye ${num(b.coins)} jeton iade edildi`;
+};
 const pct = (x) => `${Math.round(x * 1000) / 10}`;
 const SAMPLE = 'KaaN';
 const sec = (s) => (Math.round(s * 10) / 10).toLocaleString('tr-TR', { minimumFractionDigits: 1 });
@@ -444,9 +451,12 @@ export function AppShop() {
     if (!confirm(`“${x.name}” uygulamadaki haline dönsün mü? Geri alınacak: ${x.changed.map((f) => FIELD_TR[f] ?? f).join(', ')}. Sırası değişmez.`)) return;
     (await act(() => post('/api/app/shop/reset', { id: x.id }), 'Orijinaline döndü')) && done();
   };
+  // Deleting an item somebody has (owners, 4 Dec 2026): the app takes it back from each owner (a seat color from each
+  // room) and gives them the unused part of what they paid as coins, and tells them.
   const remove = async (x) => {
-    if (!confirm(`“${x.name}” silinsin mi? Resmi ve videosu da silinir. Geri alınamaz.`)) return;
-    (await act(() => post('/api/app/shop/delete', { id: x.id }), 'Silindi')) && done();
+    const held = x.owners > 0 ? ` ${num(x.owners)} ${x.kind === 'seat' ? 'odada' : 'kişide'} var: ${x.kind === 'seat' ? 'odalardan' : 'sahiplerinden'} geri alınır, kullanılmayan kısmı sahiplerine jeton olarak iade edilir ve bildirim gider.` : '';
+    if (!confirm(`“${x.name}” silinsin mi?${held} Resmi ve videosu da silinir. Geri alınamaz.`)) return;
+    (await act(() => post('/api/app/shop/delete', { id: x.id }), refundText)) && done();
   };
 
   return html`<${Page}
@@ -501,8 +511,8 @@ export function AppShop() {
             ${x.kind === 'seat' && x.look ? html`<${SeatPreview} color=${x.look.color} size=${64} />` : ''}
             <div class="stack" style="flex:1">
               ${x.kind === 'seat'
-                ? html`<div>${x.default ? 'Ücretsiz · her odanın rengi' : `🪙 ${num(x.price)} · ${daysText(x.days)} · ${num(x.owners)} odada`}</div>`
-                : html`<div>🪙 ${num(x.price)} · ${daysText(x.days)}${x.minVip ? ` · VIP ${x.minVip}+` : ''} · ${num(x.owners)} kişide</div>`}
+                ? html`<div>${x.default ? 'Ücretsiz · her odanın rengi' : `${priceText(x.price)} · ${daysText(x.days)} · ${num(x.owners)} odada`}</div>`
+                : html`<div>${priceText(x.price)} · ${daysText(x.days)}${x.minVip ? ` · VIP ${x.minVip}+` : ''} · ${num(x.owners)} kişide</div>`}
               ${x.job?.status === 'failed' && html`<small class="bad">${x.job.error}</small>`}
               ${x.kind === 'seat' && x.default && html`<small class="muted">Her odanın varsayılan rengi: adı ve rengi değişir; fiyatı ve süresi olmaz, satıştan kalkmaz.</small>`}
               ${x.kind !== 'seat' && x.builtin && html`<small class="muted">Resmi ve animasyonu uygulamada; burada adı, fiyatı, süresi, VIP seviyesi ve satışta olup olmadığı değişir.</small>`}
@@ -515,7 +525,7 @@ export function AppShop() {
             <${Button} kind="ghost" onClick=${() => move(items, x, -1)} aria-label="Yukarı">↑</${Button}>
             <${Button} kind="ghost" onClick=${() => move(items, x, 1)} aria-label="Aşağı">↓</${Button}>
             ${x.builtin && x.changed?.length > 0 && html`<${Button} kind="ghost" onClick=${() => reset(x)}>Orijinaline dön</${Button}>`}
-            ${!x.builtin && x.owners === 0 && html`<${Button} kind="danger" onClick=${() => remove(x)}>Sil</${Button}>`}
+            ${!x.builtin && html`<${Button} kind="danger" onClick=${() => remove(x)}>Sil</${Button}>`}
           </div>`}
         </${Card}>`;
         })}</div>
@@ -834,7 +844,7 @@ function Editor({ item, kind, limits, convert, svga, onClose, onSaved }) {
   const save = async () => {
     // A seat color has no VIP level; the default one only its name and color. Its color goes when it changed.
     const body = seat
-      ? { name: v.name, ...(isDefault ? {} : { price: Number(v.price), days: Number(v.days), enabled: v.enabled }), ...(seatColor !== item?.look?.color ? { look: { color: seatColor } } : {}) }
+      ? { name: v.name, ...(isDefault ? {} : { price: Number(v.price), days: Number(v.days), enabled: v.enabled, ...(soonKnown && v.soon !== !!item?.soon ? { soon: v.soon } : {}) }), ...(seatColor !== item?.look?.color ? { look: { color: seatColor } } : {}) }
       : { name: v.name, price: Number(v.price), days: Number(v.days), minVip: Number(v.minVip), enabled: v.enabled, ...(soonKnown && v.soon !== !!item?.soon ? { soon: v.soon } : {}) };
     if (!seat && plansKnown) {
       const list = plans.filter((p) => p.days !== '' || p.price !== '').map((p) => ({ days: Number(p.days), price: Number(p.price) }));
@@ -896,7 +906,7 @@ function Editor({ item, kind, limits, convert, svga, onClose, onSaved }) {
   return html`<${Modal} title=${item ? `${item.name} · düzenle` : NEW_LABEL[kind]} onClose=${onClose} wide>
     <div class="grid2" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">
       <label class="field"><span>Ad *</span><input value=${v.name} maxlength=${limits.nameMax} onInput=${(e) => set('name', e.target.value)} /></label>
-      <label class="field"><span>Fiyat (jeton) *</span><input type="number" min="1" value=${v.price} disabled=${isDefault} onInput=${(e) => set('price', e.target.value)} /></label>
+      <label class="field"><span>Fiyat (jeton) *</span><input type="number" min="0" value=${v.price} disabled=${isDefault} onInput=${(e) => set('price', e.target.value)} />${!isDefault && html`<small class="muted">0: ücretsiz</small>`}</label>
       <label class="field"><span>Süre (gün; 0 = süresiz)</span><input type="number" min="0" max=${limits.daysMax} value=${v.days} disabled=${isDefault} onInput=${(e) => set('days', e.target.value)} /></label>
       ${!seat && html`<label class="field"><span>VIP seviyesi (0 = herkes)</span><input type="number" min="0" max=${limits.vipMax} value=${v.minVip} onInput=${(e) => set('minVip', e.target.value)} /></label>`}
     </div>
@@ -905,14 +915,14 @@ function Editor({ item, kind, limits, convert, svga, onClose, onSaved }) {
       ${plans.map(
         (p, i) => html`<div class="row gap" key=${i} style="align-items:center;margin-bottom:4px">
           <input type="number" min="1" max=${limits.daysMax} placeholder="gün" value=${p.days} style="width:80px" aria-label=${`Paket ${i + 1} günü`} onInput=${(e) => setPlans((l) => l.map((x, j) => (j === i ? { ...x, days: e.target.value } : x)))} /><span class="muted">gün</span>
-          <input type="number" min="1" placeholder="jeton" value=${p.price} style="width:120px" aria-label=${`Paket ${i + 1} fiyatı`} onInput=${(e) => setPlans((l) => l.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} /><span class="muted">jeton</span>
+          <input type="number" min="0" placeholder="jeton" value=${p.price} style="width:120px" aria-label=${`Paket ${i + 1} fiyatı`} onInput=${(e) => setPlans((l) => l.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} /><span class="muted">jeton</span>
           <button type="button" class="btn link" onClick=${() => setPlans((l) => l.filter((_, j) => j !== i))}>Kaldır</button>
         </div>`,
       )}
       ${plans.length < 3 && Number(v.days) > 0 && html`<button type="button" class="btn link" onClick=${() => setPlans((l) => [...l, { days: '', price: '' }])}>+ Süre paketi ekle</button>`}
     </div>`}
     ${!isDefault && html`<label class="field inline" style="margin-top:6px"><span>Satışta</span><input type="checkbox" checked=${v.enabled} onChange=${(e) => set('enabled', e.target.checked)} /></label>`}
-    ${soonKnown && !seat && html`<label class="field inline" style="margin-top:6px" title="Çarşı’da “Yakında” etiketiyle durur, satın alınamaz"><span>Yakında (rafta görünür, satılmaz)</span><input type="checkbox" checked=${v.soon} onChange=${(e) => set('soon', e.target.checked)} /></label>`}
+    ${soonKnown && !isDefault && html`<label class="field inline" style="margin-top:6px" title="Çarşı’da “Yakında” etiketiyle durur, satın alınamaz"><span>Yakında (rafta görünür, satılmaz)</span><input type="checkbox" checked=${v.soon} onChange=${(e) => set('soon', e.target.checked)} /></label>`}
     ${isDefault && html`<p class="note">Her odanın ücretsiz, varsayılan rengi: fiyatı ve süresi olmaz, satıştan kalkmaz. Adı ve rengi değişir.</p>`}
     ${seat && !isDefault && html`<p class="note">Oda sahibi bu rengi odası için alır; süre bitince oda varsayılan renge döner (0 gün: süresiz). Fiyatı ya da süreyi değiştirmek önceden alanları etkilemez.</p>`}
     ${!own && !seat && html`<p class="note">Uygulamanın kendi eşyasının görünüşü uygulamada.${NEW_LABEL[kind] ? ` Yeni görünüşle bir eşya için "${NEW_LABEL[kind]}" ekleyin.` : ''}</p>`}
@@ -1257,7 +1267,7 @@ function BulkFrames({ limits, taken, onClose, onDone }) {
   const todo = rows.filter((r) => r.on && !r.problem && r.state !== 'done');
   const run = async () => {
     const price = Number(common.price);
-    if (!Number.isSafeInteger(price) || price < 1) return alert('Fiyatı yazın (jeton, hepsi için)');
+    if (common.price === '' || !Number.isSafeInteger(price) || price < 0) return alert('Fiyatı yazın (jeton, hepsi için; 0: ücretsiz)');
     let added = 0;
     let failed = 0;
     setBusy('Ekleniyor…');
@@ -1300,7 +1310,7 @@ function BulkFrames({ limits, taken, onClose, onDone }) {
     </div>
     ${rows.length > 0 &&
     html`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:8px">
-        <label class="field"><span>Fiyat (jeton) *: hepsi</span><input type="number" min="1" value=${common.price} onInput=${(e) => setAll('price', e.target.value)} /></label>
+        <label class="field"><span>Fiyat (jeton) *: hepsi (0: ücretsiz)</span><input type="number" min="0" value=${common.price} onInput=${(e) => setAll('price', e.target.value)} /></label>
         <label class="field"><span>Süre (gün; 0 = süresiz)</span><input type="number" min="0" max=${limits.daysMax} value=${common.days} onInput=${(e) => setAll('days', e.target.value)} /></label>
         <label class="field"><span>VIP seviyesi (0 = herkes)</span><input type="number" min="0" max=${limits.vipMax} value=${common.minVip} onInput=${(e) => setAll('minVip', e.target.value)} /></label>
         <label class="field inline" style="align-self:end"><span>Satışta</span><input type="checkbox" checked=${common.enabled} onChange=${(e) => setAll('enabled', e.target.checked)} /></label>

@@ -1041,6 +1041,7 @@ test('Aile koleksiyonu ve Birlik Anıtı: parçalar, ekleme ve değiştirme, ail
     ['POST', '/api/admin/families/items'],
     ['POST', '/api/admin/families/items/grant'],
     ['POST', '/api/admin/families/items/revoke'],
+    ['POST', '/api/admin/families/items/delete'],
     ['GET', '/api/admin/families/monument'],
   ]) {
     assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.users', `${method} ${path}`);
@@ -1662,6 +1663,7 @@ test('Seviye ve görev ödülleri: Seviyeler ve VIP yetkisiyle; ekleme ve kaldı
     ['GET', '/api/app/level-rewards', undefined],
     ['POST', '/api/app/level-rewards', { system: 'vip', level: 5, sku: 'fr-neon', days: 30 }],
     ['POST', '/api/app/level-rewards/delete', { id: 7 }],
+    ['POST', '/api/app/level-rewards/update', { id: 7, level: 6, days: 0 }],
     ['GET', '/api/app/task-rewards', undefined],
     ['POST', '/api/app/task-rewards', { task: 'call', sku: 'bb-candy', days: 1 }],
     ['POST', '/api/app/task-rewards/delete', { id: 3 }],
