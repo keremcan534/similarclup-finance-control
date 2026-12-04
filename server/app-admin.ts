@@ -316,7 +316,10 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/agency/adjust', 'app.agency_ledger'],
   ['POST', '/api/admin/agency/periods/close', 'app.agency_ledger'],
   ['POST', '/api/admin/agency/settings', 'app.agency_ledger'],
-  // Ajans merkezi's staff: roles and who holds them, BD assignment, operations score, violations and appeals, the
+  // Who is an agency's BD: the BD earns platform money on its commission (the app refuses one's own account), so
+  // with the ledger, not with the centre's staff pages.
+  ['POST', '/api/admin/agency/bd', 'app.agency_ledger'],
+  // Ajans merkezi's staff: roles and who holds them, operations score, violations and appeals, the
   // background jobs run now. Making a role or giving a person the centre's powers (payout approval, the commission
   // ledger: used in the app with that account's own session) is the Süper yönetici's alone (app.agency_roles).
   ['GET', '/api/admin/agency/roles', 'app.agency_staff'],
@@ -324,7 +327,6 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/agency/staff', 'app.agency_staff'],
   ['POST', '/api/admin/agency/staff/set', 'app.agency_roles'],
   ['POST', '/api/admin/agency/staff/remove', 'app.agency_staff'],
-  ['POST', '/api/admin/agency/bd', 'app.agency_staff'],
   ['POST', '/api/admin/agency/ops-score', 'app.agency_staff'],
   ['POST', '/api/admin/agency/violation', 'app.agency_staff'],
   ['GET', '/api/admin/agency/appeals', 'app.agency_staff'],

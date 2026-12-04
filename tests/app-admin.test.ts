@@ -507,6 +507,12 @@ test('operasyon sayfaları: operasyon yöneticisi evet, finans yöneticisi ve sa
   assert.equal((await fetch(`${base}/api/app/media/f/ticket/u1/x.png`, { headers: ops })).status, 200);
 });
 
+test('ajansın BD sorumlusu komisyon defteri yetkisiyle atanır (BD platformun parasını alır)', () => {
+  assert.equal(APP_ROUTES.find(([m, p]) => m === 'POST' && p === '/api/admin/agency/bd')?.[2], 'app.agency_ledger');
+  // The operations manager keeps the centre's staff pages, not the BD.
+  assert.equal(APP_ROUTES.find(([m, p]) => m === 'POST' && p === '/api/admin/agency/ops-score')?.[2], 'app.agency_staff');
+});
+
 test('Destek yapay zekâsının harcaması destek yetkisiyle okunur', () => {
   assert.equal(APP_ROUTES.find(([m, p]) => m === 'GET' && p === '/api/admin/support/ai')?.[2], 'app.support');
 });
