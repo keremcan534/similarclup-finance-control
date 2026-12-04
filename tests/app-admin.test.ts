@@ -360,7 +360,7 @@ test('para sayfaları: her biri kendi yetkisiyle; operasyon yöneticisi yalnız 
   const fin = await loginAs('fin@test.local');
   const ops = await loginAs('ops@test.local');
   const ro = await loginAs('ro@test.local');
-  const reads = ['/api/app/withdrawals?status=all', '/api/app/agency/payouts?status=ready', '/api/app/agency/settings', '/api/app/purchases?q=ab', '/api/app/wallet/audit?user=u1', '/api/app/live-settings', '/api/app/live-settings/history?limit=30', '/api/app/host-bonus?week=2026-11-16'];
+  const reads = ['/api/app/withdrawals?status=all', '/api/app/withdrawals?status=paid&cursor=9&limit=50', '/api/app/withdrawals/summary?from=2026-12-01&to=2026-12-04', '/api/app/agency/payouts?status=ready', '/api/app/agency/settings', '/api/app/purchases?q=ab', '/api/app/wallet/audit?user=u1', '/api/app/live-settings', '/api/app/live-settings/history?limit=30', '/api/app/host-bonus?week=2026-11-16'];
   const reports = ['/api/app/alerts', '/api/app/finance-sync'];
   for (const p of [...reads, ...reports]) {
     const r = await call('GET', p, undefined, fin);
@@ -507,6 +507,12 @@ test('operasyon sayfaları: operasyon yöneticisi evet, finans yöneticisi ve sa
   assert.equal((await fetch(`${base}/api/app/media/f/ticket/u1/x.png`, { headers: ops })).status, 200);
 });
 
+test('ajansın BD sorumlusu komisyon defteri yetkisiyle atanır (BD platformun parasını alır)', () => {
+  assert.equal(APP_ROUTES.find(([m, p]) => m === 'POST' && p === '/api/admin/agency/bd')?.[2], 'app.agency_ledger');
+  // The operations manager keeps the centre's staff pages, not the BD.
+  assert.equal(APP_ROUTES.find(([m, p]) => m === 'POST' && p === '/api/admin/agency/ops-score')?.[2], 'app.agency_staff');
+});
+
 test('Destek yapay zekâsının harcaması destek yetkisiyle okunur', () => {
   assert.equal(APP_ROUTES.find(([m, p]) => m === 'GET' && p === '/api/admin/support/ai')?.[2], 'app.support');
 });
@@ -637,9 +643,13 @@ test('Yönetim\'in kalanı: yaptırımlar, ajans personeli, mağaza eşyaları, 
   assert.equal(await post('/api/app/jeton/load', { bank: 'b', to: 'u', coins: 1000, valueTl: 50, ref: 'r7654322' }, fin), 403);
   assert.equal(await post('/api/app/jeton/reverse', { transfer: 1 }, fin), 403);
   assert.equal(await get('/api/app/jeton/loads', fin), 403);
+  assert.equal(await post('/api/app/jeton/wholesale/reverse', { transfer: 1, reason: 'Yanlış' }, fin), 403);
+  // The Jeton Noktası figures: read-only, for whoever has the Jeton Noktası page; the period goes to the app as given.
+  assert.equal(await get('/api/app/jeton/summary?from=2026-12-01&to=2026-12-04', fin), 200);
+  assert.equal(seen.at(-1)!.path, '/api/admin/jeton/summary?from=2026-12-01&to=2026-12-04');
   for (const p of ['/api/app/sanctions/meta', '/api/app/agency/staff']) assert.equal(await get(p, fin), 403, `fin ${p}`);
   // Read only: none of it.
-  for (const p of ['/api/app/sanctions/meta', '/api/app/agency/roles', '/api/app/economy/reviews']) assert.equal(await get(p, ro), 403, `ro ${p}`);
+  for (const p of ['/api/app/sanctions/meta', '/api/app/agency/roles', '/api/app/economy/reviews', '/api/app/jeton/summary']) assert.equal(await get(p, ro), 403, `ro ${p}`);
 });
 
 test('kişinin ID’si: hesap alanı olan her sayfanın yetkisiyle uygulamada aranır (moderatör de); salt okunur hayır', async () => {

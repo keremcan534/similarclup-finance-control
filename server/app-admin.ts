@@ -122,6 +122,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/withdrawals', 'app.withdrawals'],
   ['POST', '/api/admin/withdrawals/start', 'app.withdrawals'],
   ['POST', '/api/admin/withdrawals/decide', 'app.withdrawals'],
+  // Para çekme's cards: counts, diamonds, USD and TL by status for a period (Turkey days), real and play money apart.
+  ['GET', '/api/admin/withdrawals/summary', 'app.withdrawals'],
   // Yayıncı haftalık bonusu (the app's host-bonus.mjs): the weeks and their bonuses, a skipped week paid, a bonus taken back.
   ['GET', '/api/admin/host-bonus', 'app.host_bonus'],
   ['POST', '/api/admin/host-bonus/pay', 'app.host_bonus'],
@@ -316,7 +318,10 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/agency/adjust', 'app.agency_ledger'],
   ['POST', '/api/admin/agency/periods/close', 'app.agency_ledger'],
   ['POST', '/api/admin/agency/settings', 'app.agency_ledger'],
-  // Ajans merkezi's staff: roles and who holds them, BD assignment, operations score, violations and appeals, the
+  // Who is an agency's BD: the BD earns platform money on its commission (the app refuses one's own account), so
+  // with the ledger, not with the centre's staff pages.
+  ['POST', '/api/admin/agency/bd', 'app.agency_ledger'],
+  // Ajans merkezi's staff: roles and who holds them, operations score, violations and appeals, the
   // background jobs run now. Making a role or giving a person the centre's powers (payout approval, the commission
   // ledger: used in the app with that account's own session) is the Süper yönetici's alone (app.agency_roles).
   ['GET', '/api/admin/agency/roles', 'app.agency_staff'],
@@ -324,7 +329,6 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/agency/staff', 'app.agency_staff'],
   ['POST', '/api/admin/agency/staff/set', 'app.agency_roles'],
   ['POST', '/api/admin/agency/staff/remove', 'app.agency_staff'],
-  ['POST', '/api/admin/agency/bd', 'app.agency_staff'],
   ['POST', '/api/admin/agency/ops-score', 'app.agency_staff'],
   ['POST', '/api/admin/agency/violation', 'app.agency_staff'],
   ['GET', '/api/admin/agency/appeals', 'app.agency_staff'],
@@ -358,6 +362,11 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/jeton/loads', 'app.jeton_load'],
   ['POST', '/api/admin/jeton/load', 'app.jeton_load'],
   ['POST', '/api/admin/jeton/reverse', 'app.jeton_load'],
+  // A wrong wholesale taken back (its unsold part; refunded to finance at its share of the price): the Süper yönetici.
+  ['POST', '/api/admin/jeton/wholesale/reverse', 'app.jeton_load'],
+  // Jeton Noktası figures for a period (sales to people, loads with what was paid, diamonds bought from hosts, stock
+  // made, balances now): read-only, on the Jeton Noktası page.
+  ['GET', '/api/admin/jeton/summary', ['app.jeton', 'app.jeton_load']],
 ];
 /** POSTs that only compute (nothing changes in the app): no row in this panel's audit log. */
 const COMPUTE_ONLY = new Set(['/api/admin/agency/simulate', '/api/admin/levels/preview']);

@@ -31,11 +31,11 @@ Content-Type: application/json
  {"type":"purchase","idempotency_key":"order-123","occurred_at":"2026-10-01T10:00:00Z","user_ref":"u1","channel":"google","amount":"99.99","currency":"TRY","coins":1000,"product_ref":"pack_1000"},
  {"type":"gift","idempotency_key":"gift-555","occurred_at":"2026-10-01T10:05:00Z","sender_ref":"u1","publisher_ref":"u100","gift_ref":"ROSE","coins":100,"room_ref":"r9","event_ref":"PK-42"},
  {"type":"call","idempotency_key":"call-77","publisher_ref":"u100","user_ref":"u1","kind":"video","minutes":"12.5","coins":250},
- {"type":"refund","idempotency_key":"refund-1","original_key":"order-123","amount":"99.99"},
+ {"type":"refund","idempotency_key":"iade-1","original_key":"order-123","amount":"99.99"},
  {"type":"usage","idempotency_key":"agora-2026-10-01","provider_code":"AGORA","service":"voice_minutes","period":"2026-10","quantity":"125000"},
  {"type":"publisher","external_id":"u100","name":"Deniz","agency_code":"AG1"}
 ]}</pre>
-        <p>Olay türleri: purchase, refund, chargeback, gift, gift_reversal, call, game, bonus_grant, promotion, coin_spend, usage, publisher, payout, publisher_bonus. Yanıt her olay için <code>created</code>, <code>duplicate</code> veya <code>error</code> döner; hatalı olaylar diğerlerini durdurmaz.</p>
+        <p>Olay türleri: purchase, refund, chargeback, gift, gift_reversal, commission_reversal, call, game, bonus_grant, promotion, coin_spend, usage, publisher, payout, publisher_bonus. Yanıt her olay için <code>created</code>, <code>duplicate</code> veya <code>error</code> döner; hatalı olaylar diğerlerini durdurmaz.</p>
       </${Card}>
       <${Card} title="İçe aktarma geçmişi">
         <${Table} dense columns=${[

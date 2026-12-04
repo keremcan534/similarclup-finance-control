@@ -42,13 +42,48 @@ npm run backup    # tutarlı anlık yedek + bütünlük ve denetim zinciri doğr
 npm run restore -- data/backups/finance-....db   # sunucu durdurulmuşken
 ```
 
+### Açılış sıfırlaması
+
+Uygulamanın veritabanı yayına başlarken sıfırlanınca (uygulama deposundaki "Veritabanını sıfırla" işi) panel de test
+döneminde uygulamadan gelen kayıtları bırakır, rakamlar sıfırdan başlar. Bu iş onu kendiliğinden çalıştırır; elle:
+
+```bash
+npm run reset-app-data -- --check              # yalnız denetler, hiçbir şeyi değiştirmez
+npm run reset-app-data -- --confirm SIFIRLA   # panel durdurulmuşken
+```
+
+- **Silinenler:** bütün jeton/elmas hareketleri, uygulamanın satın alma, iade ve ödeme kayıtları, bunlardan hesaplanan
+  komisyonlar, hakedişler (satırları, ödemeleri, düzeltmeleri), uyarılar, uygulamanın gönderdiği kullanım dakikaları ve
+  aktarım günlüğü.
+- **Arşivlenenler (silinmez):** uygulamanın açtığı ajans, BD ve yayıncılar (uygulamada o hesaplar artık yok). Aynı
+  numarayla pasif kalırlar ve uygulamadan ayrılırlar: kodlarının başına `ARSIV-<numara>:`, yayıncı kimliğinin başına
+  `arsiv-<numara>:` eklenir, uygulama bağlantısı silinir. Böylece bir kuralın, sözleşmenin ya da denetim kaydının
+  numarayla andığı taraf hep aynı kalır; yayından sonra açılan yeni bir ajans eski bir numarayı alıp eski bir kuralın
+  ödemesini almaz.
+- **Numaralar yeniden verilmez:** boşaltılan tablolar sıfırlamada `AUTOINCREMENT` ile yeniden kurulur ve sayaçları
+  sıfırlamadan önceki son numaradan devam eder. Eski bir denetim kaydının gösterdiği numara yeni bir kayda gitmez.
+- **Kural denetimi:** etkin ya da onay bekleyen bir komisyon kuralı arşivlenecek bir tarafa ödeme yapıyorsa (sabit
+  alıcı ya da dönem kuralının taraf listesi) sıfırlama hiçbir şeyi değiştirmeden durur ve kuralları sayar: önce kuralı
+  yeni sürümle değiştirin ya da emekliye ayırın; tarafı tutmak istiyorsanız ona sözleşme ekleyin. Yalnız süzgeçte o
+  tarafı anan kurallar ve taslaklar listelenir, sıfırlamayı durdurmaz. Uygulamadaki iş bu denetimi silmeden önce yapar.
+- **Kalanlar:** panel kullanıcıları (iki adımlı doğrulamalarıyla), roller, ayarlar, kurlar, jeton/elmas değerleri,
+  vergiler, kanallar ve kesintileri, komisyon kuralları, dönemler, sözleşmeler, maliyetler, tarifeler, faturalar,
+  giderler ve ödemeleri, nakit, bütçeler, uyarı kuralları, entegrasyonlar (anahtarlar), denetim kaydı. Elle açılan
+  ajans/BD kalır; uygulamanın açtığı ama sözleşmesi ya da panel girişi olan da etkin kalır.
+- Önce bütün veritabanının kopyası `data/backups/sifirlama-oncesi-<zaman>.db` dosyasına alınır ve doğrulanır
+  (`npm run restore -- <dosya>` ile geri dönülür). Silme tek işlemdir: ya hepsi ya hiçbiri. Denetim kaydına
+  "app_data.reset" girişi eklenir; denetim kaydından hiçbir şey silinmez.
+- Silinen olayların anahtarları saklanır: uygulama eski bir olayı geç gönderirse "duplicate" alır, yeniden yazılmaz.
+- Yeni bir tablo eklendiğinde `server/tools/reset-app-data.ts` içinde KEEP, PART ya da WIPE listesine yazılmalı;
+  yazılmazsa test kırılır ve sıfırlama çalışmaz.
+
 ## Ekranlar
 
 Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve mağaza, Duyuru ve etkinlik, Ajanslar, Para, Rapor ve maliyet, Ayarlar. Başlıklar açılıp kapanır (bu bilgisayarda hatırlanır), açık sayfanın konusu hep açıktır. En üstteki arama kutusu (Ctrl+K ya da /) her sayfayı adıyla ve ilgili kelimelerle bulur (ör. "ban" → Yaptırımlar, "sikayet" → Şikâyetler); Enter ilk sonucu açar.
 
 | Bölüm | Ne yapar |
 | --- | --- |
-| Ana panel | 14 gösterge kartı vardır: brüt satış, tahsilat, net gelir, ödenen (panelde ve uygulamada) ve tahakkuk eden gider, bekleyen ajans/BD/yayıncı hakedişleri (panelin kurallarına göre, uygulamada ödenen düşülmüş), servis gideri, işletme sonucu, nakit, yükümlülük ve ay sonu tahmini.<br>Her kart, hesaplandığı kayıtlara tıklanarak açılır. Panelde ayrıca günlük seri, gider dağılımı, veri kalitesi paneli ve canlı göstergeler bulunur. Bağlı olmayan kaynaklar boş bırakılır. |
+| Ana panel | 14 gösterge kartı vardır: brüt satış, tahsilat, net gelir, ödenen (panelde ve uygulamada) ve tahakkuk eden gider, bekleyen ajans/BD/yayıncı hakedişleri (panelin kurallarına göre, uygulamada ödenen düşülmüş), servis gideri, işletme sonucu, nakit, yükümlülük ve ay sonu tahmini.<br>Bunlara ek olarak **Hediyeler** kartı: dönemde gerçek jetonla gönderilen hediye sayısı, harcanan jeton, kazanılan elmas (1 jeton = 1 elmas; geri alınanlar düşülür) ve panelin jeton değeriyle tutarı. Test jetonuyla gönderilenler ayrı yazılır, bu rakamlara hiç girmez; Çantam'dan gönderilenler de ayrıca belirtilir.<br>Her kart, hesaplandığı kayıtlara tıklanarak açılır. Panelde ayrıca günlük seri, gider dağılımı, veri kalitesi paneli ve canlı göstergeler bulunur. Bağlı olmayan kaynaklar boş bırakılır. |
 | İşlem defteri | Para ve jeton hareketleri listelenir. Her işlemin komisyon dağılımı hesap iziyle birlikte görülür. Ters kayıt ve iade, manuel olay girişi, CSV içe aktarma ve kullanıcı bakiyeleri buradadır. |
 | Ödeme kanalları | Kanal başına sürümlü kesinti girilir: yüzde, işlem başı sabit ücret, iade ücreti, ters ibraz maliyeti ve tahsilatın hesaba geçme süresi. |
 | Komisyon kuralları | Kural düzenleyici; yüzde, sabit, birim başı, kademeli/dilimli ve formül yöntemleri; min/maks sınırı; koşul ve filtreler; aşama (paralel/ardışık); iade davranışı.<br>Ayrıca doğrulama, çakışma uyarısı, örnek işlemle deneme, sürüm geçmişi, yürürlüğe alma (çift onaylı) ve hesaplama sorunlarının yeniden hesaplanması. |
@@ -57,7 +92,7 @@ Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve m
 | Sunucu ve servisler | Sağlayıcı, tarife (sabit ücret, kota, birim fiyat, kademe, vergi), kullanım kaydı, fatura ve mutabakat. Kullanımı olmayan servis "veri yok" görünür, 0 sayılmaz. |
 | Oyun, hediye, PK | Lisans, üretim, aylık ve kullanım başı maliyetler ayrı izlenir. PK ödül maliyeti ve kalem bazında kârlılık gösterilir. |
 | Genel giderler | Kategori, tedarikçi, sabit/değişken, vergi, tahakkuk ve vade bilgisiyle girilir. Tekrarlanan giderler (aylık, yıllık, N günde bir) desteklenir; ödeme ve iptal de buradadır. |
-| Raporlar | Gelir tablosu, nakit akışı, ajans katkısı, BD ve yayıncı raporları, birim ekonomi (kullanıcı başı, ARPPU, saatlik ses/video maliyeti), katalog (hediye, oyun, emoji) raporları. Raporlar CSV olarak indirilebilir. |
+| Raporlar | Gelir tablosu, nakit akışı, ajans katkısı, BD ve yayıncı raporları, birim ekonomi (kullanıcı başı, ARPPU, saatlik ses/video maliyeti), katalog (hediye, oyun, emoji) raporları. Raporlar CSV olarak indirilebilir.<br>**Hediye hacmi**: dönemin toplamları, günlere göre hediye, jeton, elmas ve tutar, ve en çok gönderilen hediyeler (uygulamadaki hediye koduyla; burada kayıtlı olmayanlar da). Test jetonuyla gönderilenler ayrı sütunda. Ücretli mesaj ve Özel albüm bu rapora girmez.<br>**Oyun ve hediye**: test jetonuyla gönderilen hediyeler "Test jetonuyla" sütununda ayrı sayılır, kullanım başı maliyete girmez; panelde kayıtlı olmayan uygulama hediyeleri kod adıyla, maliyetsiz listelenir. |
 | Nakit ve bütçe | Banka hesapları, bakiye girişleri, bütçe ve kâr hedefleri. |
 | Büyüme simülasyonu | 100, 500, 1.000, 5.000 ve 10.000 kullanıcılık senaryolar ile özel senaryo. Gelir, gider, net sonuç, nakit ihtiyacı, başa baş gelir ve oranı ile marjinal maliyet hesaplanır. Sonuçlar tahmin olarak işaretlenir. |
 | Uyarılar | 16 eşik türü vardır; önem derecesi, ilgili kayıt ve önerilen aksiyonla gösterilir. Kontroller saatte bir ve elle çalıştırılabilir. |
@@ -73,7 +108,7 @@ Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve m
 | Uygulama › Seviyeler ve VIP | VIP, Rütbe, Cömertlik, Yankı ve Abonelik: seviye puanları ve adları (Cömertlik ve Yankı için Lv.0–50, eğriyle doldurma yardımıyla), Rütbe kademelerinin adı, fiyatı ve günü, seviye grupları, hangi hakkın hangi seviyede açıldığı (hazır olanlar; "henüz yapılmadı" olanlar görünür ama açılmaz), hareket etmeyenin seviye düşmesi (VIP, Cömertlik, Yankı; başlangıçta kapalı) ve Abonelik paketlerinin uygulamada görünüşü. Kaydetmeden önce kaç kişinin yükseleceği ve düşeceği gösterilir; biri düşecekse onay ister. Seviye düşüşleri listesi. Sunucunun denetimleri hemen, telefonlar bir dakika içinde yeni ayarı izler. |
 | Uygulama › Rütbe ayrıcalıkları | Rütbe şartnamesinin ayrıcalık motoru (Faz 1): 25 ayrıcalığın her rütbe kademesinde açık olup olmadığı, kotası (emoji adedi, ziyaretçi geçmişi günü, aynı anda kaç oda, günlük çeviri hakkı) ve ayarları (bekleme süresi, metin uzunluğu…). Her ayrıcalığın ne kadar hazır olduğu uygulamanın kodundan gelir, buradan değişmez: bitmemiş bir ayrıcalık burada açık olsa da uygulamada Yakında kalır. Kaydetmeden önce değişenler ve uyarılar (üst kademe alttakinin hakkını içermiyorsa, kota azalıyorsa) gösterilir; her kayıt yeni bir sürümdür, Sürümler sekmesinde kim ne zaman neyi değiştirdi görünür. Ek jeton ücreti sahipler karar verene kadar 0'dır. **Kişinin rütbesi**: ID ile kişinin kademesi, bitişi, nereden geldiği (satın alma / yönetim), rütbe dönemleri, ayrıcalıklarının durumu ve kalan kotası, son kullanımları; gerekçeyle askıya alma ve askıyı kaldırma (üyelik süresi işler, askıdayken rozeti görünmez ve rütbe hakları çalışmaz); yazdığı oda karşılama mesajları ve gerekçeyle kaldırma (moderasyon). **Kademe eşyaları**: her kademenin giydiği Mağaza çerçevesi, mikrofon efekti ve giriş efekti (önce Mağaza'ya yüklenir, burada kademeye bağlanır; bağlanana kadar uygulamada "Yakında"). Rozet, profil çerçevesi ve giriş animasyonu Seviyeler ve VIP › Rütbe'den ayarlanır. |
 | Uygulama › Seviye ve görev ödülleri | VIP, Cömertlik ya da Yankı'da bir seviyeye gelenin Çantam'ına düşen eşya (çerçeve, giriş efekti, binek, sohbet balonu, ses dalgası), istenirse kendi gün sayısıyla. Seviyeyi önceden geçmiş olanlar da alır; herkes bir kez. Kaç kişiye verildiği görünür; kaldırılan ödül yeni kimseye verilmez, verilenler çantada kalır. Görev sekmesi: günlük "1 görüntülü arama yap" görevinin ödülünü alanın Çantam'ına düşen eşya (her gün; süreli eşyanın günü eklenir, 1 gün önerilir). |
-| Uygulama › Para çekme | Yayıncıların elmas → para talepleri: hesap bilgisi, tutar; bankadan gönderildikten sonra "Ödendi" işareti ya da nedenli ret (elmaslar geri döner). Para bu panelden gönderilmez. |
+| Uygulama › Para çekme | Yayıncıların elmas → para talepleri: hesap bilgisi, tutar; önce "Ödemeye başla" (talep kilitlenir, ödeme kuru o an sabitlenir), bankadan gönderildikten sonra "Ödendi" işareti ya da nedenli ret (elmaslar geri döner). Para bu panelden gönderilmez. İki kişili onay açıkken (varsayılan; yalnız Süper yönetici kapatır) ödemeye alan kişi Ödendi'ye basamaz. Üstte dönem seçilerek kartlar: Bekleyen, Ödemede, Bu ay ödenen TL, Reddedilen (test parası ayrı sayılır). Liste 200'er talep gelir, "Daha fazla" ile devamı. |
 | Uygulama › Ajans ödemeleri | Ajans komisyon talepleri: onay, dekont numarasıyla "Ödendi", ret, iptal. |
 | Uygulama › İadeler ve cüzdan | Mağaza alımlarını arama ve iade etme (harcanmamış jeton ve kilitli elmas geri alınır), Google Play iadelerini okuma, bir hesabın cüzdan dökümü. |
 | Uygulama › Şanslı hediye ayarı | Uygulamadaki Şanslı paketleri: **Yeni paket** (en çok 20; kimliği kendiliğinden lk5, lk6… ya da elle, ad, emoji, fiyat 5–100.000, açık/kapalı), düzenleme, kapatma, çıkarma. Olasılık düzenleyici: her çarpan için yüzde (3 ondalık), **Ödül yok** kalanı kendiliğinden alır, toplam rozeti; toplam %100 değilse Kaydet kapalı. Her paketin kendi **ikonu ve videosu** (Hediyeler'deki gibi: PNG/WebP ikon, hazır MP4, WebM/MOV ya da SVGA, bağlantı yapıştırma, SVGA boyutu, arka planlı tam ekran, önizleme, çevrilemeyenin önizlemesi). Günlük ödül limiti, duyuru çarpanı; bugünkü ve toplam gönderim, geri ödeme, son gönderimler. Sayfada hukuk uyarısı (şans özelliği, satın alınan jetonla). |
@@ -87,9 +122,10 @@ Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve m
 | Uygulama › Etkinlikler | Etkinlik başvurularını onaylama ya da gerekçeyle reddetme, yayındaki etkinliği kaldırma, katılım ödülü (etkinlik sürerken odaya girenin, etkinlik bitince Çantam'ına düşen eşya; kaç kişiye verildiği), etkinlik türleri, dönem raporu (7/30/90 gün). |
 | Uygulama › Ajans merkezi | Uygulamanın ajans ağı, merkezin gözünden: özet, ağaç (oran, kademe, 30 günlük hacim ve kazanç, performans puanı), yeni ajans, başvuruları onaylama ya da reddetme, askıya alma, yeniden açma, kapatma, oran düzeltme, kademe, üst ajans değişikliği, yayıncıyı ajansa bağlama ya da çıkarma, geçiş komisyonu, transferlere merkez onayı, performans değerlendirmesi (deneme dahil), komisyon raporu, BD raporu, simülasyon ve merkezin denetim kaydı. Ayrı yetkiyle **komisyon defteri ve ağ kuralları**: bekleyen komisyonları hesaplama, elle gelir, ters kayıt, düzeltme, dönem kapatma, ağ kuralları (havuz sınırı, kademeler, ödeme ve transfer kuralları…). |
 | Uygulama › Yaptırımlar | Uygulamanın yaptırımları: kişiyi arama ve kaydı; susturma, süreli ve ömür boyu ban, cihaz banı, kaldırma, kanıt; cihaz riski; onay bekleyenler (ömür boyu ve cihaz banını öneren değil başka bir yetkili onaylar); itirazlar; ceza kademeleri; kimin neyi yapabileceği. `app.sanctions` uygulamadaki moderatör kadar yetki verir (ömür boyu ban yalnız öneri olur), `app.sanctions_full` tam yetki. |
-| Uygulama › Ajans personeli | Ajans merkezinin personeli ve rolleri, ajansın BD sorumlusu, operasyon puanı, ihlal kaydı, itirazlar ve arka plan işlerini elle çalıştırma. |
+| Uygulama › Ajans personeli | Ajans merkezinin personeli ve rolleri, operasyon puanı, ihlal kaydı, itirazlar ve arka plan işlerini elle çalıştırma. Ajansın BD sorumlusunu yalnız komisyon defteri yetkisi olan (`app.agency_ledger`) atar: BD, ajansın komisyonundan platformun ödediği payı alır; uygulama kimsenin kendi hesabını ya da kendi ajansına BD atamasına izin vermez. |
 | Uygulama › Mağaza eşyaları | Bir kişinin mağaza eşyaları: eşya verme ve geri alma, iadeden sonra elinde kalan eşyalar. Her eşyanın nereden geldiği (satın alma, yönetim, etkinlik, görev ya da seviye ödülü; ödülde hangisi: "VIP 5", etkinliğin adı). |
-| Uygulama › Jeton Noktası | Jeton Noktası hesaplarını açma ve kapama, dekont numarasıyla toptan jeton satışı. |
+| Uygulama › Jeton Noktası | Jeton Noktası hesaplarını açma ve kapama, dekont numarasıyla toptan jeton satışı. **Rakamlar:** seçilen dönemde (bugün, bu hafta, bu ay… ya da iki tarih) banka banka ve toplam kullanıcıya satılan jeton, yönetim yüklemeleri ve alınan TL, geri alınan yüklemeler (TL payı ve bankada kalan net TL ile), yayıncılardan alınan elmas ve ödenecek TL, alınan stok ve fiyatı; bankaların bugünkü jeton ve elmas bakiyesi. Bu aktarımlar finans defterine olay olarak gelmez; rakamları burada (uygulamanın `GET /api/admin/jeton/summary`, `app.jeton` ya da `app.jeton_load`). |
+| Uygulama › Yönetim jeton yükleme | Süper yönetici: yönetimin Jeton Noktası hesabına jeton üretme, kişiye yükleme ve yanlış yüklemeyi geri alma. 0 TL'lik üretim yapılabilir; form ve onay jetonların ücretsiz verilmiş sayıldığını söyler, finansa satış değil promosyon (`toptan_ucretsiz`) olarak gelir. **Üretimler** tablosunda yanlış üretim nedenle geri alınır: hesapta hâlâ duran kısmı düşer, satılmış ya da yüklenmiş olan alıcıda kalır; finansa o satışın payı kadar iadesi gelir (`POST /api/admin/jeton/wholesale/reverse`, `app.jeton_load`). |
 
 **Sıralama** (Hediyeler, Emojiler, Mağaza): telefonlar listeyi panelin sırasıyla gösterir. Satır, kart ya da çıkartma fareyle tutulup başka birinin yerine bırakılır; oklar bir adım kaydırır; **Sırala** düğmeleri bir rafı, paket listesini ya da mağazanın bir türünü tek seferde dizer (ucuzdan pahalıya, pahalıdan ucuza, en çok gönderilen / alınan, VIP seviyesi, ada göre; önce sorar). Hediyelerde sıra raf içindedir (Tümü'nde her raf kendi içinde dizilir); başka rafın satırına bırakmak bir şey yapmaz.
 
@@ -117,6 +153,7 @@ Content-Type: application/json
 | `refund`, `chargeback` | Kısmi veya tam iade, ters ibraz |
 | `gift` | Hediye gönderme |
 | `gift_reversal` | Alınan hediyenin (ya da ücretli arama dakikasının) bir kısmının ya da tamamının alıcıdan geri alınması |
+| `commission_reversal` | Mağaza iadesinin alıcıdan geri alamadığı hediye kısmı için yalnız ajans ve BD payının geri alınması (yayıncının kazancı kalır) |
 | `call` | Sesli veya görüntülü arama (dakika ve jeton) |
 | `game` | Oyun girişi ve sonucu |
 | `bonus_grant`, `promotion`, `coin_spend` | Jeton verme ve harcama |
@@ -146,6 +183,8 @@ Content-Type: application/json
 | `gift_reversal` | `original_key`: hediye (ya da arama) olayının anahtarı; `coins`: alıcıdan geri alınan jeton/elmas. Alıcının kazancı, ajansın geliri ve o hediyenin komisyonları bu oranda geri alınır. Hediyenin kalanından fazlası reddedilir. |
 | `publisher_bonus` | Uygulamanın yayıncıya hediye dışında verdiği elmas. `kind`: `host_bonus` (haftalık yayıncı bonusu) ya da `assistant_share` (ajans asistanının, ajansın komisyonundan aldığı pay); `publisher_ref`: elması alan kişi; `diamonds`: elmas (pozitif tam sayı); `agency_ref`: hediyedeki gibi, elmasın geldiği ajans (`null`: yok; alan yoksa son eşitlemedeki ajans); `reversal: true`: uygulamanın geri aldığı kısım (yönetim geri aldı, haftanın hediyesi mağazada iade edildi, ajans komisyonu ters kaydedildi). "Yayıncı kazancı" (`publisher_earning`) satırı olarak elmas biriminde yazılır ve olay gününün **elmas ödeme karşılığıyla** (Panel ayarları › Jeton/elmas değeri › DIAMOND, "Ödeme/ekonomik maliyet karşılığı") paraya çevrilir. Sistem kuralı `UYG_YAYINCI_BONUSU` bu değerin tamamını yayıncıya yazar; ajansa ve BD'ye komisyon yoktur (hediye kuralları bu türü almaz). Geri alınan kısım aynı kuralla eksi yazılır. Böylece yayıncının bekleyen hakedişine ve hakedişine girer; bu elmasların uygulamada çekilmesi ("Uygulamada ödenen") kartı artık eksiye düşürmez. Ajans katkısında elmasın geldiği ajansın yayıncı payına girer; gelir değildir. O gün için elmas ödeme karşılığı tanımlı değilse olay reddedilir ve uygulama değer girildikten sonra yeniden gönderir (değeri olayın tarihinden önce başlatın). Uygulamanın geri aldığı kazanç panelde elle ters çevrilemez. |
 | `original_key` (`bonus_grant`) | Geri verilen oyun bahsi (`oyun_bahis_iadesi`): bahsin olayının (`coin_spend`, ya da `game` olayının girişi) anahtarı. Oyunun geliri, jetonu ve kullanım sayısı (Raporlar › Katalog) bu iadeyi düşer; iade kendi gününe yazılır. Bulunamayan, başka kullanıcının ya da bahsin kalanından büyük iade reddedilir. Alanı göndermeyen eski uygulamanın iadesi eskisi gibi yalnız bonus jeton olur, oyunun rakamlarını değiştirmez. |
+| `commission: false` (`gift`) | 4 Aralık 2026: Çantam'dan (çanta) gönderilen hediye. Kimse jeton ödemedi, uygulama bu hediyeden ajansa komisyon ödemez. Yayıncının payı her hediyedeki gibi yazılır; ajans ve BD payı yazılmaz (sonradan yeniden hesaplamada da). Ajans satırda kalır, raporlarda görünür. Dönem kurallarında da (ajans ve BD için `eligible_revenue` (Uygun gelir), `gift_coins`, `active_publishers`) sayılmaz; yayıncının dönem değişkenlerinde sayılır. Bu alan 4 Aralık 2026'dan önce gelmediği için o tarihten önceki çanta hediyeleri panelde komisyonlu kalır (geriye dönük düzeltme yapılmadı). Alan yoksa ya da `true` ise hediye eskisi gibi işlenir. |
+| `commission_reversal` | 4 Aralık 2026: `original_key`: hediye (ya da arama) olayının anahtarı; `coins`: iadenin alıcıdan geri alamadığı jeton (elmasın kilidi açılmıştı ya da harcanmıştı). Uygulama bu kısmın ajans komisyonunu geri aldığı için panelde de o hediyenin ajans ve BD payı bu oranda geri alınır; yayıncının kazancı ve hediyenin değeri değişmez. 0 birimlik "Komisyon geri alma (iade)" satırı yazılır; hediye yine elle ters çevrilebilir, bu satırın kendisi ters çevrilemez (gerekirse hakedişe düzeltme kaydı girilir). Ajans ve BD dönem kurallarında bu jetonlar ve hediyenin birim değeriyle tutarı Uygun gelirden ve hediye jetonundan düşer. `gift_reversal` ile birlikte hediyenin kalanından fazlası reddedilir. Bu türü tanımayan eski panel olayı reddeder, uygulama panel güncellenince yeniden gönderir: **önce paneli, sonra uygulamayı yayınlayın.** |
 | `payout` | `idempotency_key`: `withdrawal-<id>` ya da `agency-payout-<id>`; `beneficiary_type`: `publisher` ya da `agency`; `party_ref`: yayıncının kullanıcı kimliği ya da ajansın uygulamadaki kimliği; `amount` + `currency`: gönderilen para; `diamonds`: karşılığı elmas (bilgi). Ödeme olarak kaydedilir: "Gerçekleşen gider (ödenen)" ve "Ödenen komisyonlar" kartlarına girer, o tarafın bekleyen hakedişinden düşer, sonraki hakedişinde "Uygulamada ödenen" satırı olur. |
 
 **Davranış:**
@@ -153,6 +192,7 @@ Content-Type: application/json
 - **Tekrar gönderim güvenlidir.** Aynı anahtarla tekrar gelen olay `duplicate` döner ve yeni kayıt oluşturmaz. Aynı anahtar farklı içerikle gelirse olay reddedilir.
 - **Hatalı olay diğerlerini durdurmaz.** Her olay için ayrı sonuç döner: `created`, `duplicate` veya `error`.
 - **Bilinmeyen yayıncı id'si** "Eşleşmemiş" yayıncı olarak açılır ve uyarı üretir.
+- **Uygulamanın anahtarları ona ayrılmıştır.** Elle olay girişi, CSV içe aktarma ve kullanım kaydı `ledger-`, `purchase-`, `refund-`, `withdrawal-`, `agency-payout-`, `vip-`, `usage-` ile başlayan ya da `:` içeren anahtarı reddeder (satır satır; diğer satırlar işlenir). Böyle bir anahtarı elle önceden almak uygulamanın gerçek olayını kalıcı olarak reddettirirdi. Elle girişte `manuel-` ile başlayan anahtar kullanın. API ile de bu anahtarları yalnız uygulamanın bağlantısı (Entegrasyonlar › `similarclub`) gönderebilir; başka bir entegrasyonun anahtarıyla gelen böyle bir olay satır satır reddedilir. Panelin kendi iç anahtarları (`reverse:<anahtar>`) etkilenmez.
 - **Kapalı döneme ait gecikmiş olaylar** ilk açık güne kaydedilir. Geçmiş dönem sonuçları değişmez.
 - **Hakedişi hesaplanmış döneme geç gelen olayın** komisyonu kendi gününe yazılır ve o tarafın bir sonraki hakedişine "önceki dönemlerden" satırıyla girer; o zamana kadar bekleyen hakedişte görünür.
 
@@ -192,10 +232,10 @@ Hangi panel kullanıcısının hangi sayfayı kullanacağını bu panelin roller
 | `app.notices` | Uygulama › Duyurular | Süper yönetici, operasyon yöneticisi |
 | `app.events` | Uygulama › Etkinlikler | Süper yönetici, operasyon yöneticisi |
 | `app.agencies` | Uygulama › Ajans merkezi | Süper yönetici, finans yöneticisi |
-| `app.agency_ledger` | Uygulama › Ajans merkezi › Defter ve kurallar (kritik) | Süper yönetici, finans yöneticisi |
+| `app.agency_ledger` | Uygulama › Ajans merkezi › Defter ve kurallar, Ajans personeli'nde ajansın BD sorumlusu (kritik) | Süper yönetici, finans yöneticisi |
 | `app.sanctions` | Uygulama › Yaptırımlar (moderatör yetkisi) | Süper yönetici, operasyon yöneticisi, moderatör |
 | `app.sanctions_full` | Uygulama › Yaptırımlar (tam yetki: onay, ceza kademeleri, yaptırım yetkileri, cihaz riski) | Süper yönetici, operasyon yöneticisi |
-| `app.agency_staff` | Uygulama › Ajans personeli (listeler, personeli çıkarma, BD, puan, ihlal, itiraz, işler) | Süper yönetici, operasyon yöneticisi |
+| `app.agency_staff` | Uygulama › Ajans personeli (listeler, personeli çıkarma, puan, ihlal, itiraz, işler) | Süper yönetici, operasyon yöneticisi |
 | `app.agency_roles` | Uygulama › Ajans personeli › rol oluşturma ve merkez personeline rol verme (kritik: ödeme onayı, komisyon defteri gibi yetkiler verir) | Yalnız süper yönetici |
 | `app.economy` | Uygulama › Mağaza eşyaları | Süper yönetici, operasyon yöneticisi |
 | `app.jeton` | Uygulama › Jeton Noktası | Süper yönetici, finans yöneticisi |
@@ -210,7 +250,10 @@ deposunda `docs/KIMLIK_NUMARASI.md`.
 Panelden yapılan her işlem uygulamada tek bir hesaptan (Finance Control) yapılmış sayılır; kimin yaptığı iki tarafın
 denetim kaydında da yazar. Bunun bir sonucu: ajans ödemelerinde **iki kişili onay** açıksa, panelden onaylanan bir
 ödemenin "Ödendi" işaretini uygulamadaki Yönetim'den başka bir yönetici koymalıdır (uygulama onaylayanla ödeyeni
-aynı hesap sayar). Kendi talebine karar verememe gibi kurallar uygulamanın kendisinde kalır. Bunun için Panel
+aynı hesap sayar). İki kişili onayı (Ağ kuralları › Ödeme kuralları) yalnız Süper yönetici kapatabilir: uygulama
+`app.agency_roles` yetkisi olmayan bir panel kullanıcısının kapatma isteğini reddeder (`super_admin_only`), kapatılınca
+24 saat uyarı verir (`payout_two_person_off`) ve kural açıkken onaylanmış bir ödemeyi, kural sonradan kapansa da
+onaylayana ödetmez. Kendi talebine karar verememe gibi kurallar uygulamanın kendisinde kalır. Bunun için Panel
 kullanıcıları'nda her kişinin **kendi uygulama hesapları** yazılır; panel bunları her istekte uygulamaya bildirir
 (`X-Panel-User` içinde `appUsers`). Bu hesapların talebine o kişinin karar vermesini reddetmek uygulamanın işidir
 (uygulama deposunda `withdraw.mjs` ve `agency-admin.mjs`; o taraf bu alanı okuyana kadar kural panelden işlemez).

@@ -8,10 +8,10 @@ import type { Db, Row } from '../db.ts';
 import { actorId, audit, currency, setting, trDay, type Ctx } from '../context.ts';
 import { HttpError, bad, conflict, datetime, int, notFound, oneOf, reqStr, str } from '../lib/http.ts';
 import { dec, divRound, fromMinor, mul, parseMinor, pctOf, toMinor } from '../lib/money.ts';
-import { applyCommissions, reverseCommissions } from './commission.ts';
+import { AGENCY_SIDE, applyCommissions, reverseCommissions } from './commission.ts';
 import { bookingDate, channelFeeVersion, convertMinor, taxConfig, unitValuation } from './rates.ts';
 
-export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'gift_reversal', 'call', 'game', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend', 'payout', 'publisher_bonus'] as const;
+export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'gift_reversal', 'call', 'game', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend', 'payout', 'publisher_bonus', 'commission_reversal'] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 export type EventResult = { key: string; status: 'created' | 'duplicate' | 'error'; ids?: number[]; error?: string; details?: unknown };
 
@@ -23,6 +23,17 @@ function existing(db: Db, table: 'financial_transactions' | 'wallet_transactions
   const prev = JSON.parse(r.meta).payload_hash;
   if (prev && prev !== hash) throw conflict(`"${key}" anahtarı farklı içerikle daha önce kullanılmış`);
   return r;
+}
+
+/**
+ * A key the launch reset archived (server/tools/reset-app-data.ts): the event was booked before the reset, so a late
+ * retry is a duplicate, never a new booking. Same content check as a live row.
+ */
+function archivedKey(db: Db, key: string, hash: string): boolean {
+  const r = db.get<{ payload_hash: string | null }>('SELECT payload_hash FROM archived_event_keys WHERE key = ?', key);
+  if (!r) return false;
+  if (r.payload_hash && r.payload_hash !== hash) throw conflict(`"${key}" anahtarı farklı içerikle daha önce kullanılmış`);
+  return true;
 }
 
 /** Finds or creates the publisher for a Similar Club user id; unknown ids become "unmapped". */
@@ -64,6 +75,16 @@ function earningAgency(ctx: Ctx, e: any, pub: Row): number | null {
 function playMoney(e: any): boolean {
   if (e.play_money === undefined || e.play_money === null || e.play_money === false) return false;
   if (e.play_money !== true) throw bad('play_money true ya da false olmalı');
+  return true;
+}
+
+/**
+ * commission: false marks a gift the app pays no agency commission on (a gift from Çantam, the bag: nobody paid coins
+ * for it). Absent (older app versions) or true: a gift like any other.
+ */
+function commissionOff(e: any): boolean {
+  if (e.commission === undefined || e.commission === null || e.commission === true) return false;
+  if (e.commission !== false) throw bad('commission true ya da false olmalı');
   return true;
 }
 
@@ -278,12 +299,15 @@ function gift(ctx: Ctx, e: any, b: Base): number[] {
   if (n <= 0) throw bad('coins pozitif olmalı');
   const unit = setting(db, 'coin_unit');
   const play = playMoney(e);
+  const off = commissionOff(e);
   const common = { item_ref: str(e.gift_ref, 'gift_ref', { max: 100 }), event_ref: str(e.event_ref, 'event_ref', { max: 100 }) };
   // A play-money gift: the sender's coins are spent, but the receiver, their agency and BD earn nothing from it.
   if (play) return [insertWallet(db, b, { key: `${b.key}:send`, type: 'gift_send', user_ref: str(e.sender_ref, 'sender_ref', { max: 100 }), unit, units: -n, ...common, meta: { room_ref: e.room_ref ?? null, play_money: true, publisher_ref: ref } })];
   const pub = publisherFor(ctx, ref);
   const agency = earningAgency(ctx, e, pub);
-  const meta = { room_ref: e.room_ref ?? null };
+  // A bag gift (commission: false): the publisher earns as on any gift, the agency and BD don't (commission.ts calculate
+  // reads no_commission from the row, so a retried calculation leaves them out too). The agency stays on the row for reports.
+  const meta = { room_ref: e.room_ref ?? null, ...(off && { no_commission: true }) };
   const send = insertWallet(db, b, { key: `${b.key}:send`, type: 'gift_send', user_ref: str(e.sender_ref, 'sender_ref', { max: 100 }), unit, units: -n, ...common, meta });
   const recv = insertWallet(db, b, { key: `${b.key}:recv`, type: 'gift_receive', publisher_id: pub.id, agency_id: agency, unit, units: n, ...common, meta });
   applyCommissions(db, 'wallet', recv);
@@ -322,6 +346,41 @@ function giftReversal(ctx: Ctx, e: any, b: Base): number[] {
     meta: { reason: str(e.reason, 'reason', { max: 500 }), reversal_of_type: orig.type },
   });
   reverseCommissions(db, 'wallet', orig.id, db.get('SELECT * FROM wallet_transactions WHERE id = ?', id) as any, BigInt(n), BigInt(orig.units));
+  return [id];
+}
+
+/**
+ * The agency and BD shares of part of a gift (or paid call minute) the app took back, while the publisher keeps the
+ * earning: a store refund whose diamonds the app could no longer take (they had unlocked, or were spent) still takes
+ * the agency's commission on them back. A wallet row of 0 units (no earning or value moves; reverses_id stays empty, so
+ * the gift can still be reversed by hand) whose meta names the gift and the coins; its key is the event's.
+ */
+function commissionReversal(ctx: Ctx, e: any, b: Base): number[] {
+  const { db } = ctx;
+  const k = reqStr(e.original_key, 'original_key', 200);
+  const orig = db.get("SELECT * FROM wallet_transactions WHERE idempotency_key IN (?, ?) AND type IN ('gift_receive','call_earning')", `${k}:recv`, `${k}:earn`);
+  if (!orig) throw bad(`Komisyonu geri alınacak hediye bulunamadı: ${k}`);
+  const n = coins(e.coins, 'coins');
+  if (n <= 0) throw bad('coins pozitif olmalı');
+  // Not more than the gift has left: its coins less those taken back with the earning and those already reversed here.
+  const reversed = -Number(db.value<number>("SELECT COALESCE(SUM(units), 0) FROM wallet_transactions WHERE reverses_id = ? AND type = 'reversal'", orig.id) ?? 0);
+  const before = Number(db.value<number>("SELECT COALESCE(SUM(json_extract(meta, '$.coins')), 0) FROM wallet_transactions WHERE type = 'commission_reversal' AND json_extract(meta, '$.original_id') = ?", orig.id) ?? 0);
+  const left = Number(orig.units) - reversed - before;
+  if (n > left) throw bad(`Komisyonu geri alınan jeton hediyenin kalanını aşıyor (kalan ${left})`);
+  const id = insertWallet(db, b, {
+    key: b.key,
+    type: 'commission_reversal',
+    publisher_id: orig.publisher_id,
+    agency_id: orig.agency_id,
+    unit: orig.unit,
+    units: 0,
+    item_ref: orig.item_ref,
+    event_ref: orig.event_ref,
+    value_currency: orig.value_currency,
+    value_minor: 0n,
+    meta: { reason: str(e.reason, 'reason', { max: 500 }), original_id: orig.id, original_type: orig.type, coins: n },
+  });
+  reverseCommissions(db, 'wallet', orig.id, db.get('SELECT * FROM wallet_transactions WHERE id = ?', id) as any, BigInt(n), BigInt(orig.units), (o) => AGENCY_SIDE.includes(o.beneficiary_type));
   return [id];
 }
 
@@ -515,6 +574,7 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
       const dup = existing(db, table, probeKey, hash);
       if (dup) return { key, status: 'duplicate', ids: [dup.id] };
     } else if (db.get('SELECT 1 FROM service_usage_records WHERE idempotency_key = ?', key)) return { key, status: 'duplicate' };
+    if (archivedKey(db, probeKey, hash)) return { key, status: 'duplicate', ids: [] };
     const occurred = datetime(e.occurred_at ?? ctx.now().toISOString(), 'occurred_at');
     if (new Date(occurred).getTime() > ctx.now().getTime() + 5 * 60_000) throw bad('occurred_at gelecekte olamaz');
     const b: Base = { key, occurred_at: occurred, booked_on: bookingDate(db, occurred), source, source_ref: sourceRef, hash, created_by: actorId(ctx) };
@@ -529,6 +589,8 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
           return gift(ctx, e, b);
         case 'gift_reversal':
           return giftReversal(ctx, e, b);
+        case 'commission_reversal':
+          return commissionReversal(ctx, e, b);
         case 'payout':
           return payout(ctx, e, b);
         case 'call':
@@ -553,10 +615,50 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
   }
 }
 
-export function ingestEvents(ctx: Ctx, events: unknown[], source: string, integrationId: number | null, kind = 'events') {
+/**
+ * Keys the app's feed (its finance-sync.mjs) makes: `ledger-<id>`, `purchase-<id>`, `refund-…`, `withdrawal-<id>`,
+ * `agency-payout-<id>`, `vip-…`, `usage-…`, and any key with ':' (the app's derived keys and the panel's own
+ * `reverse:<key>`). A key staff take first by hand or by CSV would make the app's real event a conflict, refused for
+ * good, with the staff figure in the books instead (the same hole as a pre-used server ref in the app).
+ */
+const APP_KEY = /^(ledger|purchase|refund|withdrawal|agency-payout|vip|usage)-|:/i;
+
+/** The integration connection the app's feed sends with (bootstrap.ts makes it; codes are unique). */
+export const APP_INTEGRATION = 'similarclub';
+
+/**
+ * Refuses an app-shaped key on an event the app did not send: staff entries (manual, CSV) and any other integration
+ * (a payment provider's or a test connection's key must not take the app's keys first either). A publisher row (no
+ * money) is exempt.
+ */
+export function assertStaffKey(e: any, by: 'staff' | 'integration' = 'staff') {
+  const k = typeof e?.idempotency_key === 'string' ? e.idempotency_key.trim() : '';
+  if (e?.type !== 'publisher' && APP_KEY.test(k))
+    throw bad(
+      by === 'staff'
+        ? `"${k}" anahtarı uygulamanın kayıtlarına ayrılmıştır; elle girişte "manuel-" ile başlayan ve ":" içermeyen bir anahtar kullanın`
+        : `"${k}" anahtarı Similar Club uygulamasının kayıtlarına ayrılmıştır; bu entegrasyon kendi önekiyle başlayan ve ":" içermeyen bir anahtar göndermeli`,
+    );
+}
+
+/**
+ * Ingests a batch. guard: events entered by hand or CSV ('staff') or sent by an integration other than the app's
+ * ('integration'), whose app-shaped keys are refused row by row (assertStaffKey); false for the app's own feed.
+ */
+export function ingestEvents(ctx: Ctx, events: unknown[], source: string, integrationId: number | null, kind = 'events', guard: false | 'staff' | 'integration' = false) {
   if (!Array.isArray(events)) throw bad('events bir dizi olmalı');
   if (events.length > 5000) throw bad('Tek seferde en fazla 5000 olay gönderilebilir');
-  const results = events.map((e) => ingestEvent(ctx, e, source));
+  const one = (e: any): EventResult => {
+    if (guard)
+      try {
+        assertStaffKey(e, guard);
+      } catch (err) {
+        if (err instanceof HttpError) return { key: typeof e?.idempotency_key === 'string' ? e.idempotency_key.trim() : '', status: 'error', error: err.message };
+        throw err;
+      }
+    return ingestEvent(ctx, e, source);
+  };
+  const results = events.map(one);
   const ok = results.filter((r) => r.status === 'created').length;
   const dup = results.filter((r) => r.status === 'duplicate').length;
   const errors = results.map((r, i) => ({ ...r, row: i + 1 })).filter((r) => r.status === 'error');
@@ -597,6 +699,9 @@ export function reverseTransaction(ctx: Ctx, kind: 'financial' | 'wallet', id: n
   }
   if (db.get(`SELECT 1 FROM ${table} WHERE reverses_id = ?`, id)) throw conflict('Bu işlem için zaten ters kayıt var');
   // A publisher's earning the app took back (publisher_bonus, reversal) is booked as a reversal already.
+  // A late refund's agency/BD take-back holds no allocations of its own (they sit on the gift as 'reversal'), so a
+  // mirror row would restore nothing while looking done.
+  if (kind === 'wallet' && t.type === 'commission_reversal') throw conflict('Komisyon geri alma kaydı ters çevrilemez; gerekirse hakedişe düzeltme kaydı girin.');
   if (kind === 'wallet' && t.type === 'publisher_earning' && Number(t.units) < 0) throw conflict('Bu, uygulamanın geri aldığı kazanç; ters çevrilemez. Gerekirse hakedişe düzeltme kaydı girin.');
   const now = ctx.now().toISOString();
   const b: Base = { key: `reverse:${t.idempotency_key}`, occurred_at: now, booked_on: bookingDate(db, now), source: 'manual', source_ref: null, hash: '', created_by: actorId(ctx) };
