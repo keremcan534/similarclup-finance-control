@@ -103,13 +103,35 @@ test('sıfırlama: test dönemi arşivlenip silinir, elle girilenler ve denetim 
   assert.deepEqual(db.all('SELECT idempotency_key FROM service_usage_records').map((x) => x.idempotency_key), ['elle-1']);
   assert.equal(count(db, 'import_batches', "kind = 'api'"), 0);
   assert.equal(r.removed.wallet_transactions, before.wallet);
-  // Parties: the app's go unless a contract or a login points at them; hand-made ones stay.
-  const agencies = db.all<{ code: string }>('SELECT code FROM agencies ORDER BY id').map((x) => x.code);
-  assert.deepEqual(agencies, ['AG1', 'AG2', 'APPAG2', 'APPAG3']);
-  assert.deepEqual(db.all<{ code: string }>('SELECT code FROM business_developers ORDER BY id').map((x) => x.code), ['BD1', 'BD-8']);
-  assert.equal(count(db, 'publishers'), 0);
-  assert.equal(count(db, 'agencies', `id = ${env.appAgency}`), 0);
+  // Parties: the app's are archived at their number (passive, cut off from the app) unless a contract or a login
+  // points at them; hand-made agencies and BDs stay as they were.
+  const agencies = db.all<{ id: number; code: string; status: string; app_id: string | null }>('SELECT id, code, status, app_id FROM agencies ORDER BY id');
+  assert.deepEqual(
+    agencies.map((x) => [x.code, x.status, x.app_id]),
+    [
+      ['AG1', 'active', null],
+      ['AG2', 'active', null],
+      [`ARSIV-${env.appAgency}:APPAG1`, 'passive', null],
+      ['APPAG2', 'active', 'ag-app-2'],
+      ['APPAG3', 'active', 'ag-app-3'],
+    ],
+  );
+  assert.deepEqual(
+    db.all<{ code: string; status: string }>('SELECT code, status FROM business_developers ORDER BY id').map((x) => [x.code, x.status]),
+    [
+      ['BD1', 'active'],
+      [`ARSIV-${env.appBd}:BD-7`, 'passive'],
+      ['BD-8', 'active'],
+    ],
+  );
+  assert.equal(count(db, 'publishers', "status = 'passive' AND external_id LIKE 'arsiv-%'"), count(db, 'publishers'));
+  assert.equal(db.value('SELECT external_id FROM publishers WHERE id = ?', f.pub), `arsiv-${f.pub}:u100`);
+  assert.deepEqual(r.archivedParties, { publisher: [f.pub, f.pub2, db.value<number>("SELECT id FROM publishers WHERE external_id LIKE '%:u300'")!], agency: [env.appAgency], bd: [env.appBd] });
   assert.equal(count(db, 'agencies', `id = ${f.agency}`), 1);
+  // The emptied tables never hand out a number again; foreign keys are back on.
+  for (const t of Object.keys(WIPE)) assert.match(db.value<string>("SELECT sql FROM sqlite_master WHERE name = ?", t)!, /id INTEGER PRIMARY KEY AUTOINCREMENT/, t);
+  assert.equal(db.value('PRAGMA foreign_keys'), 1);
+  assert.deepEqual(db.all('PRAGMA foreign_key_check'), []);
 
   // Kept as they were.
   assert.deepEqual(db.all('SELECT * FROM users ORDER BY id'), before.users);
@@ -128,6 +150,8 @@ test('sıfırlama: test dönemi arşivlenip silinir, elle girilenler ve denetim 
   assert.equal(last.action, 'app_data.reset');
   assert.match(last.actor, /Açılış sıfırlaması/);
   assert.equal(JSON.parse(last.before).removed.wallet_transactions, before.wallet);
+  assert.deepEqual(JSON.parse(last.after).archived_parties.agency, [env.appAgency]);
+  assert.doesNotMatch(last.reason, /numaralar arşivdeki satırlardır/);
   assert.equal(JSON.parse(last.after).archive, r.archive.split('/').pop());
 
   // The append-only guards are back.
@@ -196,6 +220,10 @@ test('işlem ortasında hata olursa her şey geri alınır, korumalar yerinde ka
   assert.throws(() => resetAppData(db, { backupDir: tmp() }), /FOREIGN KEY/);
   assert.deepEqual({ wallet: count(db, 'wallet_transactions'), ft: count(db, 'financial_transactions'), audit: count(db, 'audit_logs'), keys: count(db, 'archived_event_keys'), triggers: triggers(db) }, snapshot);
   assert.throws(() => db.run('DELETE FROM wallet_transactions'), /silinemez/);
+  // The rebuild and the party archive are rolled back too; foreign keys are on again.
+  assert.doesNotMatch(db.value<string>("SELECT sql FROM sqlite_master WHERE name = 'wallet_transactions'")!, /AUTOINCREMENT/);
+  assert.equal(count(db, 'agencies', "code LIKE 'ARSIV-%'"), 0);
+  assert.equal(db.value('PRAGMA foreign_keys'), 1);
 });
 
 test('arşiv kopyasından sonra yeni kayıt gelirse silmez (panel açık kalmış)', () => {
@@ -222,6 +250,10 @@ test('komut satırı: SIFIRLA onayı olmadan çalışmaz; onayla yedek alır ve 
   db.close();
   const tool = join(import.meta.dirname, '..', 'server', 'tools', 'reset-app-data.ts');
   const env = { ...process.env, FC_DATA_DIR: dir, FC_DB_FILE: 'finance.db', FC_APP_API_URL: '', FC_APP_API_KEY: '' };
+  const checked = spawnSync(process.execPath, [tool, '--check'], { env, encoding: 'utf8' });
+  assert.equal(checked.status, 0, checked.stderr);
+  assert.match(checked.stdout, /Denetim tamam, hiçbir şey değişmedi\. Silinecek: 2 jeton\/elmas hareketi/);
+  assert.equal(existsSync(join(dir, 'backups')), false);
   const refused = spawnSync(process.execPath, [tool], { env, encoding: 'utf8' });
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /--confirm SIFIRLA/);
@@ -238,4 +270,59 @@ test('komut satırı: SIFIRLA onayı olmadan çalışmaz; onayla yedek alır ve 
   assert.equal(count(done, 'wallet_transactions'), 0);
   assert.equal(count(done, 'archived_event_keys'), 2);
   done.close();
+});
+
+test('sıfırlamadan sonra numaralar yeniden verilmez: yeni taraf, hareket, para kaydı ve hakediş eskilerin üstünden başlar', () => {
+  const env = testPeriod();
+  const { db, ctx, f } = env;
+  const maxOf = (t: string) => db.value<number>(`SELECT MAX(id) FROM ${t}`)!;
+  const tops = { agencies: maxOf('agencies'), publishers: maxOf('publishers'), business_developers: maxOf('business_developers') };
+  resetAppData(db, { backupDir: tmp(), now: () => new Date('2026-12-04T10:00:00.000Z') });
+  const lastIds = JSON.parse(db.value<string>("SELECT before FROM audit_logs WHERE action = 'app_data.reset'")!).last_ids;
+  for (const t of ['wallet_transactions', 'financial_transactions', 'payout_statements', 'commission_allocations', 'statement_lines']) assert.ok(lastIds[t] > 0, t);
+
+  env.setNow('2026-12-05T12:00:00.000Z');
+  // The app after launch: the same agency code under a new app id, a new streamer, the old ones' refs again.
+  const newBd = db.run("INSERT INTO business_developers (code, name, app_id) VALUES ('BD-7', 'Yeni BD', 'bd-app-9')").id;
+  const newAgency = db.run("INSERT INTO agencies (code, name, app_id) VALUES ('APPAG1', 'Yeni Ajans', 'ag-app-9')").id;
+  assert.ok(newBd > tops.business_developers && newAgency > tops.agencies);
+  ok(ingestEvent(ctx, { type: 'purchase', idempotency_key: 'purchase-900', occurred_at: '2026-12-05T10:00:00Z', user_ref: 'buyer9', channel: 'google', amount: '120.00', currency: 'TRY', coins: 1000 }, 'api'));
+  // u300 and ag-app-1 were archived: a new event naming them opens new parties, never the archived ones.
+  ok(ingestEvent(ctx, { ...GIFT, idempotency_key: 'ledger-900', occurred_at: '2026-12-05T11:00:00Z', publisher_ref: 'u300', agency_ref: 'ag-app-1' }, 'api'));
+  const pub = db.value<number>("SELECT id FROM publishers WHERE external_id = 'u300'")!;
+  const placeholder = db.value<number>("SELECT id FROM agencies WHERE app_id = 'ag-app-1'")!;
+  assert.ok(pub > tops.publishers, `yayıncı #${pub}`);
+  assert.ok(placeholder > tops.agencies && placeholder !== env.appAgency, `ajans #${placeholder}`);
+  assert.equal(db.value('SELECT status FROM agencies WHERE id = ?', env.appAgency), 'passive');
+  assert.ok(db.value<number>('SELECT MIN(id) FROM wallet_transactions')! > lastIds.wallet_transactions);
+  assert.ok(db.value<number>("SELECT MIN(id) FROM financial_transactions WHERE type <> 'expense_payment'")! > lastIds.financial_transactions);
+  assert.ok(db.value<number>('SELECT MIN(id) FROM commission_allocations')! > lastIds.commission_allocations);
+  db.run("UPDATE publishers SET status = 'active' WHERE id = ?", pub);
+  const s = calculateStatement(ctx, 'publisher', pub, '2026-12-01', '2026-12-31');
+  assert.ok(s.id > lastIds.payout_statements, `hakediş #${s.id}`);
+  assert.ok(db.value<number>('SELECT MIN(id) FROM statement_lines')! > lastIds.statement_lines);
+  // The old party numbers still name the archived rows; the guards hold.
+  assert.equal(db.value('SELECT external_id FROM publishers WHERE id = ?', f.pub), `arsiv-${f.pub}:u100`);
+  assert.throws(() => db.run('DELETE FROM wallet_transactions'), /silinemez/);
+  assert.ok(verifyAuditChain(db).ok);
+});
+
+test('etkin kural arşivlenecek tarafa ödüyorsa sıfırlama hiçbir şeyi değiştirmez; yalnız süzen kural listelenir', () => {
+  const env = testPeriod();
+  const { db, ctx } = env;
+  const paying = rule(ctx, 'BD-PRIM', giftRule({ type: 'bd', id: env.appBd }, { type: 'percent', percent: '2' }), 'bd');
+  rule(ctx, 'AJ-SUZ', giftRule({ type: 'agency', from: 'tx_agency' }, { type: 'percent', percent: '1' }, { filters: { agency_ids: [env.appAgency] } }));
+  const snapshot = { wallet: count(db, 'wallet_transactions'), audit: count(db, 'audit_logs'), agencies: db.all('SELECT * FROM agencies ORDER BY id') };
+  const dir = tmp();
+  assert.throws(() => resetAppData(db, { backupDir: dir }), /BD-PRIM v1 \(BD #\d+, beneficiary\.id\)/);
+  assert.deepEqual({ wallet: count(db, 'wallet_transactions'), audit: count(db, 'audit_logs'), agencies: db.all('SELECT * FROM agencies ORDER BY id') }, snapshot);
+  assert.deepEqual(readdirSync(dir), []);
+  // Staff retire it (a past version stays as it was): the reset goes through and lists the filtering rule.
+  db.run("UPDATE commission_rule_versions SET status = 'retired', valid_to = '2026-12-01T00:00:00.000Z' WHERE id = ?", paying.vid);
+  const r = resetAppData(db, { backupDir: dir, now: () => new Date('2026-12-04T10:00:00.000Z') });
+  assert.deepEqual(
+    r.ruleNotes.map((h) => [h.rule, h.field]),
+    [['AJ-SUZ', 'filters.agency_ids']],
+  );
+  assert.match(JSON.parse(db.value<string>("SELECT after FROM audit_logs WHERE action = 'app_data.reset'")!).rules_naming_archived_parties[0], /AJ-SUZ v1/);
 });
