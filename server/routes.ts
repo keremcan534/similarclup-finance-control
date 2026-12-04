@@ -13,7 +13,7 @@ import { ALERT_KINDS, evaluateAlerts, validateAlertParams } from './domain/alert
 import { FINANCIAL_TX_TYPES, PERIOD_VARIABLES, TX_VARIABLES, WALLET_TX_TYPES, findConflicts, previewRule, retryIssues, validateRuleConfig } from './domain/commission.ts';
 import { bookInvoicePayment, cancelExpense, createInvoice, generateRecurring, payExpense, reconcileInvoice, serviceCosts } from './domain/costs.ts';
 import { decide, requestAction, requestPeriodClose, requestRuleActivation, retireRule } from './domain/governance.ts';
-import { EVENT_TYPES, assertStaffKey, ingestEvent, ingestEvents, reverseTransaction } from './domain/ledger.ts';
+import { APP_INTEGRATION, EVENT_TYPES, assertStaffKey, ingestEvent, ingestEvents, reverseTransaction } from './domain/ledger.ts';
 import { agencyContribution, catalogReport, dailySeries, drill, giftReport, liveActivity, summary, unitEconomics } from './domain/reports.ts';
 import { PRESET_USERS, SIM_INPUTS, runSimulation } from './domain/simulation.ts';
 import { addAdjustment, approveStatement, calculateAll, calculateStatement, cancelStatement, partyFinance, partyReport, recordPayout, setDispute, type PartyType } from './domain/statements.ts';
@@ -427,7 +427,7 @@ export function buildRouter(cfg: AppConfig) {
     need(ctx, 'ledger.write');
     const events = Array.isArray(req.body?.events) ? req.body.events : [req.body];
     // Staff keys never take an app key first (assertStaffKey): the app's real event would be refused for good.
-    const out = ingestEvents(ctx, events, 'manual', null, 'manual', true);
+    const out = ingestEvents(ctx, events, 'manual', null, 'manual', 'staff');
     audit(ctx, 'ledger.manual_events', 'import_batches', out.batch_id, null, { created: out.created, errors: out.errors });
     return out;
   });
@@ -447,7 +447,8 @@ export function buildRouter(cfg: AppConfig) {
     '/api/ingest/events',
     (req, ctx) => {
       if (!ctx.integration) throw new HttpError(401, 'Geçerli X-Api-Key gerekli', 'unauthenticated');
-      return ingestEvents(ctx, req.body?.events, 'api', ctx.integration.id, 'api');
+      // Only the app's own connection may send the app's keys (ledger-, refund-, …, anything with ':').
+      return ingestEvents(ctx, req.body?.events, 'api', ctx.integration.id, 'api', ctx.integration.code === APP_INTEGRATION ? false : 'integration');
     },
     { public: true, apiKey: true, maxBody: 10 * 1024 * 1024 },
   );
@@ -472,7 +473,7 @@ export function buildRouter(cfg: AppConfig) {
       return { total: rows.length, created: rows.length - errs.length, errors: errs.length, results: res };
     }
     const events = rows.map((row) => (kind === 'usage' ? { type: 'usage', ...row } : kind === 'publishers' ? { type: 'publisher', idempotency_key: `publisher:${row.external_id}`, ...row } : row));
-    return ingestEvents(ctx, events, 'csv', null, `csv:${kind}`, true);
+    return ingestEvents(ctx, events, 'csv', null, `csv:${kind}`, 'staff');
   }, { maxBody: 10 * 1024 * 1024 });
 
   // ---- commission rules ----------------------------------------------------------------

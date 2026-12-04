@@ -17,6 +17,7 @@ import { createApp } from '../server/app.ts';
 import { calculate } from '../server/domain/commission.ts';
 import { ingestEvent, ingestEvents, reverseTransaction } from '../server/domain/ledger.ts';
 import { catalogReport, drill, giftReport, summary } from '../server/domain/reports.ts';
+import { calculateStatement } from '../server/domain/statements.ts';
 import { PASSWORD, fixture, giftRule, rule, setup } from './helpers.ts';
 
 const AT = '2026-10-10T10:00:00Z';
@@ -109,10 +110,62 @@ test('commission_reversal sonrasında hediye elle ters çevrilebilir; ajans pay�
   assert.deepEqual(shares(db, 'ledger-20', 'reversal'), { agency: -500, bd: -200, publisher: -2000 });
 });
 
+test('commission_reversal kaydı elle ters çevrilemez (geri alınan payları geri getirmez); hediye ve kalanı değişmez', () => {
+  const { db, ctx } = world();
+  ok(ingestEvent(ctx, gift('ledger-25'), 'api'));
+  ok(ingestEvent(ctx, { type: 'commission_reversal', idempotency_key: 'refund-9-k1', occurred_at: AT, original_key: 'ledger-25', coins: 200, reason: 'refund' }, 'api'));
+  const cr = db.value<number>("SELECT id FROM wallet_transactions WHERE idempotency_key = 'refund-9-k1'")!;
+  assert.throws(() => reverseTransaction(ctx, 'wallet', cr, 'Deneme'), /Komisyon geri alma kaydı ters çevrilemez/);
+  assert.equal(db.value("SELECT COUNT(*) FROM wallet_transactions WHERE idempotency_key = 'reverse:refund-9-k1'"), 0);
+  assert.deepEqual(shares(db, 'ledger-25', 'reversal'), { agency: -200, bd: -80 });
+  // Still capped at what is left (300).
+  refused(ingestEvent(ctx, { type: 'commission_reversal', idempotency_key: 'refund-9-k2', occurred_at: AT, original_key: 'ledger-25', coins: 301, reason: 'refund' }, 'api'), /kalan 300/);
+});
+
+test('dönem kuralları: çanta hediyesi ve komisyonu geri alınan kısım ajans/BD için uygun gelire, hediye jetonuna ve aktif yayıncıya girmez; yayıncı için girer', () => {
+  const { db, ctx, agency, bd, pub } = world();
+  db.run("INSERT INTO publishers (external_id, name, agency_id) VALUES ('u101', 'Yayıncı Can', ?)", agency);
+  ok(ingestEvent(ctx, gift('ledger-60'), 'api')); // 500 coins, 50,00 TL
+  ok(ingestEvent(ctx, gift('ledger-61', { commission: false, publisher_ref: 'u101' }), 'api')); // bag gift: 50,00 TL
+  ok(ingestEvent(ctx, gift('ledger-62', { commission: false }), 'api'));
+  ok(ingestEvent(ctx, { type: 'gift_reversal', idempotency_key: 'ledger-63', occurred_at: AT, original_key: 'ledger-62', coins: 100, reason: 'refund' }, 'api'));
+  ok(ingestEvent(ctx, { type: 'commission_reversal', idempotency_key: 'refund-11-k1', occurred_at: AT, original_key: 'ledger-60', coins: 200, reason: 'refund' }, 'api'));
+  const calc = (type: 'agency' | 'bd' | 'publisher', id: number) => {
+    const s = calculateStatement(ctx, type, id, '2026-10-01', '2026-10-31');
+    return s.variables;
+  };
+  const va = calc('agency', agency);
+  assert.equal(va.eligible_revenue, '30');
+  assert.equal(va.gift_coins, '300');
+  assert.equal(va.active_publishers, '1');
+  const vb = calc('bd', bd);
+  assert.equal(vb.eligible_revenue, '30');
+  assert.equal(vb.active_publishers, '1');
+  // The publisher (u100) keeps every gift it earned on: ledger-60 (500) and ledger-62 less the 100 taken back (400).
+  const vp = calc('publisher', pub);
+  assert.equal(vp.eligible_revenue, '90');
+  assert.equal(vp.gift_coins, '900');
+});
+
+test('dönem kuralı (AGENCY_TIER gibi, uygun gelir üzerinden %) çanta hediyesine ve geç iadeli kısma prim ödemez', () => {
+  const { ctx, agency } = world();
+  rule(ctx, 'AG_TIER', { scope: 'period', party_type: 'agency', measure: 'eligible_revenue', method: { type: 'percent', percent: '10' }, currency: 'TRY', rounding: 'half_even', line_kind: 'bonus' });
+  ok(ingestEvent(ctx, gift('ledger-70', { coins: 1000 }), 'api')); // 100,00 TL
+  ok(ingestEvent(ctx, gift('ledger-71', { coins: 1000, commission: false }), 'api')); // bag: 100,00 TL
+  ok(ingestEvent(ctx, { type: 'commission_reversal', idempotency_key: 'refund-12-k1', occurred_at: AT, original_key: 'ledger-70', coins: 400, reason: 'refund' }, 'api'));
+  const s = calculateStatement(ctx, 'agency', agency, '2026-10-01', '2026-10-31');
+  const bonus = s.lines.filter((l) => l.kind === 'bonus');
+  // 10 % of 60,00 TL (ledger-70's 1000 coins less the 400 whose commission went back), not of 200,00.
+  assert.deepEqual(bonus.map((l) => l.amount_minor), [600n]);
+  // Transaction rule: 10 % of ledger-70 (10,00) less 4,00 taken back = 6,00; nothing on the bag gift.
+  const tx = s.lines.filter((l) => l.kind === 'commission').reduce((x, l) => x + l.amount_minor, 0n);
+  assert.equal(tx, 600n);
+});
+
 test('elle ve CSV ile girilen olay uygulamanın anahtarını önceden alamaz; uygulamanın olayı sonra yazılır', () => {
   const { ctx } = world();
   const payout = (key: string) => ({ type: 'payout', idempotency_key: key, occurred_at: AT, beneficiary_type: 'publisher', party_ref: 'u100', amount: '10.00', currency: 'TRY', diamonds: 200 });
-  const out = ingestEvents(ctx, [payout('withdrawal-57'), gift('ledger-5:send'), gift('Ledger-6'), payout('manuel-odeme-1'), { type: 'usage', idempotency_key: 'usage-oda_konusan_dk-2026-10-01' }], 'manual', null, 'manual', true);
+  const out = ingestEvents(ctx, [payout('withdrawal-57'), gift('ledger-5:send'), gift('Ledger-6'), payout('manuel-odeme-1'), { type: 'usage', idempotency_key: 'usage-oda_konusan_dk-2026-10-01' }], 'manual', null, 'manual', 'staff');
   assert.deepEqual(
     out.results.map((r) => r.status),
     ['error', 'error', 'error', 'created', 'error'],
@@ -225,6 +278,24 @@ test('HTTP: elle giriş, CSV ve kullanım kaydı uygulama anahtarını reddeder;
   env.as('read_only', 'okur@test.local');
   const ro = await loginAs('okur@test.local');
   assert.equal((await call('POST', '/api/ledger/events', { events: [] }, ro)).status, 403);
+});
+
+test('HTTP: başka bir entegrasyonun anahtarı uygulamanın anahtarlarını gönderemez; uygulamanın bağlantısı gönderir', async () => {
+  const h = await loginAs('admin@test.local');
+  const made = await call('POST', '/api/integrations', { code: 'odeme-saglayici', name: 'Ödeme sağlayıcı', kind: 'provider_api' }, h);
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  const other = (await call('POST', `/api/integrations/${made.json.id}/key`, {}, h)).json.key;
+  const appId = env.db.value<number>("SELECT id FROM integration_connections WHERE code = 'similarclub'")!;
+  const app = (await call('POST', `/api/integrations/${appId}/key`, {}, h)).json.key;
+  const spend = (key: string) => ({ type: 'coin_spend', idempotency_key: key, user_ref: 'u1', coins: 5, occurred_at: AT });
+  const r = await call('POST', '/api/ingest/events', { events: [spend('ledger-900'), spend('refund-12-k3'), spend('x:1'), spend('saglayici-1')] }, { 'x-api-key': other });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(r.json.results.map((x: any) => x.status), ['error', 'error', 'error', 'created']);
+  assert.match(r.json.results[0].error, /Similar Club uygulamasının kayıtlarına ayrılmıştır/);
+  assert.equal(env.db.value("SELECT COUNT(*) FROM wallet_transactions WHERE idempotency_key = 'ledger-900'"), 0);
+  // The app's own connection books it afterwards.
+  const mine = await call('POST', '/api/ingest/events', { events: [spend('ledger-900')] }, { 'x-api-key': app });
+  assert.deepEqual(mine.json.results.map((x: any) => x.status), ['created']);
 });
 
 test('HTTP: Hediye hacmi raporu ve CSV; ajans kullanıcısı göremez; panoda hediye kartı', async () => {

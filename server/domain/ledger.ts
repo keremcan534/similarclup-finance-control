@@ -611,21 +611,35 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
  */
 const APP_KEY = /^(ledger|purchase|refund|withdrawal|agency-payout|vip|usage)-|:/i;
 
-/** Refuses an app-shaped key on an event staff enter (manual, CSV). A publisher row (no money) is exempt. */
-export function assertStaffKey(e: any) {
+/** The integration connection the app's feed sends with (bootstrap.ts makes it; codes are unique). */
+export const APP_INTEGRATION = 'similarclub';
+
+/**
+ * Refuses an app-shaped key on an event the app did not send: staff entries (manual, CSV) and any other integration
+ * (a payment provider's or a test connection's key must not take the app's keys first either). A publisher row (no
+ * money) is exempt.
+ */
+export function assertStaffKey(e: any, by: 'staff' | 'integration' = 'staff') {
   const k = typeof e?.idempotency_key === 'string' ? e.idempotency_key.trim() : '';
   if (e?.type !== 'publisher' && APP_KEY.test(k))
-    throw bad(`"${k}" anahtarı uygulamanın kayıtlarına ayrılmıştır; elle girişte "manuel-" ile başlayan ve ":" içermeyen bir anahtar kullanın`);
+    throw bad(
+      by === 'staff'
+        ? `"${k}" anahtarı uygulamanın kayıtlarına ayrılmıştır; elle girişte "manuel-" ile başlayan ve ":" içermeyen bir anahtar kullanın`
+        : `"${k}" anahtarı Similar Club uygulamasının kayıtlarına ayrılmıştır; bu entegrasyon kendi önekiyle başlayan ve ":" içermeyen bir anahtar göndermeli`,
+    );
 }
 
-/** Ingests a batch. staff: events entered by hand or CSV, whose app-shaped keys are refused row by row (assertStaffKey). */
-export function ingestEvents(ctx: Ctx, events: unknown[], source: string, integrationId: number | null, kind = 'events', staff = false) {
+/**
+ * Ingests a batch. guard: events entered by hand or CSV ('staff') or sent by an integration other than the app's
+ * ('integration'), whose app-shaped keys are refused row by row (assertStaffKey); false for the app's own feed.
+ */
+export function ingestEvents(ctx: Ctx, events: unknown[], source: string, integrationId: number | null, kind = 'events', guard: false | 'staff' | 'integration' = false) {
   if (!Array.isArray(events)) throw bad('events bir dizi olmalı');
   if (events.length > 5000) throw bad('Tek seferde en fazla 5000 olay gönderilebilir');
   const one = (e: any): EventResult => {
-    if (staff)
+    if (guard)
       try {
-        assertStaffKey(e);
+        assertStaffKey(e, guard);
       } catch (err) {
         if (err instanceof HttpError) return { key: typeof e?.idempotency_key === 'string' ? e.idempotency_key.trim() : '', status: 'error', error: err.message };
         throw err;
@@ -673,6 +687,9 @@ export function reverseTransaction(ctx: Ctx, kind: 'financial' | 'wallet', id: n
   }
   if (db.get(`SELECT 1 FROM ${table} WHERE reverses_id = ?`, id)) throw conflict('Bu işlem için zaten ters kayıt var');
   // A publisher's earning the app took back (publisher_bonus, reversal) is booked as a reversal already.
+  // A late refund's agency/BD take-back holds no allocations of its own (they sit on the gift as 'reversal'), so a
+  // mirror row would restore nothing while looking done.
+  if (kind === 'wallet' && t.type === 'commission_reversal') throw conflict('Komisyon geri alma kaydı ters çevrilemez; gerekirse hakedişe düzeltme kaydı girin.');
   if (kind === 'wallet' && t.type === 'publisher_earning' && Number(t.units) < 0) throw conflict('Bu, uygulamanın geri aldığı kazanç; ters çevrilemez. Gerekirse hakedişe düzeltme kaydı girin.');
   const now = ctx.now().toISOString();
   const b: Base = { key: `reverse:${t.idempotency_key}`, occurred_at: now, booked_on: bookingDate(db, now), source: 'manual', source_ref: null, hash: '', created_by: actorId(ctx) };
