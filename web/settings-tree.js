@@ -292,6 +292,7 @@ export const SECTIONS = [
   section('gizli', 'gift', 'Gizli hediye ve ürünler', 'Uygulamada gösterilmeyen hediyeler ve mağaza ürünleri.', [part('', [crit('Gizli hediyeler', { main: 'gifts_hidden|Şu an gizli' }), crit('Mağazada gizli ürünler', { main: 'shop_hidden|Şu an gizli' })])]),
   section('carsi', 'gift', 'Çarşı süre paketleri', 'Ürünlerin 7 ve 15 günlük fiyatı.', [part('', [crit('Otomatik süre paketleri', { on: 'shop_auto_plans_on' }, ['shop_plan7_pct|7 günlük, 30 günlük fiyatın|%', 'shop_plan15_pct|15 günlük, 30 günlük fiyatın|%'])])]),
   section('global', 'gift', 'Global hediye', 'Bütün odalara duyurulan hediyeler.', [part('', [crit('Global hediye', { main: 'global_gift_min_price|En düşük fiyat|jeton' }, ['global_gift_gap_seconds|İki duyuru arası|saniye', 'global_gift_fx_on|Animasyon bütün odalarda'])])]),
+  section('ucretsiz', 'gift', 'Ücretsiz hediye', 'Fiyatı 0 olan hediyelerin günlük sınırı.', [part('', [crit('Ücretsiz hediye', { main: 'free_gift_daily|Kişi başı günde en çok|adet' })])]),
   section('canta', 'gift', 'Çantam', 'Görevle çantaya giren hediye.', [part('', [crit('Günlük görüntülü arama görevi', { main: 'backpack_call_task|Çantaya|Kalp' })])]),
   // ---- Seviye ve VIP
   section('vip', 'level', 'VIP koruma dönemi', 'Seviyesini yükseltemeyen VIP üyeye satılan ek süre.', [part('', [crit('Koruma dönemi', { main: 'vip_extend_price|Fiyat|jeton' }, ['vip_extend_days|Süre|gün', 'vip_extend_offer_days|Teklif, bitmeden önce|gün'])])]),

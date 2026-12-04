@@ -113,6 +113,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/level-rewards', 'app.levels'],
   ['POST', '/api/admin/level-rewards', 'app.levels'],
   ['POST', '/api/admin/level-rewards/delete', 'app.levels'],
+  // A rule changed (level, item, days): who already got it keeps it; who reaches the level after gets the new one.
+  ['POST', '/api/admin/level-rewards/update', 'app.levels'],
   // Görev ödülleri (the app's task-rewards.mjs): an item that goes into the bag of whoever takes a task's reward.
   ['GET', '/api/admin/task-rewards', 'app.levels'],
   ['POST', '/api/admin/task-rewards', 'app.levels'],
@@ -224,6 +226,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/families/items', 'app.users'],
   ['POST', '/api/admin/families/items/grant', 'app.users'],
   ['POST', '/api/admin/families/items/revoke', 'app.users'],
+  // A piece deleted: taken back from every family and member that has it (taken off where it is worn).
+  ['POST', '/api/admin/families/items/delete', 'app.users'],
   ['GET', '/api/admin/families/monument', 'app.users'],
   // Aile güvenliği (the app's family-guard.mjs, Aile Faz 6) is the family programme's running too, as its points: the
   // hourly scan's flags (one device, family hopping, a gift ring, task rewards in several families) with the person's

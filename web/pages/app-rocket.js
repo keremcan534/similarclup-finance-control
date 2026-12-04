@@ -55,8 +55,10 @@ function Editor({ data, editing, onSaved }) {
   const itemOptions = (sku) => {
     const known = data.items.some((x) => x.sku === sku);
     const kinds = [...new Set(data.items.map((x) => x.kind))];
-    return html`${!known && sku && html`<option value=${sku}>${sku} (satışta değil)</option>`}
-      ${kinds.map((k) => html`<optgroup label=${KIND_TR[k] ?? k}>${data.items.filter((x) => x.kind === k).map((x) => html`<option value=${x.sku}>${x.name}</option>`)}</optgroup>`)}`;
+    // The app lists off-sale items too (onSale false, owners 4 Dec 2026): a prize only the rocket gives. An older app
+    // server lists only what is on sale (no onSale) and an unknown sku is one it no longer has.
+    return html`${!known && sku && html`<option value=${sku}>${sku} (mağazada yok)</option>`}
+      ${kinds.map((k) => html`<optgroup label=${KIND_TR[k] ?? k}>${data.items.filter((x) => x.kind === k).map((x) => html`<option value=${x.sku}>${x.name}${x.onSale === false ? ' (satışta değil)' : ''}</option>`)}</optgroup>`)}`;
   };
   return html`
     <${Card} title="Roket">

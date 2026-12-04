@@ -88,9 +88,12 @@ export function AppEmojis() {
     if (!confirm(`“${p.name}” uygulamadaki haline dönsün mü? Geri alınacak: ${listOf(p.changed, PACK_TR)}. Sırası değişmez.`)) return;
     (await act(() => post('/api/app/emoji/packs/reset', { id: p.id }), 'Paket orijinaline döndü')) && list.reload();
   };
+  // A pack people bought goes too (owners, 4 Dec 2026): each buyer gets back what they paid, as coins, and hears it.
   const deletePack = async (p) => {
-    if (!confirm(`“${p.name}” ve içindeki çıkartmalar silinsin mi? Resimleri depodan silinir; gönderilmiş çıkartmalar mesajlarda emojisiyle görünür. Geri alınamaz.`)) return;
-    (await act(() => post('/api/app/emoji/packs/delete', { id: p.id }), 'Paket silindi')) && list.reload();
+    const bought = p.owners > 0 ? ` Bu paketi ${num(p.owners)} kişi aldı: paket ellerinden alınır, ödedikleri jeton iade edilir ve bildirim gider.` : '';
+    if (!confirm(`“${p.name}” ve içindeki çıkartmalar silinsin mi?${bought} Resimleri depodan silinir; gönderilmiş çıkartmalar mesajlarda emojisiyle görünür. Geri alınamaz.`)) return;
+    const said = (r) => (r?.refunded?.people ? `Paket silindi: ${num(r.refunded.people)} kişiye ${num(r.refunded.coins)} jeton iade edildi` : 'Paket silindi');
+    (await act(() => post('/api/app/emoji/packs/delete', { id: p.id }), said)) && list.reload();
   };
   const fold = (id) => setOpen((x) => (x.has(id) ? new Set([...x].filter((y) => y !== id)) : new Set([...x, id])));
 
@@ -140,7 +143,7 @@ export function AppEmojis() {
               <button class="btn ghost" aria-label="Bir alta" disabled=${i === d.packs.length - 1} onClick=${() => movePack(d.packs, p, 1)}>↓</button>
               <${Button} onClick=${() => setPackEdit({ pack: p })}>Düzenle</${Button}>
               <${Button} kind="ghost" onClick=${() => togglePack(p)}>${p.enabled ? 'Kapat' : 'Aç'}</${Button}>
-              ${p.builtin ? p.changed?.length > 0 && html`<${Button} kind="ghost" onClick=${() => resetPack(p)}>Orijinale dön</${Button}>` : html`<${Button} kind="danger" disabled=${p.owners > 0} title=${p.owners ? 'Alan var: silinemez, kapatılabilir' : ''} onClick=${() => deletePack(p)}>Sil</${Button}>`}
+              ${p.builtin ? p.changed?.length > 0 && html`<${Button} kind="ghost" onClick=${() => resetPack(p)}>Orijinale dön</${Button}>` : html`<${Button} kind="danger" title=${p.owners ? `${num(p.owners)} kişi aldı: silinirse ödedikleri iade edilir` : ''} onClick=${() => deletePack(p)}>Sil</${Button}>`}
               ${!closed(p) && html`<${Button} kind="primary" disabled=${!d.storage} onClick=${() => setStickerEdit({ pack: p })}>Çıkartma ekle</${Button}>`}`}`}
         >
           ${p.builtin && p.changed?.length > 0 && html`<p class="muted">Uygulamada: ${p.original.name} · ${packLine({ ...p, ...p.original })}${p.original.enabled ? '' : ' · kapalı'}</p>`}
@@ -179,7 +182,7 @@ export function AppEmojis() {
 function PackEditor({ pack, stageKnown, paidStage = false, limits: L, onClose, onSaved }) {
   const app = !!pack?.builtin;
   const o = pack?.original;
-  const [v, setV] = useState({ name: pack?.name ?? '', price: paidStage ? '' : String(pack?.price ?? 0), minVip: String(pack?.minVip ?? 0), enabled: pack ? pack.enabled : true, soon: !!pack?.soon, stage: paidStage });
+  const [v, setV] = useState({ name: pack?.name ?? '', price: paidStage ? '' : String(pack?.price ?? 0), minVip: String(pack?.minVip ?? 0), enabled: pack ? pack.enabled : true, soon: !!pack?.soon, stage: pack ? !!pack.stage : paidStage });
   // Yakında (owners, 25 Nov 2026): only for an app server that knows it (its packs say `soon`).
   const soonKnown = !!pack && typeof pack.soon === 'boolean';
   const [busy, setBusy] = useState(false);
@@ -197,6 +200,9 @@ function PackEditor({ pack, stageKnown, paidStage = false, limits: L, onClose, o
       if (pack) {
         const patch = {};
         for (const k of Object.keys(fields)) if (fields[k] !== pack[k]) patch[k] = fields[k];
+        // Sahne (owners, 4 Dec 2026): an admin's own pack may become one or stop being one (the app refuses it while
+        // the pack has a sticker that isn't Lottie).
+        if (!app && stageKnown && !!v.stage !== !!pack.stage) patch.stage = !!v.stage;
         if (!Object.keys(patch).length) return onClose();
         await post('/api/app/emoji/packs/update', { id: pack.id, ...patch });
         onSaved('Paket kaydedildi');
@@ -216,7 +222,7 @@ function PackEditor({ pack, stageKnown, paidStage = false, limits: L, onClose, o
       <label class="field"><span>Fiyat (jeton)</span><input inputmode="numeric" value=${v.price} disabled=${closed(pack)} onInput=${(e) => setV({ ...v, price: e.target.value.replace(/[^\d]/g, '') })} /><small class="muted">0: ücretsiz (ya da yalnız VIP ile açılır). ${pack?.stage || v.stage ? 'Odadaki emoji panelinden bu fiyatla alınır.' : 'Mağazada bu fiyatla satılır.'}</small>${was(Number(v.price) !== o?.price, `${num(o?.price)} jeton`)}</label>
       <label class="field"><span>En düşük VIP seviyesi</span><select value=${v.minVip} onChange=${(e) => setV({ ...v, minVip: e.target.value })}>${Array.from({ length: L.vipMax + 1 }, (_, i) => html`<option value=${String(i)}>${i ? `VIP ${i}` : 'Herkes'}</option>`)}</select>${was(Number(v.minVip) !== o?.minVip, o?.minVip ? `VIP ${o.minVip}` : 'herkes')}</label>
       <label class="field inline"><span>Açık (panelde ve mağazada)</span><input type="checkbox" checked=${v.enabled} onChange=${(e) => setV({ ...v, enabled: e.target.checked })} />${was(!!v.enabled !== o?.enabled, o?.enabled ? 'açık' : 'kapalı')}</label>
-      ${!pack && stageKnown && html`<label class="field inline" title="Yalnız odada, mikrofonda oturan gönderir; yalnız Lottie eklenir. Sonradan değişmez."><span>Sahne paketi (yalnız mikrofondan gönderilir)</span><input type="checkbox" checked=${v.stage} onChange=${(e) => setV({ ...v, stage: e.target.checked })} /></label>`}
+      ${!app && stageKnown && html`<label class="field inline" title="Yalnız odada, mikrofonda oturan gönderir; yalnız Lottie eklenir."><span>Sahne paketi (yalnız mikrofondan gönderilir)${pack ? html`<br /><small class="muted">Sahne yapılması için paketteki bütün çıkartmalar Lottie (JSON) olmalı.</small>` : ''}</span><input type="checkbox" checked=${v.stage} onChange=${(e) => setV({ ...v, stage: e.target.checked })} />${pack && !!v.stage !== !!pack.stage ? html`<small class="muted">Şu an: ${pack.stage ? 'Sahne paketi' : 'normal paket'}</small>` : ''}</label>`}
       ${soonKnown && html`<label class="field inline" title="Çarşı’da “Yakında” etiketiyle durur, satın alınamaz"><span>Yakında (rafta görünür, satılmaz)</span><input type="checkbox" checked=${v.soon} onChange=${(e) => setV({ ...v, soon: e.target.checked })} /></label>`}
     </div></div>
     ${pack?.owners > 0 && html`<p class="note">Bu paketi ${num(pack.owners)} kişi aldı. Fiyat değişikliği yeni alımlardan itibaren geçer; kapatılsa da aldıkları çıkartmalar mesajlarda görünür.</p>`}
