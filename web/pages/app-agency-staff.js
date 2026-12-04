@@ -151,6 +151,9 @@ function RoleEditor({ role, catalog, onClose, onSaved }) {
 }
 
 function AgencyActions() {
+  const { can } = useApp();
+  // The BD earns platform money on the agency's commission: set with the ledger permission (app.agency_ledger).
+  const canBd = can('app.agency_ledger');
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   const list = useApi(q ? `/api/app/agency/list?q=${encodeURIComponent(q)}` : null);
@@ -197,7 +200,7 @@ function AgencyActions() {
           key: 'a',
           label: '',
           render: (a) => html`<span class="row gap">
-            <${Button} onClick=${() => bd(a)}>BD</${Button}>
+            ${canBd && html`<${Button} onClick=${() => bd(a)}>BD</${Button}>`}
             <${Button} onClick=${() => score(a)}>Operasyon puanı</${Button}>
             <${Button} kind="danger" onClick=${() => violation(a)}>İhlal</${Button}>
           </span>`,

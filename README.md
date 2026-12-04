@@ -122,7 +122,7 @@ Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve m
 | Uygulama › Etkinlikler | Etkinlik başvurularını onaylama ya da gerekçeyle reddetme, yayındaki etkinliği kaldırma, katılım ödülü (etkinlik sürerken odaya girenin, etkinlik bitince Çantam'ına düşen eşya; kaç kişiye verildiği), etkinlik türleri, dönem raporu (7/30/90 gün). |
 | Uygulama › Ajans merkezi | Uygulamanın ajans ağı, merkezin gözünden: özet, ağaç (oran, kademe, 30 günlük hacim ve kazanç, performans puanı), yeni ajans, başvuruları onaylama ya da reddetme, askıya alma, yeniden açma, kapatma, oran düzeltme, kademe, üst ajans değişikliği, yayıncıyı ajansa bağlama ya da çıkarma, geçiş komisyonu, transferlere merkez onayı, performans değerlendirmesi (deneme dahil), komisyon raporu, BD raporu, simülasyon ve merkezin denetim kaydı. Ayrı yetkiyle **komisyon defteri ve ağ kuralları**: bekleyen komisyonları hesaplama, elle gelir, ters kayıt, düzeltme, dönem kapatma, ağ kuralları (havuz sınırı, kademeler, ödeme ve transfer kuralları…). |
 | Uygulama › Yaptırımlar | Uygulamanın yaptırımları: kişiyi arama ve kaydı; susturma, süreli ve ömür boyu ban, cihaz banı, kaldırma, kanıt; cihaz riski; onay bekleyenler (ömür boyu ve cihaz banını öneren değil başka bir yetkili onaylar); itirazlar; ceza kademeleri; kimin neyi yapabileceği. `app.sanctions` uygulamadaki moderatör kadar yetki verir (ömür boyu ban yalnız öneri olur), `app.sanctions_full` tam yetki. |
-| Uygulama › Ajans personeli | Ajans merkezinin personeli ve rolleri, ajansın BD sorumlusu, operasyon puanı, ihlal kaydı, itirazlar ve arka plan işlerini elle çalıştırma. |
+| Uygulama › Ajans personeli | Ajans merkezinin personeli ve rolleri, operasyon puanı, ihlal kaydı, itirazlar ve arka plan işlerini elle çalıştırma. Ajansın BD sorumlusunu yalnız komisyon defteri yetkisi olan (`app.agency_ledger`) atar: BD, ajansın komisyonundan platformun ödediği payı alır; uygulama kimsenin kendi hesabını ya da kendi ajansına BD atamasına izin vermez. |
 | Uygulama › Mağaza eşyaları | Bir kişinin mağaza eşyaları: eşya verme ve geri alma, iadeden sonra elinde kalan eşyalar. Her eşyanın nereden geldiği (satın alma, yönetim, etkinlik, görev ya da seviye ödülü; ödülde hangisi: "VIP 5", etkinliğin adı). |
 | Uygulama › Jeton Noktası | Jeton Noktası hesaplarını açma ve kapama, dekont numarasıyla toptan jeton satışı. **Rakamlar:** seçilen dönemde (bugün, bu hafta, bu ay… ya da iki tarih) banka banka ve toplam kullanıcıya satılan jeton, yönetim yüklemeleri ve alınan TL, geri alınan yüklemeler (TL payı ve bankada kalan net TL ile), yayıncılardan alınan elmas ve ödenecek TL, alınan stok ve fiyatı; bankaların bugünkü jeton ve elmas bakiyesi. Bu aktarımlar finans defterine olay olarak gelmez; rakamları burada (uygulamanın `GET /api/admin/jeton/summary`, `app.jeton` ya da `app.jeton_load`). |
 | Uygulama › Yönetim jeton yükleme | Süper yönetici: yönetimin Jeton Noktası hesabına jeton üretme, kişiye yükleme ve yanlış yüklemeyi geri alma. 0 TL'lik üretim yapılabilir; form ve onay jetonların ücretsiz verilmiş sayıldığını söyler, finansa satış değil promosyon (`toptan_ucretsiz`) olarak gelir. **Üretimler** tablosunda yanlış üretim nedenle geri alınır: hesapta hâlâ duran kısmı düşer, satılmış ya da yüklenmiş olan alıcıda kalır; finansa o satışın payı kadar iadesi gelir (`POST /api/admin/jeton/wholesale/reverse`, `app.jeton_load`). |
@@ -232,10 +232,10 @@ Hangi panel kullanıcısının hangi sayfayı kullanacağını bu panelin roller
 | `app.notices` | Uygulama › Duyurular | Süper yönetici, operasyon yöneticisi |
 | `app.events` | Uygulama › Etkinlikler | Süper yönetici, operasyon yöneticisi |
 | `app.agencies` | Uygulama › Ajans merkezi | Süper yönetici, finans yöneticisi |
-| `app.agency_ledger` | Uygulama › Ajans merkezi › Defter ve kurallar (kritik) | Süper yönetici, finans yöneticisi |
+| `app.agency_ledger` | Uygulama › Ajans merkezi › Defter ve kurallar, Ajans personeli'nde ajansın BD sorumlusu (kritik) | Süper yönetici, finans yöneticisi |
 | `app.sanctions` | Uygulama › Yaptırımlar (moderatör yetkisi) | Süper yönetici, operasyon yöneticisi, moderatör |
 | `app.sanctions_full` | Uygulama › Yaptırımlar (tam yetki: onay, ceza kademeleri, yaptırım yetkileri, cihaz riski) | Süper yönetici, operasyon yöneticisi |
-| `app.agency_staff` | Uygulama › Ajans personeli (listeler, personeli çıkarma, BD, puan, ihlal, itiraz, işler) | Süper yönetici, operasyon yöneticisi |
+| `app.agency_staff` | Uygulama › Ajans personeli (listeler, personeli çıkarma, puan, ihlal, itiraz, işler) | Süper yönetici, operasyon yöneticisi |
 | `app.agency_roles` | Uygulama › Ajans personeli › rol oluşturma ve merkez personeline rol verme (kritik: ödeme onayı, komisyon defteri gibi yetkiler verir) | Yalnız süper yönetici |
 | `app.economy` | Uygulama › Mağaza eşyaları | Süper yönetici, operasyon yöneticisi |
 | `app.jeton` | Uygulama › Jeton Noktası | Süper yönetici, finans yöneticisi |
@@ -250,7 +250,10 @@ deposunda `docs/KIMLIK_NUMARASI.md`.
 Panelden yapılan her işlem uygulamada tek bir hesaptan (Finance Control) yapılmış sayılır; kimin yaptığı iki tarafın
 denetim kaydında da yazar. Bunun bir sonucu: ajans ödemelerinde **iki kişili onay** açıksa, panelden onaylanan bir
 ödemenin "Ödendi" işaretini uygulamadaki Yönetim'den başka bir yönetici koymalıdır (uygulama onaylayanla ödeyeni
-aynı hesap sayar). Kendi talebine karar verememe gibi kurallar uygulamanın kendisinde kalır. Bunun için Panel
+aynı hesap sayar). İki kişili onayı (Ağ kuralları › Ödeme kuralları) yalnız Süper yönetici kapatabilir: uygulama
+`app.agency_roles` yetkisi olmayan bir panel kullanıcısının kapatma isteğini reddeder (`super_admin_only`), kapatılınca
+24 saat uyarı verir (`payout_two_person_off`) ve kural açıkken onaylanmış bir ödemeyi, kural sonradan kapansa da
+onaylayana ödetmez. Kendi talebine karar verememe gibi kurallar uygulamanın kendisinde kalır. Bunun için Panel
 kullanıcıları'nda her kişinin **kendi uygulama hesapları** yazılır; panel bunları her istekte uygulamaya bildirir
 (`X-Panel-User` içinde `appUsers`). Bu hesapların talebine o kişinin karar vermesini reddetmek uygulamanın işidir
 (uygulama deposunda `withdraw.mjs` ve `agency-admin.mjs`; o taraf bu alanı okuyana kadar kural panelden işlemez).
