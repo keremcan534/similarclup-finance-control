@@ -51,7 +51,8 @@ export function typeOf(kind, file) {
   if (kind === 'giftvideo') return t === 'video/mp4' || e === 'mp4' ? 'video/mp4' : null;
   // Dans Pisti's song (app-dance.js).
   if (kind === 'dancemusic') return audioType(file);
-  if (kind === 'evidence')
+  // Mağaza › Oda arka planı's picture (app-room-bgs.js): a photo-like stage, so JPEG too.
+  if (kind === 'evidence' || kind === 'roombgart')
     return t === 'image/png' || e === 'png' ? 'image/png' : t === 'image/webp' || e === 'webp' ? 'image/webp' : t === 'image/jpeg' || e === 'jpg' || e === 'jpeg' ? 'image/jpeg' : null;
   if (e === 'svga') return 'application/x-svga';
   if (t === 'video/webm' || e === 'webm') return 'video/webm';

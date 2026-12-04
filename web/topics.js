@@ -53,7 +53,7 @@ export const TOPICS = [
   topic('gift', 'İçerik', '🎁', 'Hediye ve mağaza', 'Hediyeler, emojiler ve mağaza ürünleri.', [
     group('Hediyeler', [page('app-gifts', 'Hediyeler', 'Hediye ekleyin, fiyatını ve görselini değiştirin.'), set('global'), set('ucretsiz'), set('canta')]),
     group('Emojiler', [page('app-emojis', 'Emojiler', 'Çıkartma ve Sahne paketleri, ücretleri.')]),
-    group('Mağaza', [page('app-shop', 'Mağaza ürünleri', 'Çerçeve, giriş efekti ve öteki ürünler.'), set('carsi'), set('gizli')]),
+    group('Mağaza', [page('app-shop', 'Mağaza ürünleri', 'Çerçeve, giriş efekti, oda arka planı ve öteki ürünler.'), set('carsi'), set('gizli')]),
   ]),
   topic('level', 'İçerik', '⭐', 'Seviye ve VIP', 'Seviyeler, ayrıcalıklar ve ödüller.', [
     group('Seviye ve rütbe', [page('app-levels', 'Seviyeler ve VIP', 'Her seviyenin puanı ve hakları.'), page('app-ranks', 'Rütbe ayrıcalıkları', 'Hangi kademe neyi yapabilir.'), page('app-level-rewards', 'Seviye ve görev ödülleri', 'Seviye ve görevle kazanılan eşyalar.')]),

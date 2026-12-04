@@ -16,10 +16,12 @@
 //   - a seat color (Koltuk renkleri): the colour of a room's empty mics, which a room's owner buys for the room for its
 //     days. The app tints one pouf picture with it (its gold kept), so any colour works; this page draws it the same
 //     way (web/img, a CSS mask). The default (silver) is every room's, free: its name and colour change, nothing else.
+// Oda arka planı (the rooms' backgrounds, the app's room-bgs.mjs) is a tab of its own list: web/pages/app-room-bgs.js.
 // Phones read the shop from the server (a new APK); older APKs keep their compiled shop.
 import { Badge, Button, Card, Loading, Modal, Page, Tabs, act, html, num, post, searchable, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import { Stage, typeOf, upload, videoKindOf } from './app-gifts.js';
 import { SORTS, SortBar, sortedIds, useDragOrder } from '../order.js';
+import { RoomBgs } from './app-room-bgs.js';
 
 const KINDS = [
   ['entry', 'Giriş efektleri'],
@@ -31,6 +33,8 @@ const KINDS = [
   ['ride', 'Binekler'],
   // Özel ID and Takma isim (the app's own; owners 25 Nov 2026), the same way.
   ['specialId', 'Özel ID'],
+  // Oda süslemesi's backgrounds: their own list and routes (app-room-bgs.js).
+  ['roombg', 'Oda arka planı'],
 ];
 const NEW_LABEL = { entry: 'Yeni giriş efekti', frame: 'Yeni çerçeve', bubble: 'Yeni sohbet balonu', wave: 'Yeni ses dalgası', seat: 'Yeni koltuk rengi' };
 const KIND_HELP = {
@@ -461,8 +465,9 @@ export function AppShop() {
 
   return html`<${Page}
     title="Mağaza"
-    subtitle="Giriş efektleri, çerçeveler, sohbet balonları, ses dalgaları, koltuk renkleri ve binekler: uygulamanın kendileri ve sizin eklediğiniz. Değişiklikler sunucuda hemen geçerli; yeni APK'da telefonlar mağazayı buradan gösterir."
+    subtitle="Giriş efektleri, çerçeveler, sohbet balonları, ses dalgaları, koltuk renkleri, binekler ve oda arka planları: uygulamanın kendileri ve sizin eklediğiniz. Değişiklikler sunucuda hemen geçerli; yeni APK'da telefonlar mağazayı buradan gösterir."
     actions=${editing &&
+    kind !== 'roombg' &&
     html`${kind === 'frame' && list.data?.limits?.motionPxMin && html`<${Button} onClick=${() => setBulk(true)}>Toplu çerçeve ekle</${Button}>`}
       ${NEW_LABEL[kind] && html`<${Button} kind="primary" onClick=${() => setEdit({ kind })}>${NEW_LABEL[kind]}</${Button}>`}`}
   >
@@ -473,10 +478,11 @@ export function AppShop() {
       return html`
         ${!d.storage && html`<div class="empty bad">Uygulamanın dosya deposu açık değil: resim ve video yüklenemez.</div>`}
         <${Tabs}
-          tabs=${KINDS.filter(([k]) => (k !== 'seat' || d.limits.seatDefault) && ((k !== 'ride' && k !== 'specialId') || d.items.some((x) => x.kind === k))).map(([k, l]) => [k, `${l} (${d.items.filter((x) => x.kind === k).length})`])}
+          tabs=${KINDS.filter(([k]) => (k !== 'seat' || d.limits.seatDefault) && ((k !== 'ride' && k !== 'specialId') || d.items.some((x) => x.kind === k))).map(([k, l]) => [k, k === 'roombg' ? l : `${l} (${d.items.filter((x) => x.kind === k).length})`])}
           value=${kind}
           onChange=${setKind}
         />
+        ${kind === 'roombg' ? html`<${RoomBgs} editing=${editing} />` : html`
         <div class="row gap wrap" style="margin:10px 0">
           <input type="search" class="list-search" style="margin-left:0" placeholder="Eşya ara: ad ya da kimlik" aria-label="Eşya ara" value=${q} onInput=${(e) => setQ(e.target.value)} />
           <small class="muted">${KIND_HELP[kind]}</small>
@@ -532,6 +538,7 @@ export function AppShop() {
         ${edit && html`<${Editor} item=${edit.id ? edit : null} kind=${edit.kind} limits=${d.limits} convert=${d.convert} svga=${d.svga} onClose=${() => setEdit(null)} onSaved=${() => (setEdit(null), done())} />`}
         ${play && html`<${Modal} title=${play.name} onClose=${() => setPlay(null)}><${PlateStage} src=${play.video.url} plate=${plateIn(play.plate ?? d.limits.plateDefault)} name=${SAMPLE} /></${Modal}>`}
         ${bulk && html`<${BulkFrames} limits=${d.limits} taken=${d.items.filter((x) => x.kind === 'frame').flatMap((x) => [x.name, x.original?.name].filter(Boolean))} onClose=${() => setBulk(false)} onDone=${done} />`}
+        `}
       `;
     }}</${Loading}>
   </${Page}>`;
