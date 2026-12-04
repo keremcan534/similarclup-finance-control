@@ -56,30 +56,89 @@ function sumConverted(db: Db, rows: Row[], cur: string, at: string): bigint {
   return rows.reduce((s, r) => s + (r.currency ? convertMinor(db, r.total ?? 0, r.currency, cur, at) : 0n), 0n);
 }
 
-/** Period variables for period-scope rules and for the agency/BD/publisher finance screens. */
+/**
+ * Rows the app pays no agency commission on: a bag gift (meta.no_commission) and the reversals of one (a reversal row
+ * does not copy the gift's meta). Agency and BD period variables leave them out, as calculate() does for the
+ * transaction rules; the publisher's keep them (the publisher earns on a bag gift as on any gift).
+ */
+const COMMISSIONABLE = `COALESCE(json_extract(meta, '$.no_commission'), 0) <> 1
+  AND NOT (type = 'reversal' AND reverses_id IN (SELECT id FROM wallet_transactions WHERE json_extract(meta, '$.no_commission') = 1))`;
+
+/**
+ * The agency/BD side of late refunds (commission_reversal rows, 0 units and 0 value): the coins whose commission the app
+ * took back, and their value at the gift's own unit value, by currency. Booked on the reversal's day, like a reversal.
+ */
+function commissionReversals(db: Db, type: PartyType, id: number, start: string, end: string) {
+  const rows = db.all(
+    `SELECT o.value_currency AS currency, o.value_minor AS value, o.units AS units, json_extract(c.meta, '$.coins') AS coins
+       FROM wallet_transactions c JOIN wallet_transactions o ON o.id = json_extract(c.meta, '$.original_id')
+      WHERE c.type = 'commission_reversal' AND COALESCE(json_extract(o.meta, '$.no_commission'), 0) <> 1
+        AND c.${earningScope(type)} AND c.booked_on BETWEEN ? AND ?`,
+    id,
+    start,
+    end,
+  );
+  const value = new Map<string, bigint>();
+  let coins = 0;
+  for (const r of rows) {
+    coins += Number(r.coins);
+    if (r.value === null || r.currency === null || !Number(r.units)) continue;
+    value.set(r.currency, (value.get(r.currency) ?? 0n) + divRound(BigInt(r.value) * BigInt(r.coins), BigInt(r.units)));
+  }
+  return { coins, value: [...value].map(([currency, total]) => ({ currency, total })) };
+}
+
+/** The earnings' value attributable to a party in the period, converted into `cur`; `commissionable` for agency/BD rules. */
+export function earningsValue(db: Db, type: PartyType, id: number, start: string, end: string, cur: string, commissionable: boolean): bigint {
+  const gross = sumConverted(
+    db,
+    db.all(
+      `SELECT value_currency AS currency, SUM(value_minor) AS total FROM wallet_transactions WHERE ${EARNINGS} AND ${commissionable ? COMMISSIONABLE + ' AND' : ''} ${earningScope(type)} AND booked_on BETWEEN ? AND ? GROUP BY value_currency`,
+      id,
+      start,
+      end,
+    ),
+    cur,
+    end,
+  );
+  return commissionable ? gross - sumConverted(db, commissionReversals(db, type, id, start, end).value, cur, end) : gross;
+}
+
+/**
+ * Period variables for period-scope rules and for the agency/BD/publisher finance screens. For an agency or BD,
+ * eligible_revenue, gift_coins and active_publishers leave out bag gifts and the part of gifts whose commission a late
+ * refund took back (commission_reversal), so a period rule (AGENCY_TIER) pays no more than the app does.
+ */
 export function periodVariables(db: Db, type: PartyType, id: number, start: string, end: string, cur: string): Record<string, Dec> {
   const c = currency(db, cur);
   const at = end;
+  const side = type !== 'publisher';
   const commission = sumConverted(
     db,
     db.all('SELECT currency, SUM(amount_minor) AS total FROM commission_allocations WHERE beneficiary_type = ? AND beneficiary_id = ? AND booked_on BETWEEN ? AND ? GROUP BY currency', type, id, start, end),
     cur,
     at,
   );
-  const revenue = sumConverted(
-    db,
-    db.all(`SELECT value_currency AS currency, SUM(value_minor) AS total FROM wallet_transactions WHERE ${EARNINGS} AND ${earningScope(type)} AND booked_on BETWEEN ? AND ? GROUP BY value_currency`, id, start, end),
-    cur,
-    at,
-  );
+  const revenue = earningsValue(db, type, id, start, end, cur, side);
   const v: Record<string, Dec> = { commission_total: fromMinor(commission, c.decimals), eligible_revenue: fromMinor(revenue, c.decimals) };
   const n = (sql: string, ...p: any[]) => dec(db.value<number>(sql, ...p) ?? 0);
   if (type === 'agency' || type === 'bd') {
-    v.active_publishers = n(`SELECT COUNT(DISTINCT publisher_id) FROM wallet_transactions WHERE type IN ${EARNING_TYPES} AND ${earningScope(type)} AND booked_on BETWEEN ? AND ?`, id, start, end);
+    v.active_publishers = n(`SELECT COUNT(DISTINCT publisher_id) FROM wallet_transactions WHERE type IN ${EARNING_TYPES} AND ${COMMISSIONABLE} AND ${earningScope(type)} AND booked_on BETWEEN ? AND ?`, id, start, end);
   }
   if (type === 'agency') {
     v.publisher_count = n("SELECT COUNT(*) FROM publishers WHERE agency_id = ? AND status = 'active'", id);
-    v.gift_coins = n(`SELECT COALESCE(SUM(units),0) FROM wallet_transactions WHERE ${GIFTS} AND agency_id = ? AND booked_on BETWEEN ? AND ?`, id, start, end);
+    const gifts = Number(db.value<number>(`SELECT COALESCE(SUM(units),0) FROM wallet_transactions WHERE ${GIFTS} AND ${COMMISSIONABLE} AND agency_id = ? AND booked_on BETWEEN ? AND ?`, id, start, end) ?? 0);
+    // Only gifts' commission reversals (a call minute's is not gift coins).
+    const back = Number(
+      db.value<number>(
+        `SELECT COALESCE(SUM(json_extract(c.meta, '$.coins')), 0) FROM wallet_transactions c JOIN wallet_transactions o ON o.id = json_extract(c.meta, '$.original_id')
+          WHERE c.type = 'commission_reversal' AND o.type = 'gift_receive' AND COALESCE(json_extract(o.meta, '$.no_commission'), 0) <> 1 AND c.agency_id = ? AND c.booked_on BETWEEN ? AND ?`,
+        id,
+        start,
+        end,
+      ) ?? 0,
+    );
+    v.gift_coins = dec(gifts - back);
   }
   if (type === 'bd') {
     v.agency_count = n("SELECT COUNT(*) FROM agencies WHERE bd_id = ? AND status = 'active'", id);
@@ -443,7 +502,8 @@ export function partyFinance(db: Db, type: PartyType, id: number, start: string,
     );
     const pub = sumConverted(db, pubShare, b.currency, end);
     const bd = sumConverted(db, bdShare, b.currency, end);
-    const revenue = toMinor(dec(b.variables.eligible_revenue), b.decimals);
+    // All the agency's earnings (bag gifts included): the publisher shares subtracted below include theirs too.
+    const revenue = earningsValue(db, type, id, start, end, b.currency, false);
     extra.publisher_share_minor = pub;
     extra.bd_share_minor = bd;
     extra.users_paying = db.value<number>(

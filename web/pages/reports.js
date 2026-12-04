@@ -1,4 +1,4 @@
-import { Button, Card, DateRange, Loading, Page, Table, Tabs, decMoney, downloadUrl, html, money, monthStart, num, qs, today, useApi, useApp, useState } from '../lib.js';
+import { Button, Card, DateRange, Loading, Page, Table, Tabs, dateTr, decMoney, downloadUrl, html, money, monthStart, num, qs, today, useApi, useApp, useState } from '../lib.js';
 
 const TABS = [
   ['pnl', 'Gelir-gider ve nakit'],
@@ -7,11 +7,12 @@ const TABS = [
   ['publishers', 'Yayıncı hakediş ve katkı'],
   ['unit', 'Birim ekonomi'],
   ['catalog', 'Oyun ve hediye'],
+  ['gifts', 'Hediye hacmi'],
 ];
 
 // Right after a tab change the previous tab's report is still the loaded data; it is not drawn with this tab's layout
 // (the P&L threw on the unit report's data and the page stopped drawing).
-const FITS = { pnl: (d) => !!d.revenue, agencies: (d) => Array.isArray(d.rows), bds: (d) => Array.isArray(d.rows), publishers: (d) => Array.isArray(d.rows), unit: (d) => 'active_users' in d, catalog: (d) => Array.isArray(d.items) };
+const FITS = { pnl: (d) => !!d.revenue, agencies: (d) => Array.isArray(d.rows), bds: (d) => Array.isArray(d.rows), publishers: (d) => Array.isArray(d.rows), unit: (d) => 'active_users' in d, catalog: (d) => Array.isArray(d.items), gifts: (d) => Array.isArray(d.days) };
 
 export function Reports({ query }) {
   const { can, meta, user } = useApp();
@@ -66,13 +67,64 @@ export function Reports({ query }) {
             <dt>Kullanıcı kazanım gideri</dt><dd>${money(d.acquisition_cost, cur)} · yeni ödeyen başına ${dm(d.acquisition_cost_per_new_payer)}</dd>
           </dl></${Card}><${Card} title="Yöntem"><p class="muted">Aktif kullanıcı: dönemde jeton alan, harcayan, hediye ya da arama kazancı alan farklı hesap. Ödeme yapan: dönemde mağazadan alım yapan ve alımı tamamen iade edilmemiş kişi; Jeton Noktası'nın toptan alımı ayrı sayılır, ARPPU'ya girmez. Yeni ödeyen: ilk alımı bu dönemde olan. Saatlik ses/video maliyeti, ilgili kategorideki servis maliyetinin uygulamanın gönderdiği dakikaya bölünmesidir (oda: konuşan + dinleyen; arama: sesli ve görüntülü görüşme; kayıt yoksa arama olaylarının dakikası kullanılır). Veri yoksa "—" gösterilir.</p>${gaps(d.gaps)}</${Card}></div>`;
         case 'catalog':
-          return html`<${Table} columns=${[{ key: 'name', label: 'Öğe' }, { key: 'kind', label: 'Tür' }, { key: 'uses', label: 'Kullanım', align: 'right' }, { key: 'revenue', label: 'Gelir', money: cur }, { key: 'commissions', label: 'Pay', money: cur }, { key: 'total', label: 'Maliyet', money: cur }, { key: 'net_contribution', label: 'Katkı (brüt jeton değeriyle)', money: cur }]} rows=${d.items} />`;
+          return html`<${Table} columns=${[
+            { key: 'name', label: 'Öğe', render: (r) => (r.registered === false ? html`${r.name} <span class="muted">(kayıtsız uygulama kodu)</span>` : r.name) },
+            { key: 'kind', label: 'Tür' }, { key: 'uses', label: 'Kullanım', align: 'right' },
+            { key: 'test_uses', label: 'Test jetonuyla', align: 'right', render: (r) => num(r.test_uses ?? 0) },
+            { key: 'revenue', label: 'Gelir', money: cur }, { key: 'commissions', label: 'Pay', money: cur }, { key: 'total', label: 'Maliyet', money: cur }, { key: 'net_contribution', label: 'Katkı (brüt jeton değeriyle)', money: cur },
+          ]} rows=${d.items} /><p class="muted">Kullanım ve gelir gerçek jetonla gönderilenlerdir; test jetonuyla gönderilenler ayrı sütunda sayılır, kullanım başı maliyete girmez. Burada kayıtlı olmayan uygulama hediyeleri kod adıyla, maliyetsiz listelenir.</p>`;
+        case 'gifts':
+          return html`<${Gifts} d=${d} />`;
       }
     }}</${Loading}>
   </${Page}>`;
   function dm(v) {
     return v === null ? '—' : decMoney(v, cur);
   }
+}
+
+/** Raporlar › Hediye hacmi: the period's totals, gifts day by day and the top gifts by the app's gift code. */
+function Gifts({ d }) {
+  const c = d.currency;
+  const t = d.totals;
+  return html`<div class="grid cols2">
+    <${Card} title="Dönemin hediyeleri">
+      <dl class="kv">
+        <dt>Gönderilen hediye</dt><dd>${num(t.count)}</dd>
+        <dt>Harcanan jeton</dt><dd>${num(t.coins)}</dd>
+        <dt>Kazanılan elmas (1 jeton = 1 elmas, geri alınanlar düşülür)</dt><dd>${num(t.diamonds)}</dd>
+        <dt>Jeton değeriyle tutar</dt><dd>${money(t.value, c)}</dd>
+        <dt>Gönderen / alan kişi</dt><dd>${num(t.senders)} / ${num(t.receivers)}</dd>
+        <dt>· Çantam'dan (ajans payı yok)</dt><dd>${num(t.bag_count)} hediye · ${num(t.bag_coins)} jeton</dd>
+      </dl>
+      <h3>Test jetonuyla (ayrı, toplamlara girmez)</h3>
+      <dl class="kv"><dt>Hediye</dt><dd>${num(t.test_count)}</dd><dt>Jeton</dt><dd>${num(t.test_coins)}</dd></dl>
+      <p class="muted">Tutar, Panel ayarları › Jeton/elmas değeri'ndeki gelir değeriyle hesaplanır: şirkete kalan net para değildir. Ücretli mesaj ve Özel albüm bu rapora girmez.</p>
+      ${gaps(d.gaps)}
+    </${Card}>
+    <${Card} title="Günlere göre">
+      <${Table} dense columns=${[
+        { key: 'date', label: 'Gün', render: (r) => dateTr(r.date) },
+        { key: 'count', label: 'Hediye', align: 'right', render: (r) => num(r.count) },
+        { key: 'coins', label: 'Jeton', align: 'right', render: (r) => num(r.coins) },
+        { key: 'diamonds', label: 'Elmas', align: 'right', render: (r) => num(r.diamonds) },
+        { key: 'value', label: 'Tutar', money: c },
+        { key: 'test_count', label: 'Test jetonuyla', align: 'right', render: (r) => (r.test_count ? `${num(r.test_count)} (${num(r.test_coins)} jeton)` : '—') },
+      ]} rows=${d.days.map((x) => ({ ...x, id: x.date }))} />
+    </${Card}>
+  </div>
+  <${Card} title="En çok gönderilen hediyeler (uygulamadaki hediye koduyla)">
+    <${Table} columns=${[
+      { key: 'name', label: 'Hediye', render: (r) => (r.registered ? html`${r.name} <span class="muted">${r.code}</span>` : r.code) },
+      { key: 'count', label: 'Adet', align: 'right', render: (r) => num(r.count) },
+      { key: 'coins', label: 'Jeton', align: 'right', render: (r) => num(r.coins) },
+      { key: 'diamonds', label: 'Elmas', align: 'right', render: (r) => num(r.diamonds) },
+      { key: 'value', label: 'Tutar', money: c },
+      { key: 'senders', label: 'Gönderen', align: 'right', render: (r) => num(r.senders) },
+      { key: 'receivers', label: 'Alan', align: 'right', render: (r) => num(r.receivers) },
+      { key: 'test_count', label: 'Test jetonuyla', align: 'right', render: (r) => num(r.test_count) },
+    ]} rows=${d.top.map((x) => ({ ...x, id: x.code }))} />
+  </${Card}>`;
 }
 
 function gaps(g) {

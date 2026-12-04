@@ -154,10 +154,15 @@ const STAKES = "type IN ('game_entry','coin_spend') AND item_ref = ?";
  */
 export const GAME_ROWS = `((${STAKES}) OR (type = 'bonus_grant' AND reverses_id IN (SELECT id FROM wallet_transactions WHERE ${STAKES})))`;
 
+/** A row paid with play money (test coins): gift_send / call_charge meta.play_money, booked as nobody's earning. */
+const PLAY = "COALESCE(json_extract(meta, '$.play_money'), 0)";
+/** Gift events that are no gift to the owners: a paid message and an Özel albüm (the app sends them as gifts). */
+const NOT_GIFT = "COALESCE(item_ref, '') NOT IN ('mesaj_ucreti', 'ozel_album')";
+
 /** Games, gifts, emoji, animations: one-off costs on acquisition date, monthly fees prorated, per-use × uses. */
 export function catalogCosts(db: Db, acc: Acc, from: string, to: string) {
   const items = db.all('SELECT * FROM catalog_items');
-  const rows: { kind: string; code: string; name: string; uses: number; revenue_coins: number; one_off: bigint; monthly: bigint; per_use: bigint; total: bigint }[] = [];
+  const rows: { kind: string; code: string; name: string; uses: number; revenue_coins: number; test_uses: number; registered: boolean; one_off: bigint; monthly: bigint; per_use: bigint; total: bigint }[] = [];
   for (const it of items) {
     const u =
       it.kind === 'game'
@@ -172,7 +177,15 @@ export function catalogCosts(db: Db, acc: Acc, from: string, to: string) {
             from,
             to,
           )!
-        : db.get("SELECT COUNT(*) AS n, COALESCE(-SUM(units),0) AS coins FROM wallet_transactions WHERE type IN ('gift_send','coin_spend') AND item_ref = ? AND booked_on BETWEEN ? AND ?", it.code, from, to)!;
+        : // Gifts sent with test coins (play money) earn nothing (catalogReport's revenue leaves them out): their uses are
+          // counted apart and cost nothing per use, or a test server's gifts would show as uses with no revenue.
+          db.get(
+            `SELECT COUNT(*) FILTER (WHERE ${PLAY} = 0) AS n, COALESCE(-SUM(units) FILTER (WHERE ${PLAY} = 0), 0) AS coins, COUNT(*) FILTER (WHERE ${PLAY} <> 0) AS test_n
+               FROM wallet_transactions WHERE type IN ('gift_send','coin_spend') AND item_ref = ? AND booked_on BETWEEN ? AND ?`,
+            it.code,
+            from,
+            to,
+          )!;
     const oneOff = it.acquired_on && it.acquired_on >= from && it.acquired_on <= to ? BigInt(it.license_cost_minor) + BigInt(it.production_cost_minor) : 0n;
     let monthly = 0n;
     for (const p of monthsBetween(from, to)) monthly += prorate(BigInt(it.monthly_fee_minor), overlapDays(monthStart(p), monthEnd(p), from, to), daysIn(monthStart(p), monthEnd(p)));
@@ -180,11 +193,148 @@ export function catalogCosts(db: Db, acc: Acc, from: string, to: string) {
     const perUse = toMinor(mul(dec(u.n), dec(it.per_use_cost) + dec(it.per_tx_fee)), cur.decimals);
     const native = oneOff + monthly + perUse;
     const total = acc.sum(`catalog:${it.code}`, [{ currency: it.currency, d: to, total: Number(native) }]);
-    if (total || u.n) rows.push({ kind: it.kind, code: it.code, name: it.name, uses: u.n, revenue_coins: u.coins, one_off: oneOff, monthly, per_use: perUse, total });
+    const testUses = Number(u.test_n ?? 0);
+    if (total || u.n || testUses) rows.push({ kind: it.kind, code: it.code, name: it.name, uses: u.n, revenue_coins: u.coins, test_uses: testUses, registered: true, one_off: oneOff, monthly, per_use: perUse, total });
   }
+  // The app's gifts staff never registered here (most of them): listed by their app gift code, with no cost, so the
+  // report covers every gift sent (numbers audit: only hand-registered items were shown).
+  const unregistered = db.all(
+    `SELECT item_ref AS code, COUNT(*) FILTER (WHERE ${PLAY} = 0) AS n, COALESCE(-SUM(units) FILTER (WHERE ${PLAY} = 0), 0) AS coins, COUNT(*) FILTER (WHERE ${PLAY} <> 0) AS test_n
+       FROM wallet_transactions WHERE type = 'gift_send' AND item_ref IS NOT NULL AND ${NOT_GIFT} AND booked_on BETWEEN ? AND ?
+        AND item_ref NOT IN (SELECT code FROM catalog_items) GROUP BY item_ref ORDER BY item_ref`,
+    from,
+    to,
+  );
+  for (const u of unregistered)
+    rows.push({ kind: 'gift', code: u.code, name: u.code, uses: u.n, revenue_coins: u.coins, test_uses: u.test_n, registered: false, one_off: 0n, monthly: 0n, per_use: 0n, total: 0n });
   const pk = db.all('SELECT currency, ends_at AS d, SUM(reward_cost_minor) AS total FROM pk_events WHERE substr(ends_at,1,10) BETWEEN ? AND ? GROUP BY currency, substr(ends_at,1,10)', from, to);
   const pkTotal = acc.sum('pk_rewards', pk.map((r) => ({ ...r, d: String(r.d).slice(0, 10) })));
   return { total: rows.reduce((s, r) => s + r.total, 0n) + pkTotal, items: rows, pk_rewards: pkTotal };
+}
+
+/**
+ * Gift volume of a range ("gönder"): gifts sent with real coins (count, coins, senders), the diamonds their receivers
+ * earned (1 coin = 1 diamond in the app; net of gifts taken back) and their value at the panel's coin value (the
+ * revenue valuation frozen on each row, net of reversals). Gifts paid with test coins (play money) are counted apart and
+ * never in these totals; a bag gift (Çantam, no_commission) is in them and also counted apart. A paid message and an
+ * Özel albüm are not gifts here (NOT_GIFT).
+ */
+export function giftTotals(db: Db, acc: Acc, from: string, to: string) {
+  const s = db.get(
+    `SELECT COUNT(*) FILTER (WHERE ${PLAY} = 0) AS count, COALESCE(-SUM(units) FILTER (WHERE ${PLAY} = 0), 0) AS coins,
+            COUNT(DISTINCT user_ref) FILTER (WHERE ${PLAY} = 0) AS senders,
+            COUNT(*) FILTER (WHERE ${PLAY} = 0 AND json_extract(meta, '$.no_commission') = 1) AS bag_count,
+            COALESCE(-SUM(units) FILTER (WHERE ${PLAY} = 0 AND json_extract(meta, '$.no_commission') = 1), 0) AS bag_coins,
+            COUNT(*) FILTER (WHERE ${PLAY} <> 0) AS test_count, COALESCE(-SUM(units) FILTER (WHERE ${PLAY} <> 0), 0) AS test_coins
+       FROM wallet_transactions WHERE type = 'gift_send' AND ${NOT_GIFT} AND booked_on BETWEEN ? AND ?`,
+    from,
+    to,
+  )!;
+  const r = db.get(
+    `SELECT COALESCE(SUM(units), 0) AS diamonds, COUNT(DISTINCT publisher_id) FILTER (WHERE type = 'gift_receive') AS receivers
+       FROM wallet_transactions WHERE ${earningRows('', "'gift_receive'")} AND ${NOT_GIFT} AND booked_on BETWEEN ? AND ?`,
+    from,
+    to,
+  )!;
+  const value = acc.sum(
+    'gift_value',
+    db.all(
+      `SELECT value_currency AS currency, booked_on AS d, SUM(value_minor) AS total FROM wallet_transactions
+        WHERE ${earningRows('', "'gift_receive'")} AND ${NOT_GIFT} AND value_minor IS NOT NULL AND booked_on BETWEEN ? AND ? GROUP BY value_currency, booked_on`,
+      from,
+      to,
+    ),
+  );
+  const n = (v: unknown) => Number(v ?? 0);
+  return {
+    count: n(s.count),
+    coins: n(s.coins),
+    senders: n(s.senders),
+    receivers: n(r.receivers),
+    diamonds: n(r.diamonds),
+    value,
+    bag_count: n(s.bag_count),
+    bag_coins: n(s.bag_coins),
+    test_count: n(s.test_count),
+    test_coins: n(s.test_coins),
+  };
+}
+
+/** Raporlar › Hediye hacmi: the range's gift totals (giftTotals), its gifts day by day and the top gifts by the app's gift code. */
+export function giftReport(db: Db, from: string, to: string) {
+  const cur = setting(db, 'reporting_currency');
+  const acc = new Acc(db, cur);
+  const totals = giftTotals(db, acc, from, to);
+  const sent = db.all(
+    `SELECT booked_on AS d, COUNT(*) FILTER (WHERE ${PLAY} = 0) AS count, COALESCE(-SUM(units) FILTER (WHERE ${PLAY} = 0), 0) AS coins,
+            COUNT(*) FILTER (WHERE ${PLAY} <> 0) AS test_count, COALESCE(-SUM(units) FILTER (WHERE ${PLAY} <> 0), 0) AS test_coins
+       FROM wallet_transactions WHERE type = 'gift_send' AND ${NOT_GIFT} AND booked_on BETWEEN ? AND ? GROUP BY booked_on`,
+    from,
+    to,
+  );
+  const earned = db.all(
+    `SELECT booked_on AS d, value_currency AS currency, COALESCE(SUM(units), 0) AS diamonds, COALESCE(SUM(value_minor), 0) AS total
+       FROM wallet_transactions WHERE ${earningRows('', "'gift_receive'")} AND ${NOT_GIFT} AND booked_on BETWEEN ? AND ? GROUP BY booked_on, value_currency`,
+    from,
+    to,
+  );
+  const days: { date: string; count: number; coins: number; diamonds: number; value: bigint; test_count: number; test_coins: number }[] = [];
+  for (const d of [...new Set([...sent.map((x) => x.d as string), ...earned.map((x) => x.d as string)])].sort()) {
+    const x = sent.find((y) => y.d === d);
+    const e = earned.filter((y) => y.d === d);
+    days.push({
+      date: d,
+      count: Number(x?.count ?? 0),
+      coins: Number(x?.coins ?? 0),
+      diamonds: e.reduce((a, y) => a + Number(y.diamonds), 0),
+      value: acc.sum('gift_value_day', e.filter((y) => y.currency !== null)),
+      test_count: Number(x?.test_count ?? 0),
+      test_coins: Number(x?.test_coins ?? 0),
+    });
+  }
+  // Top gifts by the app's gift code (every code sent, registered in catalog_items or not), by coins spent on them.
+  const top = db
+    .all(
+      `SELECT w.item_ref AS code, MAX(c.name) AS name, COUNT(*) FILTER (WHERE ${PLAY} = 0) AS count, COALESCE(-SUM(w.units) FILTER (WHERE ${PLAY} = 0), 0) AS coins,
+              COUNT(DISTINCT w.user_ref) FILTER (WHERE ${PLAY} = 0) AS senders, COUNT(*) FILTER (WHERE ${PLAY} <> 0) AS test_count
+         FROM wallet_transactions w LEFT JOIN catalog_items c ON c.code = w.item_ref
+        WHERE w.type = 'gift_send' AND ${NOT_GIFT} AND w.booked_on BETWEEN ? AND ?
+        GROUP BY w.item_ref ORDER BY coins DESC, count DESC, code LIMIT 50`,
+      from,
+      to,
+    )
+    .map((g) => {
+      const e = db.get(
+        `SELECT COALESCE(SUM(units), 0) AS diamonds, COUNT(DISTINCT publisher_id) FILTER (WHERE type = 'gift_receive') AS receivers FROM wallet_transactions
+          WHERE item_ref IS ? AND ${earningRows('', "'gift_receive'")} AND booked_on BETWEEN ? AND ?`,
+        g.code,
+        from,
+        to,
+      )!;
+      const value = acc.sum(
+        `gift_value:${g.code}`,
+        db.all(
+          `SELECT value_currency AS currency, booked_on AS d, SUM(value_minor) AS total FROM wallet_transactions
+            WHERE item_ref IS ? AND ${earningRows('', "'gift_receive'")} AND value_minor IS NOT NULL AND booked_on BETWEEN ? AND ? GROUP BY value_currency, booked_on`,
+          g.code,
+          from,
+          to,
+        ),
+      );
+      return {
+        code: g.code ?? '—',
+        name: g.name ?? g.code ?? '—',
+        registered: g.name !== null,
+        count: Number(g.count),
+        coins: Number(g.coins),
+        senders: Number(g.senders),
+        receivers: Number(e.receivers),
+        diamonds: Number(e.diamonds),
+        value,
+        test_count: Number(g.test_count),
+      };
+    });
+  return { currency: cur, from, to, totals, days, top, gaps: acc.gaps };
 }
 
 export function expenseTotals(db: Db, acc: Acc, from: string, to: string) {
@@ -305,6 +455,7 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
   const svc = serviceCostTotals(db, acc, from, to);
   const cat = catalogCosts(db, acc, from, to);
   const exp = expenseTotals(db, acc, from, to);
+  const gifts = giftTotals(db, acc, from, to);
   const cash = cashPosition(db, acc, asOf);
   const monthEndDay = monthEnd(asOf.slice(0, 7));
   const obl = obligations(db, acc, asOf, monthEndDay);
@@ -327,6 +478,7 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
     services: svc,
     catalog: cat,
     expenses: exp,
+    gifts,
     totals: {
       gross_sales: rev.gross_sales,
       collected: rev.gross_sales + rev.refunds,
@@ -423,6 +575,17 @@ export function drill(db: Db, metric: string, from: string, to: string, limit = 
       return db.all("SELECT id, party_type, party_id, period_start, period_end, status, currency, total_minor, paid_minor FROM payout_statements WHERE status IN ('calculated','approved') ORDER BY period_end");
     case 'cash':
       return db.all('SELECT s.*, a.name, a.currency FROM cash_snapshots s JOIN cash_accounts a ON a.id = s.account_id ORDER BY s.as_of DESC LIMIT 100');
+    case 'gifts':
+      // The gift card: the range's gifts as sent (test coins and bag gifts marked) and as earned (reversals included).
+      return db.all(
+        `SELECT w.id, w.idempotency_key, w.type, w.booked_on, w.user_ref, p.name AS publisher, w.item_ref AS gift, w.units, w.value_currency AS currency, w.value_minor,
+                CASE WHEN COALESCE(json_extract(w.meta, '$.play_money'), 0) <> 0 THEN 'test jetonu' WHEN json_extract(w.meta, '$.no_commission') = 1 THEN 'çanta' ELSE '' END AS note
+           FROM wallet_transactions w LEFT JOIN publishers p ON p.id = w.publisher_id
+          WHERE ${earningRows('w', "'gift_receive','gift_send'")} AND COALESCE(w.item_ref, '') NOT IN ('mesaj_ucreti', 'ozel_album') AND w.booked_on BETWEEN ? AND ?
+          ORDER BY w.occurred_at DESC, w.id DESC LIMIT ${lim}`,
+        from,
+        to,
+      );
     default:
       return [];
   }
