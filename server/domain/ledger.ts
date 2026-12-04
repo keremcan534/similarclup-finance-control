@@ -25,6 +25,17 @@ function existing(db: Db, table: 'financial_transactions' | 'wallet_transactions
   return r;
 }
 
+/**
+ * A key the launch reset archived (server/tools/reset-app-data.ts): the event was booked before the reset, so a late
+ * retry is a duplicate, never a new booking. Same content check as a live row.
+ */
+function archivedKey(db: Db, key: string, hash: string): boolean {
+  const r = db.get<{ payload_hash: string | null }>('SELECT payload_hash FROM archived_event_keys WHERE key = ?', key);
+  if (!r) return false;
+  if (r.payload_hash && r.payload_hash !== hash) throw conflict(`"${key}" anahtarı farklı içerikle daha önce kullanılmış`);
+  return true;
+}
+
 /** Finds or creates the publisher for a Similar Club user id; unknown ids become "unmapped". */
 export function publisherFor(ctx: Ctx, ref: string): Row {
   const { db } = ctx;
@@ -515,6 +526,7 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
       const dup = existing(db, table, probeKey, hash);
       if (dup) return { key, status: 'duplicate', ids: [dup.id] };
     } else if (db.get('SELECT 1 FROM service_usage_records WHERE idempotency_key = ?', key)) return { key, status: 'duplicate' };
+    if (archivedKey(db, probeKey, hash)) return { key, status: 'duplicate', ids: [] };
     const occurred = datetime(e.occurred_at ?? ctx.now().toISOString(), 'occurred_at');
     if (new Date(occurred).getTime() > ctx.now().getTime() + 5 * 60_000) throw bad('occurred_at gelecekte olamaz');
     const b: Base = { key, occurred_at: occurred, booked_on: bookingDate(db, occurred), source, source_ref: sourceRef, hash, created_by: actorId(ctx) };

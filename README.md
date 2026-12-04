@@ -42,6 +42,29 @@ npm run backup    # tutarlı anlık yedek + bütünlük ve denetim zinciri doğr
 npm run restore -- data/backups/finance-....db   # sunucu durdurulmuşken
 ```
 
+### Açılış sıfırlaması
+
+Uygulamanın veritabanı yayına başlarken sıfırlanınca (uygulama deposundaki "Veritabanını sıfırla" işi) panel de test
+döneminde uygulamadan gelen kayıtları bırakır, rakamlar sıfırdan başlar. Bu iş onu kendiliğinden çalıştırır; elle:
+
+```bash
+npm run reset-app-data -- --confirm SIFIRLA   # panel durdurulmuşken
+```
+
+- **Silinenler:** bütün jeton/elmas hareketleri, uygulamanın satın alma, iade ve ödeme kayıtları, bunlardan hesaplanan
+  komisyonlar, hakedişler (satırları, ödemeleri, düzeltmeleri), uyarılar, uygulamanın gönderdiği kullanım dakikaları ve
+  aktarım günlüğü, uygulamanın açtığı ajans, BD ve yayıncılar (uygulamada o hesaplar artık yok).
+- **Kalanlar:** panel kullanıcıları (iki adımlı doğrulamalarıyla), roller, ayarlar, kurlar, jeton/elmas değerleri,
+  vergiler, kanallar ve kesintileri, komisyon kuralları, dönemler, sözleşmeler, maliyetler, tarifeler, faturalar,
+  giderler ve ödemeleri, nakit, bütçeler, uyarı kuralları, entegrasyonlar (anahtarlar), denetim kaydı. Elle açılan
+  ajans/BD kalır; uygulamanın açtığı ama sözleşmesi ya da panel girişi olan da kalır.
+- Önce bütün veritabanının kopyası `data/backups/sifirlama-oncesi-<zaman>.db` dosyasına alınır ve doğrulanır
+  (`npm run restore -- <dosya>` ile geri dönülür). Silme tek işlemdir: ya hepsi ya hiçbiri. Denetim kaydına
+  "app_data.reset" girişi eklenir; denetim kaydından hiçbir şey silinmez.
+- Silinen olayların anahtarları saklanır: uygulama eski bir olayı geç gönderirse "duplicate" alır, yeniden yazılmaz.
+- Yeni bir tablo eklendiğinde `server/tools/reset-app-data.ts` içinde KEEP, PART ya da WIPE listesine yazılmalı;
+  yazılmazsa test kırılır ve sıfırlama çalışmaz.
+
 ## Ekranlar
 
 Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve mağaza, Duyuru ve etkinlik, Ajanslar, Para, Rapor ve maliyet, Ayarlar. Başlıklar açılıp kapanır (bu bilgisayarda hatırlanır), açık sayfanın konusu hep açıktır. En üstteki arama kutusu (Ctrl+K ya da /) her sayfayı adıyla ve ilgili kelimelerle bulur (ör. "ban" → Yaptırımlar, "sikayet" → Şikâyetler); Enter ilk sonucu açar.
