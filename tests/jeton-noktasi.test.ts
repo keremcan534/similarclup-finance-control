@@ -16,7 +16,7 @@ const asked: string[] = [];
 const sums = (x: Record<string, any> = {}) => ({
   sold: { count: 0, coins: 0 },
   loads: { count: 0, coins: 0, tl: 0 },
-  loadsBack: { count: 0, coins: 0 },
+  loadsBack: { count: 0, coins: 0, tl: 0 },
   diamondBuys: { count: 0, diamonds: 0, tl: 0 },
   wholesale: { count: 0, coins: 0, tl: 0 },
   wholesaleBack: { count: 0, coins: 0, tl: 0 },
@@ -26,10 +26,10 @@ const SUMMARY = {
   from: '2026-12-01',
   to: '2026-12-04',
   banks: [
-    { id: 'b1', name: 'Merkez Bayi', publicNo: '104829301457', active: true, coins: 120_000, diamonds: 3000, ...sums({ sold: { count: 3, coins: 9000 }, loads: { count: 2, coins: 5000, tl: 250.5 }, diamondBuys: { count: 1, diamonds: 3000, tl: 29.88 }, wholesale: { count: 1, coins: 100_000, tl: 2000 } }) },
+    { id: 'b1', name: 'Merkez Bayi', publicNo: '104829301457', active: true, coins: 120_000, diamonds: 3000, ...sums({ sold: { count: 3, coins: 9000 }, loads: { count: 2, coins: 5000, tl: 250.5 }, loadsBack: { count: 1, coins: 1000, tl: 50.1 }, diamondBuys: { count: 1, diamonds: 3000, tl: 29.88 }, wholesale: { count: 1, coins: 100_000, tl: 2000 } }) },
     { id: 'b2', name: 'Eski Bayi', publicNo: null, active: false, coins: 50, diamonds: 0, ...sums({ sold: { count: 1, coins: 1000 } }) },
   ],
-  total: { coins: 120_000, diamonds: 3000, ...sums({ sold: { count: 4, coins: 10_000 }, loads: { count: 2, coins: 5000, tl: 250.5 }, loadsBack: { count: 1, coins: 1000 }, diamondBuys: { count: 1, diamonds: 3000, tl: 29.88 }, wholesale: { count: 1, coins: 100_000, tl: 2000 } }) },
+  total: { coins: 120_000, diamonds: 3000, ...sums({ sold: { count: 4, coins: 10_000 }, loads: { count: 2, coins: 5000, tl: 250.5 }, loadsBack: { count: 1, coins: 1000, tl: 50.1 }, diamondBuys: { count: 1, diamonds: 3000, tl: 29.88 }, wholesale: { count: 1, coins: 100_000, tl: 2000 } }) },
 };
 globalThis.fetch = (async (path: any) => {
   asked.push(String(path));
@@ -60,7 +60,11 @@ test('özet kartları: satış, yükleme (geri alınan düşülür), elmas, stok
       ['Bankalardaki jeton (bugün)', '120.000'],
     ],
   );
-  assert.match(cards[1].sub, /250,50 TL alındı · 1\.000 jeton geri alındı/);
+  // A load taken back: its share of the TL too, and what the banks kept (net).
+  assert.match(cards[1].sub, /250,50 TL alındı · 1\.000 jeton \(50,10 TL\) geri alındı · net 200,40 TL/);
+  // An older app server sends no loadsBack.tl: the coins only, no made-up TL.
+  const older = fig.summaryCards({ ...SUMMARY.total, loadsBack: { count: 1, coins: 1000 } }, { num, tl });
+  assert.match(older[1].sub, /250,50 TL alındı · 1\.000 jeton geri alındı$/);
   assert.match(cards[2].sub, /29,88 TL ödenecek/);
 });
 
@@ -71,7 +75,7 @@ test('Jeton Noktası sayfası dönemin rakamlarını uygulamadan ister; kartlar 
   const asks = asked.filter((p) => p.startsWith('/api/app/jeton/summary'));
   assert.match(asks[0], /^\/api\/app\/jeton\/summary\?from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}$/);
   const text = textOf(table);
-  for (const s of ['9.000', '250,50 TL', '29,88 TL', '120.000 jeton', 'Eski Bayi', 'Kapalı']) assert.ok(text.includes(s), s);
+  for (const s of ['9.000', '250,50 TL', '50,10 TL geri · net 200,40 TL', '29,88 TL', '120.000 jeton', 'Eski Bayi', 'Kapalı']) assert.ok(text.includes(s), s);
   page.close();
 });
 

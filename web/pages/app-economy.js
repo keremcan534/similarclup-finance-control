@@ -6,7 +6,7 @@
 // with what was paid, diamonds bought from hosts, stock made, balances now; finance gets none of these as events).
 import { Button, Card, DateRange, ID_HINT, Kpi, Loading, Page, Table, Tabs, act, dateTimeTr, html, monthStart, num, personOf, personText, post, qs, toast, today, useApi, useApp, usePrompt, useState } from '../lib.js';
 import { intentRef } from '../intent-ref.js';
-import { summaryCards } from '../jeton-figures.js';
+import { loadsTl, summaryCards } from '../jeton-figures.js';
 
 const Tag = ({ c, label }) => html`<span class=${`badge ${c}`}>${label}</span>`;
 /** economy.mjs stateOf. */
@@ -157,7 +157,14 @@ function JetonSummary() {
           { key: 'n', label: 'Hesap', render: (b) => html`${b.name ?? b.id}${b.publicNo ? html` <span class="muted">ID ${b.publicNo}</span>` : ''}${b.active ? '' : html` <span class="badge muted">Kapalı</span>`}` },
           { key: 's', label: 'Satılan jeton', render: (b) => html`${num(b.sold.coins)} <span class="muted">(${num(b.sold.count)})</span>` },
           { key: 'l', label: 'Yönetim yüklemesi', render: (b) => html`${num(b.loads.coins)} <span class="muted">(${num(b.loads.count)})</span>${b.loadsBack.count ? html`<br /><span class="muted">${num(b.loadsBack.coins)} geri alındı</span>` : ''}` },
-          { key: 'lt', label: 'Yüklemede alınan', render: (b) => tl(b.loads.tl) },
+          {
+            key: 'lt',
+            label: 'Yüklemede alınan',
+            render: (b) => {
+              const { back, net } = loadsTl(b);
+              return back ? html`${tl(b.loads.tl)}<br /><span class="muted">${tl(back)} geri · net ${tl(net)}</span>` : tl(b.loads.tl);
+            },
+          },
           { key: 'd', label: 'Alınan elmas', render: (b) => html`${num(b.diamondBuys.diamonds)} <span class="muted">(${num(b.diamondBuys.count)})</span>` },
           { key: 'dt', label: 'Elmas için ödenecek', render: (b) => tl(b.diamondBuys.tl) },
           { key: 'w', label: 'Alınan stok', render: (b) => html`${num(b.wholesale.coins)} · ${tl(b.wholesale.tl)}${b.wholesaleBack.count ? html`<br /><span class="muted">${num(b.wholesaleBack.coins)} geri alındı</span>` : ''}` },

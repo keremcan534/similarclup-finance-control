@@ -16,11 +16,22 @@ export function wholesaleConfirm(coins, priceTl, who, { num, tl }) {
 export const wholesaleReverseText = (w, { num }) =>
   `#${w.id}: ${num(w.coins)} jeton üretilmişti, ${num(w.unsold)} jetonu hâlâ hesapta. Geri alınca bu kadarı hesaptan düşer ve finansa o üretimin payı kadar iadesi yazılır; satılmış ya da yüklenmiş olan alıcıda kalır.`;
 
+/**
+ * The TL of the loads taken back in a period (loadsBack.tl: the share of each load's TL that came back with its coins),
+ * and what the banks kept (net); null when the app is older and doesn't send it.
+ */
+export function loadsTl(x) {
+  const back = typeof x.loadsBack?.tl === 'number' ? x.loadsBack.tl : null;
+  return { back, net: back === null ? null : Math.round((x.loads.tl - back) * 100) / 100 };
+}
+
 /** The KPI cards of a summary's total (the app's GET /api/admin/jeton/summary `total`). */
 export function summaryCards(t, { num, tl }) {
+  const { back, net } = loadsTl(t);
+  const loadsBack = t.loadsBack.count ? ` · ${num(t.loadsBack.coins)} jeton${back !== null ? ` (${tl(back)})` : ''} geri alındı${net !== null ? ` · net ${tl(net)}` : ''}` : '';
   return [
     { label: 'Kullanıcıya satılan jeton', value: num(t.sold.coins), sub: `${num(t.sold.count)} satış` },
-    { label: 'Yönetim yüklemesi', value: num(t.loads.coins - t.loadsBack.coins), sub: `${num(t.loads.count)} yükleme · ${tl(t.loads.tl)} alındı${t.loadsBack.count ? ` · ${num(t.loadsBack.coins)} jeton geri alındı` : ''}` },
+    { label: 'Yönetim yüklemesi', value: num(t.loads.coins - t.loadsBack.coins), sub: `${num(t.loads.count)} yükleme · ${tl(t.loads.tl)} alındı${loadsBack}` },
     { label: 'Yayıncılardan alınan elmas', value: num(t.diamondBuys.diamonds), sub: `${num(t.diamondBuys.count)} bozdurma · ${tl(t.diamondBuys.tl)} ödenecek` },
     { label: 'Alınan stok (üretim)', value: num(t.wholesale.coins - t.wholesaleBack.coins), sub: `${tl(t.wholesale.tl - t.wholesaleBack.tl)}${t.wholesaleBack.count ? ` · ${num(t.wholesaleBack.coins)} jeton geri alındı` : ''}` },
     { label: 'Bankalardaki jeton (bugün)', value: num(t.coins), sub: `${num(t.diamonds)} elmas` },
