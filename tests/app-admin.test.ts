@@ -360,7 +360,7 @@ test('para sayfaları: her biri kendi yetkisiyle; operasyon yöneticisi yalnız 
   const fin = await loginAs('fin@test.local');
   const ops = await loginAs('ops@test.local');
   const ro = await loginAs('ro@test.local');
-  const reads = ['/api/app/withdrawals?status=all', '/api/app/agency/payouts?status=ready', '/api/app/agency/settings', '/api/app/purchases?q=ab', '/api/app/wallet/audit?user=u1', '/api/app/live-settings', '/api/app/live-settings/history?limit=30', '/api/app/host-bonus?week=2026-11-16'];
+  const reads = ['/api/app/withdrawals?status=all', '/api/app/withdrawals?status=paid&cursor=9&limit=50', '/api/app/withdrawals/summary?from=2026-12-01&to=2026-12-04', '/api/app/agency/payouts?status=ready', '/api/app/agency/settings', '/api/app/purchases?q=ab', '/api/app/wallet/audit?user=u1', '/api/app/live-settings', '/api/app/live-settings/history?limit=30', '/api/app/host-bonus?week=2026-11-16'];
   const reports = ['/api/app/alerts', '/api/app/finance-sync'];
   for (const p of [...reads, ...reports]) {
     const r = await call('GET', p, undefined, fin);

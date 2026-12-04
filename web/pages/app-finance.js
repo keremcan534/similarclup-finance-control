@@ -2,13 +2,16 @@
 // each call on as the signed-in panel user; the app checks and records every one). Para çekme and Ajans ödemeleri
 // never send money: the money goes from the bank, the page records it. İadeler takes back a store purchase's coins;
 // Canlı ayarlar changes what the app does at once, for everyone.
-import { Badge, Button, Card, ID_HINT, Kpi, Loading, Page, Table, Tabs, act, dateTimeTr, html, num, personOf, post, showError, toast, useApi, useApp, usePrompt, useState } from '../lib.js';
+import { Badge, Button, Card, DateRange, ID_HINT, Kpi, Loading, Page, Table, Tabs, act, dateTimeTr, get, html, monthStart, num, personOf, post, showError, toast, today, useApi, useApp, useEffect, usePrompt, useState } from '../lib.js';
 import { banRefused, forced, payoutBan } from '../agency-money.js';
 
 const usd = (n) => `$${num(n, 2)}`;
 const tlText = (n) => `${num(n, 2)} TL`;
-/** What to send in TL: a paid one's own (rate written on it), else now at the payout rate (Jeton değeri ve kurlar › Ödeme kuru). */
-const tlOf = (x, rate) => (x.payTl !== null && x.payTl !== undefined ? html`${tlText(x.payTl)}<br /><small class="muted">kur ${num(x.payUsdTry, 2)}</small>` : x.tlNow !== undefined ? html`${tlText(x.tlNow)}<br /><small class="muted">kur ${num(rate, 2)}</small>` : '—');
+/**
+ * What to send in TL: a paid one's own (rate written on it); a started one at the rate fixed when it was started
+ * (lockedUsdTry, the app's withdraw.mjs, Dec 2026); else now at the payout rate (Jeton değeri ve kurlar › Ödeme kuru).
+ */
+const tlOf = (x, rate) => (x.payTl !== null && x.payTl !== undefined ? html`${tlText(x.payTl)}<br /><small class="muted">kur ${num(x.payUsdTry, 2)}</small>` : x.tlNow !== undefined ? html`${tlText(x.tlNow)}<br /><small class="muted">kur ${num(x.lockedUsdTry ?? rate, 2)}${x.lockedUsdTry ? ' (sabit)' : ''}</small>` : '—');
 /** A row of filter chips: [value, label] pairs, one on. */
 export const Chips = ({ value, options, onChange }) =>
   html`<div class="row gap wrap" style="margin-bottom:10px">${options.map(([k, l]) => html`<button class=${`chip ${value === k ? 'on' : ''}`} onClick=${() => onChange(k)}>${l}</button>`)}</div>`;
@@ -40,10 +43,44 @@ export function payoutWarnings(w) {
   return out;
 }
 
+/**
+ * Para çekme in numbers (the app's GET /api/admin/withdrawals/summary, Dec 2026): open requests now, and the period's
+ * paid and rejected ones, real money only (play money is counted apart in the app's answer). An older app server has no
+ * summary: no cards, the table works as before.
+ */
+export function WithdrawalCards() {
+  const [range, setRange] = useState({ from: monthStart(), to: today() });
+  const s = useApi(`/api/app/withdrawals/summary?from=${range.from}&to=${range.to}`);
+  const thisMonth = range.from === monthStart() && range.to === today();
+  const r = s.data?.real;
+  return html`<div style="margin:0 0 12px">
+    <${DateRange} value=${range} onChange=${setRange} />
+    ${s.error && html`<p class="muted">Özet okunamadı: ${s.error.message}</p>`}
+    ${r &&
+    html`<div class="kpis" style="margin-top:10px">
+      <${Kpi} label="Bekleyen" value=${`${num(r.pending.count)} talep`} sub=${`${num(r.pending.diamonds)} elmas · ${usd(r.pending.usd)} · şimdiki kurla ${tlText(r.pending.tl)}`} note="Şu an, dönemden bağımsız" />
+      <${Kpi} label="Ödemede" value=${`${num(r.processing.count)} talep`} sub=${`${num(r.processing.diamonds)} elmas · ${tlText(r.processing.tl)} gönderilecek`} note="Ödemeye alınmış, ödendi işaretlenmemiş" tone=${r.processing.count ? 'warn' : ''} />
+      <${Kpi} label=${thisMonth ? 'Bu ay ödenen' : 'Dönemde ödenen'} value=${tlText(r.paid.tl)} sub=${`${num(r.paid.count)} talep · ${num(r.paid.diamonds)} elmas · ${usd(r.paid.usd)}`} />
+      <${Kpi} label="Reddedilen" value=${`${num(r.rejected.count)} talep`} sub=${`${num(r.rejected.diamonds)} elmas · iptal edilen ${num(r.cancelled.count)}`} note=${`Dönemde açılan ${num(r.requested.count)} talep`} />
+    </div>`}
+    ${s.data?.play && s.data.play.requested.count + s.data.play.pending.count + s.data.play.processing.count > 0 && html`<p class="muted">Test parası talepleri (ödenemez) ayrı sayılır: dönemde ${num(s.data.play.requested.count)}, bekleyen ${num(s.data.play.pending.count)}.</p>`}
+  </div>`;
+}
+
 export function AppWithdrawals() {
   const { can } = useApp();
   const [status, setStatus] = useState('pending');
   const list = useApi(`/api/app/withdrawals?status=${status}`);
+  // Daha fazla: the app answers 200 a page with nextCursor (Dec 2026); pages read later are kept here until the list
+  // is read again. An older app sends no nextCursor: no button, a note when it stopped at 200.
+  const [extra, setExtra] = useState({ rows: [], next: undefined, busy: false });
+  useEffect(() => setExtra({ rows: [], next: undefined, busy: false }), [status, list.data]);
+  const nextCursor = extra.next !== undefined ? extra.next : (list.data?.nextCursor ?? null);
+  const more = async () => {
+    setExtra((x) => ({ ...x, busy: true }));
+    const d = await act(() => get(`/api/app/withdrawals?status=${status}&cursor=${nextCursor}`));
+    setExtra((x) => (d ? { rows: [...x.rows, ...d.rows], next: d.nextCursor ?? null, busy: false } : { ...x, busy: false }));
+  };
   const [ask, prompt] = usePrompt();
   // Ödemeye başla (the app's withdraw.mjs, Dec 2026): the request is locked before the money leaves the bank, so the
   // person can't cancel it and get the diamonds back meanwhile, and nobody else on staff starts it too. The app checks
@@ -66,7 +103,8 @@ export function AppWithdrawals() {
   // meanwhile is refused (nothing marked) so the new amount is seen first.
   const paid = async (w) => {
     const to = w.method === 'iban' ? 'bu IBAN’a' : 'bu hesaba';
-    const rate = list.data?.payUsdTry;
+    // The rate fixed when it was started (the app keeps it); an older app has none: the rate the list was read with.
+    const rate = w.lockedUsdTry ?? list.data?.payUsdTry;
     if (!confirm(`Bu düğme para göndermez. Önce ${tlText(w.tlNow)} (${usd(w.usd)} × ödeme kuru ${num(rate, 2)}) tutarını bankanızdan ${w.holder} adına ${to} gönderin:\n\n${w.account}\n\nGönderdiyseniz devam edin; ${w.user.name} ödemenin yapıldığını görür.`)) return;
     done(list, 'Ödendi olarak işaretlendi')(await act(() => post('/api/app/withdrawals/decide', { id: w.id, approve: true, note: '', payUsdTry: rate })));
     list.reload();
@@ -88,11 +126,15 @@ export function AppWithdrawals() {
     toast('Reddedildi; elmaslar geri döndü');
     list.reload();
   };
-  return html`<${Page} title="Para çekme" subtitle="Yayıncıların elmas → para talepleri. Para bu panelden gönderilmez: önce Ödemeye başla (talep kilitlenir, kişi iptal edemez), sonra bankadan gönderip Ödendi. Reddedilen talebin elmasları kişiye geri döner. Kişi kendi talebine karar veremez.">
+  return html`<${Page} title="Para çekme" subtitle="Yayıncıların elmas → para talepleri. Para bu panelden gönderilmez: önce Ödemeye başla (talep kilitlenir, kur sabitlenir, kişi iptal edemez), sonra bankadan gönderip Ödendi. Reddedilen talebin elmasları kişiye geri döner. Kişi kendi talebine karar veremez.">
     ${prompt}
+    ${can('app.withdrawals') && html`<${WithdrawalCards} />`}
     <${Chips} value=${status} options=${W_STATUS} onChange=${setStatus} />
     <${Loading} state=${list}>${(d) => html`
       ${d.playMoney && html`<p class="note bad">Bu sunucuda test jetonu açık: test parasından gelen talepler ödenemez, yalnız reddedilebilir.</p>`}
+      ${d.twoPerson && html`<p class="muted">İki kişili onay açık: talebi ödemeye alan kişi Ödendi'ye basamaz; havaleyi başka bir yetkili onaylar (Canlı ayarlar › Para çekme sınırları; yalnız Süper yönetici kapatır).</p>`}
+      ${d.total !== undefined && html`<p class="muted">${num(d.rows.length + extra.rows.length)} / ${num(d.total)} talep gösteriliyor</p>`}
+      ${d.total === undefined && d.rows.length >= 200 && html`<p class="note">İlk 200 talep gösteriliyor; eskileri için uygulama sunucusunun güncellenmesi gerekiyor.</p>`}
       <${Table}
         empty=${status === 'pending' ? 'Bekleyen talep yok' : 'Bu listede talep yok'}
         columns=${[
@@ -128,11 +170,12 @@ export function AppWithdrawals() {
             render: (w) =>
               w.status === 'pending' &&
               can('app.withdrawals') &&
-              html`<span class="row gap">${w.startable && html`<${Button} kind="primary" onClick=${() => start(w)}>${payoutWarnings(w).some((x) => x.block) ? 'Yine de ödemeye başla' : 'Ödemeye başla'}</${Button}>`}${w.payable && html`<${Button} kind="primary" onClick=${() => paid(w)}>Ödendi</${Button}>`}<${Button} kind="danger" onClick=${() => reject(w)}>Reddet</${Button}></span>`,
+              html`<span class="row gap">${w.startable && html`<${Button} kind="primary" onClick=${() => start(w)}>${payoutWarnings(w).some((x) => x.block) ? 'Yine de ödemeye başla' : 'Ödemeye başla'}</${Button}>`}${w.payable && html`<${Button} kind="primary" onClick=${() => paid(w)}>Ödendi</${Button}>`}${w.otherStaff && html`<small class="muted">Ödendi'yi başka bir yetkili işaretlesin</small>`}<${Button} kind="danger" onClick=${() => reject(w)}>Reddet</${Button}></span>`,
           },
         ]}
-        rows=${d.rows}
-      />`}</${Loading}>
+        rows=${[...d.rows, ...extra.rows]}
+      />
+      ${nextCursor !== null && html`<div class="row" style="margin-top:10px"><${Button} disabled=${extra.busy} onClick=${more}>Daha fazla</${Button}></div>`}`}</${Loading}>
   </${Page}>`;
 }
 

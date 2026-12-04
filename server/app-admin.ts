@@ -122,6 +122,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/withdrawals', 'app.withdrawals'],
   ['POST', '/api/admin/withdrawals/start', 'app.withdrawals'],
   ['POST', '/api/admin/withdrawals/decide', 'app.withdrawals'],
+  // Para çekme's cards: counts, diamonds, USD and TL by status for a period (Turkey days), real and play money apart.
+  ['GET', '/api/admin/withdrawals/summary', 'app.withdrawals'],
   // Yayıncı haftalık bonusu (the app's host-bonus.mjs): the weeks and their bonuses, a skipped week paid, a bonus taken back.
   ['GET', '/api/admin/host-bonus', 'app.host_bonus'],
   ['POST', '/api/admin/host-bonus/pay', 'app.host_bonus'],
