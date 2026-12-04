@@ -247,6 +247,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/families/suspicions/decide', 'app.users'],
   ['POST', '/api/admin/families/suspicions/scan', 'app.users'],
   ['POST', '/api/admin/agency/room', 'app.agencies'],
+  // Oda oluştur (5 Dec 2026): staff open a room for the agency and link it at once (no Cömertlik level asked).
+  ['POST', '/api/admin/agency/room/create', 'app.agencies'],
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],
   ['POST', '/api/admin/agency/assistant-removals/resolve', 'app.agencies'],
