@@ -2,10 +2,13 @@
 // yönetici makes coins into management's own Jeton Noktası account (üretim: the app's wholesale, at the TL price
 // given, booked for finance), then loads them from it to a person found by their ID. TL or coins are typed, the other
 // is worked out from the rate; a confirmation names the person, the coins and the TL before anything moves. Only
-// management takes a wrong load back: the coins of that load still unspent go back to the account (the app's
-// jeton.mjs: GET /api/admin/jeton/loads, POST /api/admin/jeton/load, /reverse, /wholesale; permission app.jeton_load).
+// management takes a wrong load back: the coins of that load still unspent go back to the account; a wrong wholesale
+// too (Üretimler: its part still in the account leaves it, finance gets its share of the price back). A wholesale at 0
+// TL is allowed and warned about: free coins, a promotion in finance (the app's jeton.mjs: GET /api/admin/jeton/loads,
+// POST /api/admin/jeton/load, /reverse, /wholesale, /wholesale/reverse; permission app.jeton_load).
 import { Button, Card, ID_HINT, Loading, Page, Table, act, dateTimeTr, html, num, personOf, personText, post, toast, useApi, usePrompt, useState } from '../lib.js';
 import { intentRef } from '../intent-ref.js';
+import { freeWholesaleNote, wholesaleConfirm, wholesaleReverseText } from '../jeton-figures.js';
 
 // One ref per action, the same again on a retry after a lost answer, so the app makes or loads the coins once.
 const makeRef = intentRef('yk');
@@ -59,7 +62,13 @@ export function AppJetonLoad() {
       text: `${personText(bank)} hesabına jeton üretilir (uygulamanın toptan satışı). Fiyat finansa bu hesabın stoğunun maliyeti olarak yazılır.`,
       fields: [
         { name: 'coins', label: 'Jeton', type: 'number', required: true },
-        { name: 'price', label: 'Bu jetonların toplam fiyatı (TL)', type: 'money', required: true, hint: d?.rateTl ? `Toptan fiyat (Jeton ve ödemeler › Jeton değeri ve kurlar): 1.000 jeton = ${tl(d.rateTl)}` : '' },
+        {
+          name: 'price',
+          label: 'Bu jetonların toplam fiyatı (TL)',
+          type: 'money',
+          required: true,
+          hint: `${d?.rateTl ? `Toptan fiyat (Jeton ve ödemeler › Jeton değeri ve kurlar): 1.000 jeton = ${tl(d.rateTl)}. ` : ''}0 TL yazılırsa jetonlar ücretsiz verilmiş sayılır.`,
+        },
         { name: 'paymentRef', label: 'Belge / dekont no', type: 'text', required: true },
         { name: 'note', label: 'Not', type: 'text', wide: true },
       ],
@@ -69,9 +78,10 @@ export function AppJetonLoad() {
     const c = Number(v.coins);
     const p = tlIn(v.price);
     if (!(c > 0) || !(p >= 0)) return toast('Jeton ve fiyat sayı olmalı', 'error');
-    if (!confirm(`${num(c)} jeton, ${tl(p)} fiyatla ${personText(bank)} hesabına üretilecek. Onaylıyor musun?`)) return;
+    // 0 TL: free coins (finance books them as a promotion, not a sale); said again before anything moves.
+    if (!confirm(wholesaleConfirm(c, p, personText(bank), { num, tl }))) return;
     const r = await act(() => post('/api/app/jeton/wholesale', { bank: bank.id, coins: c, priceTl: p, paymentRef: v.paymentRef.trim(), note: v.note ?? '', ref: makeRef.for({ bank: bank.id, coins: c, priceTl: p }) }));
-    if (r) (makeRef.done(), toast(`${num(c)} jeton üretildi`), data.reload());
+    if (r) (makeRef.done(), toast(`${num(c)} jeton üretildi${freeWholesaleNote(p) ? ' (ücretsiz)' : ''}`), data.reload());
   };
 
   const load = async (e) => {
@@ -117,6 +127,14 @@ export function AppJetonLoad() {
     if (!v) return;
     const r = await act(() => post('/api/app/jeton/reverse', { transfer: x.id, reason: v.reason }));
     if (r) (toast(`${num(r.coins)} jeton geri alındı${r.spent ? ` (${num(r.spent)} jeton harcanmıştı)` : ''}`), data.reload());
+  };
+
+  const reverseMade = async (w) => {
+    const v = await ask(`#${w.id} üretimini geri al`, { text: wholesaleReverseText(w, { num }), label: 'Geri alma nedeni' });
+    if (!v) return;
+    if (!String(v.reason ?? '').trim()) return toast('Geri alma nedeni yazın', 'error');
+    const r = await act(() => post('/api/app/jeton/wholesale/reverse', { transfer: w.id, reason: v.reason.trim() }));
+    if (r) (toast(`${num(r.coins)} jeton geri alındı${r.sold ? ` (${num(r.sold)} jeton satılmış ya da yüklenmişti)` : ''}`), data.reload());
   };
 
   return html`<${Page} title="Yönetim jeton yükleme" subtitle="Yönetimin Jeton Noktası hesabına jeton üretin, sonra ödeme yapan kişiye buradan yükleyin. Yalnız Süper yönetici. Her işlem uygulamada sizin adınızla kaydedilir; yanlış yüklemeyi yalnız yönetim geri alır.">
@@ -175,6 +193,32 @@ export function AppJetonLoad() {
           rows=${d.loads}
         />
       </${Card}>
+      ${d.wholesales && html`<${Card} title="Üretimler">
+        <${Table}
+          dense
+          empty="Henüz jeton üretilmedi"
+          columns=${[
+            { key: 'id', label: '#', render: (x) => html`<span class="num">${x.id}</span>` },
+            { key: 'at', label: 'Ne zaman', render: (x) => dateTimeTr(x.createdAt) },
+            { key: 'b', label: 'Hesap', render: (x) => x.bank.name ?? x.bank.id },
+            { key: 'c', label: 'Jeton', render: (x) => num(x.coins) },
+            { key: 'tl', label: 'Fiyat', render: (x) => (x.priceTl === null ? '—' : x.priceTl === 0 ? 'Ücretsiz' : tl(x.priceTl)) },
+            { key: 'r', label: 'Dekont', render: (x) => x.paymentRef || '—' },
+            { key: 'u', label: 'Hesapta kalan', render: (x) => num(x.unsold) },
+            {
+              key: 'a',
+              label: '',
+              render: (x) =>
+                x.reversed
+                  ? html`<span class="muted">${num(x.reversed.coins)} jeton geri alındı · ${dateTimeTr(x.reversed.at)}</span>`
+                  : x.unsold > 0
+                    ? html`<${Button} kind="danger" onClick=${() => reverseMade(x)}>Geri al</${Button}>`
+                    : html`<span class="muted">Hepsi satıldı</span>`,
+            },
+          ]}
+          rows=${d.wholesales}
+        />
+      </${Card}>`}
     `}</${Loading}>
   </${Page}>`;
 }

@@ -2,9 +2,11 @@
 // economy.mjs and jeton.mjs check and record each one). Mağaza eşyaları (app.economy): what a person owns, giving an
 // item (support, a lost purchase, a prize: price 0, the reason in the app's audit), taking one back, the items a store
 // refund left for staff to look at. Jeton Noktası (app.jeton, critical): an account made a bank or back, selling a bank
-// its stock for a receipt.
-import { Button, Card, ID_HINT, Loading, Page, Table, Tabs, act, dateTimeTr, html, num, personOf, personText, post, toast, useApi, useApp, usePrompt, useState } from '../lib.js';
+// its stock for a receipt, and the banks' figures for a period (GET /api/admin/jeton/summary: sales to people, loads
+// with what was paid, diamonds bought from hosts, stock made, balances now; finance gets none of these as events).
+import { Button, Card, DateRange, ID_HINT, Kpi, Loading, Page, Table, Tabs, act, dateTimeTr, html, monthStart, num, personOf, personText, post, qs, toast, today, useApi, useApp, usePrompt, useState } from '../lib.js';
 import { intentRef } from '../intent-ref.js';
+import { summaryCards } from '../jeton-figures.js';
 
 const Tag = ({ c, label }) => html`<span class=${`badge ${c}`}>${label}</span>`;
 /** economy.mjs stateOf. */
@@ -137,6 +139,35 @@ function Reviews({ onOpen }) {
   </div>`;
 }
 
+const tl = (x) => `${Number(x).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+
+/** Jeton Noktası figures for a period (Turkey days): KPI cards of the total, then bank by bank. */
+function JetonSummary() {
+  const [range, setRange] = useState(() => ({ from: monthStart(), to: today() }));
+  const s = useApi(`/api/app/jeton/summary${qs(range)}`);
+  return html`<${Card} title="Rakamlar">
+    <p class="muted">Seçilen dönemde Jeton Noktası hesaplarının kullanıcıya sattığı jeton, yönetim yüklemeleri (alınan TL ile), yayıncılardan aldığı elmas (ödenecek TL ile) ve aldığı stok. Bakiyeler bugünkü. Bu aktarımlar finans defterine gitmez; rakamları buradadır.</p>
+    <div style="margin:12px 0"><${DateRange} value=${range} onChange=${setRange} /></div>
+    <${Loading} state=${s}>${(d) => html`
+      <div class="kpis">${summaryCards(d.total, { num, tl }).map((k) => html`<${Kpi} label=${k.label} value=${k.value} sub=${k.sub} />`)}</div>
+      <${Table}
+        dense
+        empty="Jeton Noktası hesabı yok"
+        columns=${[
+          { key: 'n', label: 'Hesap', render: (b) => html`${b.name ?? b.id}${b.publicNo ? html` <span class="muted">ID ${b.publicNo}</span>` : ''}${b.active ? '' : html` <span class="badge muted">Kapalı</span>`}` },
+          { key: 's', label: 'Satılan jeton', render: (b) => html`${num(b.sold.coins)} <span class="muted">(${num(b.sold.count)})</span>` },
+          { key: 'l', label: 'Yönetim yüklemesi', render: (b) => html`${num(b.loads.coins)} <span class="muted">(${num(b.loads.count)})</span>${b.loadsBack.count ? html`<br /><span class="muted">${num(b.loadsBack.coins)} geri alındı</span>` : ''}` },
+          { key: 'lt', label: 'Yüklemede alınan', render: (b) => tl(b.loads.tl) },
+          { key: 'd', label: 'Alınan elmas', render: (b) => html`${num(b.diamondBuys.diamonds)} <span class="muted">(${num(b.diamondBuys.count)})</span>` },
+          { key: 'dt', label: 'Elmas için ödenecek', render: (b) => tl(b.diamondBuys.tl) },
+          { key: 'w', label: 'Alınan stok', render: (b) => html`${num(b.wholesale.coins)} · ${tl(b.wholesale.tl)}${b.wholesaleBack.count ? html`<br /><span class="muted">${num(b.wholesaleBack.coins)} geri alındı</span>` : ''}` },
+          { key: 'c', label: 'Bakiye (bugün)', render: (b) => html`${num(b.coins)} jeton<br /><span class="muted">${num(b.diamonds)} elmas</span>` },
+        ]}
+        rows=${d.banks}
+      />`}</${Loading}>
+  </${Card}>`;
+}
+
 export function AppJeton() {
   const { can } = useApp();
   const [ask, prompt] = usePrompt();
@@ -185,5 +216,6 @@ export function AppJeton() {
         ${last && html`<p class="muted">Son satış: ${num(last.coins ?? last.transfer?.coins)} jeton${last.transfer?.id ? ` · aktarım #${last.transfer.id}` : ''}${last.replay ? ' (daha önce yapılmıştı)' : ''}</p>`}
       </${Card}>`}
     </div>
+    <${JetonSummary} />
   </${Page}>`;
 }
