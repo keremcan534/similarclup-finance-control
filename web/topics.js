@@ -51,7 +51,7 @@ export const TOPICS = [
     group('Kendiliğinden giden mesajlar', [set('otomatik'), set('sistem-mesaj')]),
   ]),
   topic('gift', 'İçerik', '🎁', 'Hediye ve mağaza', 'Hediyeler, emojiler ve mağaza ürünleri.', [
-    group('Hediyeler', [page('app-gifts', 'Hediyeler', 'Hediye ekleyin, fiyatını ve görselini değiştirin.'), set('global'), set('canta')]),
+    group('Hediyeler', [page('app-gifts', 'Hediyeler', 'Hediye ekleyin, fiyatını ve görselini değiştirin.'), set('global'), set('ucretsiz'), set('canta')]),
     group('Emojiler', [page('app-emojis', 'Emojiler', 'Çıkartma ve Sahne paketleri, ücretleri.')]),
     group('Mağaza', [page('app-shop', 'Mağaza ürünleri', 'Çerçeve, giriş efekti, oda arka planı ve öteki ürünler.'), set('carsi'), set('gizli')]),
   ]),

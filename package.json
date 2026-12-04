@@ -12,6 +12,7 @@
     "seed": "node server/seed.ts",
     "backup": "node server/tools/backup.ts",
     "restore": "node server/tools/restore.ts",
+    "reset-app-data": "node server/tools/reset-app-data.ts",
     "test": "node --test --test-concurrency=1 tests/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

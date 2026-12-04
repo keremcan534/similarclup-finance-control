@@ -1226,6 +1226,15 @@ function FamilyItems() {
     setBusy(null);
     if (r) t.reload();
   };
+  // Deleting a piece (owners, 4 Dec 2026): the app takes it back from every family and member that has it and takes it
+  // off where it is worn; adding a piece with the same code later brings it back, owned by nobody.
+  const remove = async (x) => {
+    if (!confirm(`“${x.name}” (${x.id}) silinsin mi? Bu parça ${x.scope === 'member' ? 'sahibi olan her üyeden' : 'sahibi olan her aileden'} geri alınır, takılıysa çıkarılır ve koleksiyondan kalkar. Geri alınamaz.`)) return;
+    setBusy(x.id);
+    const r = await act(() => post('/api/app/families/items/delete', { item: x.id }), (r) => `${x.name} silindi: ${num(r?.families ?? 0)} aileden, ${num(r?.members ?? 0)} üyeden geri alındı`);
+    setBusy(null);
+    if (r) t.reload();
+  };
   return html`<${Loading} state=${t}>${(d) => html`
     <div class="row gap wrap" style="align-items:center;margin-bottom:10px">
       <p class="muted" style="margin:0;flex:1">Koleksiyon parçaları (uygulamada Aile Hazinesi › Koleksiyon); uygulamada Aile ve ilişki › Aile ekosistemi açıkken (Aile gelişimi de açık olmalı) görünür ve kazanılır. Aile parçası ailenin profiline takılır (${slotsText('family')}), kişi parçası üyenin kendisine (${slotsText('member')}); diğer türler şimdilik yalnız koleksiyonda durur. Parça kaynağından kendiliğinden gelir: aile ya da kişisel seviye, haftanın ilk üçü, mücadele kazanma, Birlik Anıtı aşaması, Aile Hazinesi sandığı; “Yönetim” parçasını yalnız yönetim verir. Bir aileye ya da üyesine parça vermek ve geri almak ailenin penceresinde (Koleksiyon ve Anıt).</p>
@@ -1247,6 +1256,7 @@ function FamilyItems() {
         ...(may ? [{ key: 'act', label: '', render: (x) => html`<span class="row gap" style="gap:4px;flex-wrap:nowrap">
           <${Button} kind="ghost" onClick=${() => setForm({ item: x })}>Düzenle</${Button}>
           <${Button} kind="ghost" disabled=${busy === x.id} onClick=${() => toggle(x)}>${x.active ? 'Kapat' : 'Aç'}</${Button}>
+          <${Button} kind="danger" disabled=${busy === x.id} onClick=${() => remove(x)}>Sil</${Button}>
         </span>` }] : []),
       ]}
     />

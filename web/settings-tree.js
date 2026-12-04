@@ -292,6 +292,7 @@ export const SECTIONS = [
   section('gizli', 'gift', 'Gizli hediye ve ürünler', 'Uygulamada gösterilmeyen hediyeler ve mağaza ürünleri.', [part('', [crit('Gizli hediyeler', { main: 'gifts_hidden|Şu an gizli' }), crit('Mağazada gizli ürünler', { main: 'shop_hidden|Şu an gizli' })])]),
   section('carsi', 'gift', 'Çarşı süre paketleri', 'Ürünlerin 7 ve 15 günlük fiyatı.', [part('', [crit('Otomatik süre paketleri', { on: 'shop_auto_plans_on' }, ['shop_plan7_pct|7 günlük, 30 günlük fiyatın|%', 'shop_plan15_pct|15 günlük, 30 günlük fiyatın|%'])])]),
   section('global', 'gift', 'Global hediye', 'Bütün odalara duyurulan hediyeler.', [part('', [crit('Global hediye', { main: 'global_gift_min_price|En düşük fiyat|jeton' }, ['global_gift_gap_seconds|İki duyuru arası|saniye', 'global_gift_fx_on|Animasyon bütün odalarda'])])]),
+  section('ucretsiz', 'gift', 'Ücretsiz hediye', 'Fiyatı 0 olan hediyelerin günlük sınırı.', [part('', [crit('Ücretsiz hediye', { main: 'free_gift_daily|Kişi başı günde en çok|adet' })])]),
   section('canta', 'gift', 'Çantam', 'Görevle çantaya giren hediye.', [part('', [crit('Günlük görüntülü arama görevi', { main: 'backpack_call_task|Çantaya|Kalp' })])]),
   // ---- Seviye ve VIP
   section('vip', 'level', 'VIP koruma dönemi', 'Seviyesini yükseltemeyen VIP üyeye satılan ek süre.', [part('', [crit('Koruma dönemi', { main: 'vip_extend_price|Fiyat|jeton' }, ['vip_extend_days|Süre|gün', 'vip_extend_offer_days|Teklif, bitmeden önce|gün'])])]),
@@ -305,7 +306,7 @@ export const SECTIONS = [
     part('Elmas', [crit('Elmas değeri', { main: 'diamonds_per_usd|1 USD|elmas' }), crit('Çevirme kuru', { main: 'exchange_usd_try|1 USD|TL' }), crit('Ödeme kuru', { main: 'payout_usd_try|1 USD|TL' })]),
   ]),
   section('paketler', 'coin', 'Jeton paketleri ve kampanya', 'Satılan jeton paketleri, ek jeton ve kampanya.', [part('', [crit('Jeton paketleri', { main: 'pack_setup|' }, ['packs_hidden|Gizli paketler']), crit('Kampanya', { main: 'campaign|Şu an' })])]),
-  section('cekim', 'coin', 'Para çekme sınırları', 'Bir kişinin çekebileceği en çok elmas.', [part('', [crit('Tek talep', { main: 'withdraw_max_diamonds|En çok|elmas' }), crit('Bir hafta', { main: 'withdraw_weekly_diamonds|En çok|elmas' })])]),
+  section('cekim', 'coin', 'Para çekme sınırları', 'Çekilebilecek en çok elmas ve ödemede iki kişili onay.', [part('', [crit('Tek talep', { main: 'withdraw_max_diamonds|En çok|elmas' }), crit('Bir hafta', { main: 'withdraw_weekly_diamonds|En çok|elmas' }), crit('İki kişili onay', { on: 'withdraw_two_person' })])]),
   // ---- Sistem
   section('acil', 'sys', 'Acil durum ve sürüm', 'Özellik kapatma, zorunlu güncelleme, SMS ve yönetim sitesi.', [
     part('', [crit('Kapalı özellikler', { main: 'features_off|Şu an kapalı' }), crit('Zorunlu sürüm', { main: 'min_version|En düşük sürüm' }), crit('SMS kodu', { main: 'otp_global_per_hour|Saatte en çok|SMS' }), crit('Yönetim sitesi', { main: 'admin_site|Adres' })]),

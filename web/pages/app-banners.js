@@ -154,7 +154,7 @@ function BannerList({ banners, editable, onEdit, reload }) {
     setOrder(ids);
   };
   const saveOrder = async () => (await act(() => post('/api/app/banners/order', { ids: order }))) && (toast('Sıralama kaydedildi'), setOrder(null), reload());
-  const toggle = async (b) => (await act(() => post('/api/app/banners/toggle', { id: b.id, enabled: !b.enabled }))) && (toast(b.enabled ? 'Banner kapatıldı' : 'Banner açıldı'), reload());
+  const toggle = async (b) => (await act(() => post('/api/app/banners/toggle', { id: b.id, enabled: !b.enabled }))) && (toast(b.enabled ? 'Banner kapatıldı' : b.state === 'expired' ? 'Banner açıldı; süresi dolduğu için bitiş tarihini uzatmadıkça görünmez' : 'Banner açıldı'), reload());
   const remove = async (b) =>
     confirm(`“${b.title}” kaldırılır: telefonlardan hemen kalkar, sayıları kayıtta kalır. Geri alınamaz.`) &&
     (await act(() => post('/api/app/banners/remove', { id: b.id }))) &&
@@ -190,7 +190,7 @@ function BannerList({ banners, editable, onEdit, reload }) {
         </div>
         ${editable &&
         html`<div class="bm-actions">
-          <label class="bm-switch" title=${b.enabled ? 'Kapat' : 'Aç'}><input type="checkbox" checked=${b.enabled} disabled=${b.state === 'expired'} onChange=${() => toggle(b)} /><span></span></label>
+          <label class="bm-switch" title=${b.state === 'expired' ? `${b.enabled ? 'Kapat' : 'Aç'} (süresi doldu: telefonlarda görünmesi için Düzenle’den bitiş tarihini uzatın)` : b.enabled ? 'Kapat' : 'Aç'}><input type="checkbox" checked=${b.enabled} onChange=${() => toggle(b)} /><span></span></label>
           <div class="row gap">
             <button class="bm-icon" title="Düzenle" onClick=${() => onEdit(b)}>✎</button>
             <button class="bm-icon bad" title="Kaldır" onClick=${() => remove(b)}>🗑</button>

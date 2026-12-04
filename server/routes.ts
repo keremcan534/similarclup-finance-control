@@ -13,8 +13,8 @@ import { ALERT_KINDS, evaluateAlerts, validateAlertParams } from './domain/alert
 import { FINANCIAL_TX_TYPES, PERIOD_VARIABLES, TX_VARIABLES, WALLET_TX_TYPES, findConflicts, previewRule, retryIssues, validateRuleConfig } from './domain/commission.ts';
 import { bookInvoicePayment, cancelExpense, createInvoice, generateRecurring, payExpense, reconcileInvoice, serviceCosts } from './domain/costs.ts';
 import { decide, requestAction, requestPeriodClose, requestRuleActivation, retireRule } from './domain/governance.ts';
-import { EVENT_TYPES, ingestEvent, ingestEvents, reverseTransaction } from './domain/ledger.ts';
-import { agencyContribution, catalogReport, dailySeries, drill, liveActivity, summary, unitEconomics } from './domain/reports.ts';
+import { APP_INTEGRATION, EVENT_TYPES, assertStaffKey, ingestEvent, ingestEvents, reverseTransaction } from './domain/ledger.ts';
+import { agencyContribution, catalogReport, dailySeries, drill, giftReport, liveActivity, summary, unitEconomics } from './domain/reports.ts';
 import { PRESET_USERS, SIM_INPUTS, runSimulation } from './domain/simulation.ts';
 import { addAdjustment, approveStatement, calculateAll, calculateStatement, cancelStatement, partyFinance, partyReport, recordPayout, setDispute, type PartyType } from './domain/statements.ts';
 
@@ -426,7 +426,8 @@ export function buildRouter(cfg: AppConfig) {
   r.post('/api/ledger/events', (req, ctx) => {
     need(ctx, 'ledger.write');
     const events = Array.isArray(req.body?.events) ? req.body.events : [req.body];
-    const out = ingestEvents(ctx, events, 'manual', null, 'manual');
+    // Staff keys never take an app key first (assertStaffKey): the app's real event would be refused for good.
+    const out = ingestEvents(ctx, events, 'manual', null, 'manual', 'staff');
     audit(ctx, 'ledger.manual_events', 'import_batches', out.batch_id, null, { created: out.created, errors: out.errors });
     return out;
   });
@@ -446,7 +447,8 @@ export function buildRouter(cfg: AppConfig) {
     '/api/ingest/events',
     (req, ctx) => {
       if (!ctx.integration) throw new HttpError(401, 'Geçerli X-Api-Key gerekli', 'unauthenticated');
-      return ingestEvents(ctx, req.body?.events, 'api', ctx.integration.id, 'api');
+      // Only the app's own connection may send the app's keys (ledger-, refund-, …, anything with ':').
+      return ingestEvents(ctx, req.body?.events, 'api', ctx.integration.id, 'api', ctx.integration.code === APP_INTEGRATION ? false : 'integration');
     },
     { public: true, apiKey: true, maxBody: 10 * 1024 * 1024 },
   );
@@ -471,7 +473,7 @@ export function buildRouter(cfg: AppConfig) {
       return { total: rows.length, created: rows.length - errs.length, errors: errs.length, results: res };
     }
     const events = rows.map((row) => (kind === 'usage' ? { type: 'usage', ...row } : kind === 'publishers' ? { type: 'publisher', idempotency_key: `publisher:${row.external_id}`, ...row } : row));
-    return ingestEvents(ctx, events, 'csv', null, `csv:${kind}`);
+    return ingestEvents(ctx, events, 'csv', null, `csv:${kind}`, 'staff');
   }, { maxBody: 10 * 1024 * 1024 });
 
   // ---- commission rules ----------------------------------------------------------------
@@ -906,6 +908,8 @@ export function buildRouter(cfg: AppConfig) {
   r.post('/api/usage', (req, ctx) => {
     need(ctx, 'costs.edit');
     const b = req.body ?? {};
+    // A key given by staff must not be one of the app's (usage-<service>-<day>): the app's day would read as sent.
+    if (b.idempotency_key) assertStaffKey({ type: 'usage', idempotency_key: b.idempotency_key });
     const res = ingestEvent(ctx, { type: 'usage', idempotency_key: b.idempotency_key || `manual-usage:${ctx.now().getTime()}:${Math.random()}`, ...b }, 'manual');
     if (res.status === 'error') throw bad(res.error!, res.details);
     audit(ctx, 'usage.create', 'service_usage_records', res.ids?.[0] ?? null, null, b);
@@ -1005,6 +1009,7 @@ export function buildRouter(cfg: AppConfig) {
     agencies: (ctx, from, to) => agencyContribution(ctx.db, from, to, agencyScope(ctx)),
     unit: (ctx, from, to) => unitEconomics(ctx.db, from, to),
     catalog: (ctx, from, to) => catalogReport(ctx.db, from, to),
+    gifts: (ctx, from, to) => giftReport(ctx.db, from, to),
     series: (ctx, from, to) => dailySeries(ctx.db, from, to),
     bds: (ctx, from, to) => ({ rows: partyReport(ctx.db, 'bd', from, to, null) }),
     publishers: (ctx, from, to) => ({ rows: partyReport(ctx.db, 'publisher', from, to, agencyScope(ctx)) }),
@@ -1407,6 +1412,8 @@ function flattenReport(name: string, data: any): Record<string, unknown>[] {
   if (name === 'series') return norm(data.series);
   if (name === 'unit') return norm([data]);
   if (name === 'catalog') return norm([...data.items, ...data.pk]);
+  // One file: the days first, then the top gifts, each row named by its part.
+  if (name === 'gifts') return norm([...data.days.map((d: any) => ({ bolum: 'gun', ...d })), ...data.top.map((t: any) => ({ bolum: 'hediye', ...t }))]);
   return norm(data.rows ?? []);
 }
 
