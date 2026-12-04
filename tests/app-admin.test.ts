@@ -795,7 +795,6 @@ test('Aileler: liste, genel bakış, ayrıntı, reis atama ve sayım Kullanıcı
   const usersWrites = [
     ['/api/app/families/leader', { id: '12', user: '104829301457' }],
     ['/api/app/families/recount', {}],
-    ['/api/app/families/create', { name: 'Kartallar', founder: '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b' }],
   ] as const;
   const moderation = [
     ['/api/app/families/status', { id: '12', status: 'suspended', reason: 'Duyuruda küfür', until: '2026-12-01T09:00:00.000Z' }],
@@ -817,6 +816,15 @@ test('Aileler: liste, genel bakış, ayrıntı, reis atama ve sayım Kullanıcı
     await write(p, body, ops, 'ops@test.local');
     await write(p, body, users, 'aile@test.local');
     for (const h of [fin, ro, complaints]) assert.equal((await call('POST', p, body, h)).status, 403, p);
+  }
+  // Aile oluştur: Aileler (Kullanıcılar) and Ajanslar › Aile oluştur (Ajans merkezi, here the finance manager).
+  {
+    const p = '/api/app/families/create';
+    const body = { name: 'Kartallar', founder: '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b' };
+    await write(p, body, ops, 'ops@test.local');
+    await write(p, body, users, 'aile@test.local');
+    await write(p, body, fin, 'fin@test.local');
+    for (const h of [ro, complaints]) assert.equal((await call('POST', p, body, h)).status, 403, p);
   }
   for (const [p, body] of moderation) {
     await write(p, body, ops, 'ops@test.local');

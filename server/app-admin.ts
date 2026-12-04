@@ -205,7 +205,7 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/families', 'app.users'],
   ['GET', '/api/admin/families/overview', 'app.users'],
   ['GET', '/api/admin/families/detail', 'app.users'],
-  ['POST', '/api/admin/families/create', 'app.users'],
+  ['POST', '/api/admin/families/create', ['app.users', 'app.agencies']], // Aileler › Aile oluştur, and Ajanslar › Aile oluştur
   ['POST', '/api/admin/families/leader', 'app.users'],
   ['POST', '/api/admin/families/recount', 'app.users'],
   ['POST', '/api/admin/families/status', 'app.complaints'],
