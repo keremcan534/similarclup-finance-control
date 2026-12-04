@@ -341,8 +341,29 @@ export type AllocationDraft = {
 };
 export type CalcResult = { allocations: AllocationDraft[]; issues: { kind: string; message: string; detail?: unknown }[]; currency: string; distributable_minor: bigint };
 
+/** The shares the app pays on top of a publisher's earning: what a gift marked commission: false (ledger.ts gift) leaves out. */
+export const AGENCY_SIDE: readonly string[] = ['agency', 'bd'];
+
+/** Whether a wallet row is a gift the app pays no agency commission on (a bag gift: meta.no_commission). */
+export function noCommission(kind: 'financial' | 'wallet', tx: Row): boolean {
+  if (kind !== 'wallet' || typeof tx.meta !== 'string') return false;
+  try {
+    return JSON.parse(tx.meta).no_commission === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Pure calculation for one transaction against the given rule versions. */
 export function calculate(db: Db, kind: 'financial' | 'wallet', tx: Tx, versions?: Ver[]): CalcResult {
+  const res = calculateAll(db, kind, tx, versions);
+  // A gift the app pays no agency commission on: the rules run as on any gift (so the publisher's share is the same,
+  // stages and `remaining` included), then the agency and BD shares are dropped.
+  if (!noCommission(kind, tx)) return res;
+  return { ...res, allocations: res.allocations.filter((a) => !AGENCY_SIDE.includes(a.beneficiary_type)) };
+}
+
+function calculateAll(db: Db, kind: 'financial' | 'wallet', tx: Tx, versions?: Ver[]): CalcResult {
   const issues: CalcResult['issues'] = [];
   let ctx: ReturnType<typeof txVariables>;
   try {
@@ -482,9 +503,9 @@ function insertAllocation(db: Db, kind: string, txId: number, a: AllocationDraft
  * Reverses allocations of `originalId` proportionally to `portion/whole` (e.g. refund amount / purchase amount).
  * Never reverses more than what is still outstanding on each allocation.
  */
-export function reverseCommissions(db: Db, kind: 'financial' | 'wallet', originalId: number, reversalTx: Tx, portion: bigint, whole: bigint) {
+export function reverseCommissions(db: Db, kind: 'financial' | 'wallet', originalId: number, reversalTx: Tx, portion: bigint, whole: bigint, only?: (o: Row) => boolean) {
   if (whole === 0n) return;
-  const originals = db.all('SELECT * FROM commission_allocations WHERE tx_kind = ? AND tx_id = ? AND direction = ?', kind, originalId, 'original');
+  const originals = db.all('SELECT * FROM commission_allocations WHERE tx_kind = ? AND tx_id = ? AND direction = ?', kind, originalId, 'original').filter((o) => !only || only(o));
   db.tx(() => {
     for (const o of originals) {
       const v = db.get('SELECT config FROM commission_rule_versions WHERE id = ?', o.rule_version_id)!;

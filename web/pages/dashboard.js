@@ -40,6 +40,7 @@ export function Dashboard() {
             : null;
           return html`<${Kpi} label=${label} value=${missing ? '—' : money(v, cur)} sub=${sub} tone=${note ? 'warn' : tone} note=${note} onClick=${() => setDrill({ k, label })} />`;
         })}
+        ${d.gifts && html`<${GiftKpi} g=${d.gifts} cur=${cur} onClick=${() => setDrill({ k: 'gifts', label: 'Hediyeler' })} />`}
       </div>
       <div class="grid cols2">
         <${Card} title="Günlük seri">
@@ -70,6 +71,18 @@ export function Dashboard() {
     <${Live} state=${live} cur=${cur} />
     ${drill && html`<${Drill} metric=${drill} range=${range} cur=${cur} onClose=${() => setDrill(null)} />`}
   </${Page}>`;
+}
+
+/**
+ * The period's gifts: their value at the panel's coin value (Panel ayarları › Jeton/elmas değeri), how many, the coins
+ * spent and the diamonds earned (1 jeton = 1 elmas). Gifts paid with test coins are shown apart, never in these figures.
+ */
+function GiftKpi({ g, cur, onClick }) {
+  const sub = `${num(g.count)} hediye · ${num(g.coins)} jeton harcandı · ${num(g.diamonds)} elmas kazanıldı · ${num(g.senders)} gönderen, ${num(g.receivers)} alan`;
+  const notes = [];
+  if (g.bag_count) notes.push(`${num(g.bag_count)} tanesi Çantam'dan (${num(g.bag_coins)} jeton, ajans payı yok)`);
+  if (g.test_count) notes.push(`Test jetonuyla ${num(g.test_count)} hediye (${num(g.test_coins)} jeton) ayrı tutulur, toplamlara girmez`);
+  return html`<${Kpi} label="Hediyeler (jeton değeriyle)" value=${money(g.value, cur)} sub=${sub} note=${notes.join(' · ') || null} onClick=${onClick} />`;
 }
 
 function DataQuality({ d }) {
