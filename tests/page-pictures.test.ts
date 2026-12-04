@@ -22,10 +22,11 @@ const WHO = '11111111-2222-3333-4444-555555555555';
 const PICTURE = `${STORED}notice/${WHO}/eski.png`;
 const POSTER = `${STORED}intro/${WHO}/afis.png`;
 const ICON = `${STORED}shopframe/${WHO}/ikon.png`;
+const STAGE = `${STORED}roombgart/${WHO}/sahne.jpg`;
 const uploaded = (kind: string) => `${STORED}${kind}/${WHO}/yeni.png`;
 
 type Row = Record<string, any>;
-let rows: Record<'banner' | 'screen' | 'game', Row>;
+let rows: Record<'banner' | 'screen' | 'game' | 'roombg', Row>;
 let bodies: Row[] = [];
 
 /** The app's photoOf (team.mjs) and pictureOf (intro-screens.mjs): none, or an address in its own storage. */
@@ -42,6 +43,12 @@ function pictured(prev: Row, b: Row, kind: string): Row {
   if (b.imageUrl !== undefined && imageUrl) art = null;
   if (!imageUrl && !art) throw new Error('Bir görsel yükleyin');
   return { ...prev, ...b, imageUrl, art };
+}
+/** The app's room-bgs.mjs update: a picture only from its own storage (roombgart); what isn't sent stays. */
+function roomBgSaved(prev: Row, b: Row): Row {
+  const { id: _id, art, ...rest } = b;
+  if (art !== undefined && art !== null) pictureOf(art, 'roombgart');
+  return { ...prev, ...rest, ...(art !== undefined ? { art: art ? { url: art, w: 1080, h: 1920 } : null } : {}) };
 }
 /** The app's iconError (API oyunları): none, or an https address. */
 function gameSaved(prev: Row, b: Row): Row {
@@ -61,6 +68,8 @@ const fakeApp = createServer(async (req, res) => {
   if (req.method === 'GET') {
     if (path === '/api/admin/banners') return json(200, { banners: [rows.banner] });
     if (path === '/api/admin/intro-screens') return json(200, { screens: [rows.screen] });
+    if (path === '/api/admin/room-bgs')
+      return json(200, { items: [rows.roombg], storage: true, limits: { nameMin: 2, nameMax: 24, priceMax: 10_000_000, daysMax: 365, levelMax: 15, artBytes: 4 * 1024 * 1024, artWidthMin: 540, artWidthMax: 4096, artRatioMin: 1.3, artRatioMax: 2.45 } });
     if (path === '/api/admin/games')
       return json(200, { providers: [{ id: 'acme', name: 'Acme', status: 'off', money: false, walletUrl: '/w/acme', createdAt: '2026-11-01T00:00:00.000Z' }], games: [rows.game], categories: [{ id: 'diger', label: 'Diğer' }] });
     return json(404, { error: 'Bulunamadı' });
@@ -70,6 +79,7 @@ const fakeApp = createServer(async (req, res) => {
     if (path === '/api/admin/banners') return json(200, { banner: (rows.banner = pictured(rows.banner, b, 'notice')) });
     if (path === '/api/admin/intro-screens') return json(200, { screen: (rows.screen = pictured(rows.screen, b, 'intro')) });
     if (path === '/api/admin/games/game') return json(200, { game: (rows.game = gameSaved(rows.game, b)) });
+    if (path === '/api/admin/room-bgs/update') return json(200, { item: (rows.roombg = roomBgSaved(rows.roombg, b)) });
     return json(404, { error: 'Bulunamadı' });
   } catch (e) {
     return json(400, { error: (e as Error).message });
@@ -83,7 +93,7 @@ let panel: ReturnType<typeof createApp>;
 /** What the page's calls were answered (a refusal's sentence in `error`). */
 let answers: { method: string; path: string; status: number; error?: string }[] = [];
 let page: ReturnType<typeof openPage>;
-let web: Record<'banners' | 'intro' | 'games', any>;
+let web: Record<'banners' | 'intro' | 'games' | 'roombgs', any>;
 
 before(async () => {
   await new Promise<void>((r) => fakeApp.listen(0, '127.0.0.1', r));
@@ -104,6 +114,34 @@ before(async () => {
   }) as typeof fetch;
   Object.assign(globalThis, {
     window: { addEventListener() {}, removeEventListener() {} },
+    // app-gifts.js upload (Oda arka planı's picture) sends with XMLHttpRequest: here through the page's fetch.
+    XMLHttpRequest: class {
+      status = 0;
+      responseText = '';
+      upload = {};
+      headers: Record<string, string> = {};
+      onload = () => {};
+      onerror = () => {};
+      method = 'GET';
+      url = '';
+      open(method: string, url: string) {
+        this.method = method;
+        this.url = url;
+      }
+      setRequestHeader(k: string, v: string) {
+        this.headers[k] = v;
+      }
+      send(body: unknown) {
+        globalThis.fetch(this.url, { method: this.method, headers: this.headers, body: body as BodyInit }).then(
+          async (r) => {
+            this.status = r.status;
+            this.responseText = await r.text();
+            this.onload();
+          },
+          () => this.onerror(),
+        );
+      }
+    },
     // A picked poster's size (Açılış Ekranı checks that it is tall).
     Image: class {
       naturalWidth = 1080;
@@ -116,7 +154,7 @@ before(async () => {
   });
   const load = (file: string) => import(new URL(`../web/${file}`, import.meta.url).href);
   (await load('lib.js')).App.value = { meta: { app_link: true }, can: () => true };
-  web = { banners: await load('pages/app-banners.js'), intro: await load('pages/app-intro.js'), games: await load('pages/app-games.js') };
+  web = { banners: await load('pages/app-banners.js'), intro: await load('pages/app-intro.js'), games: await load('pages/app-games.js'), roombgs: await load('pages/app-room-bgs.js') };
 });
 beforeEach(() => {
   const times = { startsAt: null, endsAt: null, enabled: false, state: 'draft' };
@@ -124,6 +162,7 @@ beforeEach(() => {
     banner: { id: '7', title: 'Eski başlık', subtitle: '', cta: '', link: null, imageUrl: PICTURE, art: null, showText: true, accent: 'mor', audience: 'all', ...times },
     screen: { id: '3', title: 'Eski başlık', eventFrom: null, eventTo: null, countdownTo: null, countdownLabel: '', link: null, imageUrl: POSTER, art: null, showText: true, seconds: 5, skipAfter: 0, perDay: 0, showing: false, ...times },
     game: { id: 'bulmaca', provider: 'acme', code: 'p1', name: 'Bulmaca', icon: ICON, category: 'diger', chance: false, status: 'off', sort: 0, orientation: 'portrait', minLevel: 0 },
+    roombg: { id: 'rbg1', builtin: false, section: 'paid', name: 'Mor Sahne', price: 500, days: null, minLevel: null, sale: true, sort: 0, art: { url: STAGE, w: 1080, h: 1920 }, holders: 2, rooms: 1, updatedAt: null },
   };
   bodies = [];
   answers = [];
@@ -223,6 +262,31 @@ test('API oyunları: yazılan ikon gider, silinen ikon kalkar', async () => {
   (await editGame()).props.onInput({ target: { value: '' } });
   assert.deepEqual((await save('/api/app/games/game')).answer, OK);
   assert.equal(rows.game.icon, null);
+});
+
+/** Mağaza › Oda arka planı's form, opened on the background there is. */
+async function editRoomBg() {
+  page = openPage(() => web.roombgs.RoomBgs({ editing: true }));
+  (await button('Düzenle')).props.onClick({});
+  return page.find('ad', (x) => x.type === 'input' && x.props.value === 'Mor Sahne');
+}
+
+test('Oda arka planı: adı değişir, resmi ve süresizliği kalır; değişmeyen gönderilmez', async () => {
+  (await editRoomBg()).props.onInput({ target: { type: 'text', value: 'Mor Gece' } });
+  const r = await save('/api/app/room-bgs/update');
+  assert.deepEqual(r.answer, OK);
+  assert.deepEqual(r.body, { id: 'rbg1', name: 'Mor Gece' });
+  assert.deepEqual([rows.roombg.name, rows.roombg.art.url, rows.roombg.days], ['Mor Gece', STAGE, null]);
+});
+
+test('Oda arka planı: yeni resim roombgart olarak yüklenip uygulamanın adresiyle gider', async () => {
+  await editRoomBg();
+  const file = new File([Buffer.alloc(500, 1)], 'yeni.jpg', { type: 'image/jpeg' });
+  await (await page.find('dosya', (x) => x.type === 'input' && x.props.type === 'file')).props.onChange({ target: { files: [file] } });
+  const r = await save('/api/app/room-bgs/update');
+  assert.deepEqual(r.answer, OK);
+  assert.equal(r.body.art, uploaded('roombgart'));
+  assert.equal(rows.roombg.art.url, uploaded('roombgart'));
 });
 
 test('uygulama gönderilmeyen görseli olduğu gibi bırakır (uygulamanın deposu yanındaysa)', (t) => {

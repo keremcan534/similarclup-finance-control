@@ -71,6 +71,14 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/shop/order', 'app.shop'],
   // Düzenle › Bölüm: a frame to Ses halkası (the app's shop-items.mjs moveToWave).
   ['POST', '/api/admin/shop/move', 'app.shop'],
+  // Mağaza › Oda arka planı (the app's room-bgs.mjs): the rooms' backgrounds, the app's own and the team's (upload
+  // roombgart). Deleting a paid one refunds its holders' unused part (the app works it out and audits it).
+  ['GET', '/api/admin/room-bgs', 'app.shop'],
+  ['POST', '/api/admin/room-bgs', 'app.shop'],
+  ['POST', '/api/admin/room-bgs/update', 'app.shop'],
+  ['POST', '/api/admin/room-bgs/reset', 'app.shop'],
+  ['POST', '/api/admin/room-bgs/delete', 'app.shop'],
+  ['POST', '/api/admin/room-bgs/order', 'app.shop'],
   // Seviyeler ve VIP (the app's levels-admin.mjs): every system's settings, the change preview, saving (a drop asks
   // for a confirm first), back to today's values, the level drops.
   // Oda roketi (the app's room-rocket.mjs): on / off, the levels' goals and prizes, the last launches.
@@ -380,6 +388,8 @@ const UPLOADS: Record<string, Permission[]> = {
   markart: ['app.gifts'],
   // Mağaza's frames, bubbles, icons; Hediyeler › Bağ işaretleri's pictures.
   shopframe: ['app.shop', 'app.gifts'],
+  // Mağaza › Oda arka planı's picture (the app checks it is tall like the stage when it is saved).
+  roombgart: ['app.shop'],
   notice: ['app.notices'],
   // Açılış Ekranı's poster (the app checks it is tall like a phone screen when it is saved).
   intro: ['app.notices'],

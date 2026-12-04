@@ -56,7 +56,7 @@ export const PAGES = [
   ['app-relationships', 'İlişkiler', 'app.users', AppRelationships, 'ilişki çift kalp teklif partner sevgili ayrılık bitirme kayıt inceleme yüzük'],
   ['app-gifts', 'Hediyeler', 'app.gifts', AppGifts, 'hediye video svga ikon animasyon raf fiyat global duyuru profil izi iz türü muzip kaka su kırık cam terlik'],
   ['app-emojis', 'Emojiler', 'app.emojis', AppEmojis, 'emoji çıkartma sticker paket lottie'],
-  ['app-shop', 'Mağaza', 'app.shop', AppShop, 'mağaza çerçeve giriş efekti ejderha video svga isim plakası fiyat satış'],
+  ['app-shop', 'Mağaza', 'app.shop', AppShop, 'mağaza çerçeve giriş efekti ejderha video svga isim plakası fiyat satış oda arka planı süsleme'],
   ['app-economy', 'Mağaza eşyaları (kişiye)', 'app.economy', AppEconomy, 'mağaza eşya çerçeve vip giriş efekti binek balon ver geri al kişi'],
   ['app-bond-list', 'Bağlar', 'app.users', AppBondList, 'bağ kardeş bacı ağabey abla yenge enişte kanka puan seviye düzelt bitir kayıt'],
   ['app-bonds', 'Bağ işaretleri', 'app.gifts', AppBonds, 'bağ ilişki çift kardeş seviye ikon svga resim hareketli işaret koltuk'],

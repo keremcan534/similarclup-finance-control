@@ -1547,6 +1547,36 @@ test('Mağaza: kendi yetkisiyle; eşyalar, sıra, orijinale dönme, çerçeve, b
   }
 });
 
+test('Mağaza › Oda arka planı: Mağaza yetkisiyle; ekleme, değiştirme, sıra, orijinale dönme ve iadeli silme uygulamaya aynen gider, denetime yazılır; resim roombgart olarak yüklenir', async () => {
+  env.as('operations_manager', 'ops@test.local');
+  env.as('finance_manager', 'fin@test.local');
+  env.as('read_only', 'ro@test.local');
+  const ops = await loginAs('ops@test.local');
+  const fin = await loginAs('fin@test.local');
+  const ro = await loginAs('ro@test.local');
+  for (const [method, path, body] of [
+    ['GET', '/api/app/room-bgs', undefined],
+    ['POST', '/api/app/room-bgs', { section: 'paid', name: 'Mor Sahne', price: 500, days: 0, sale: true, art: 'x' }],
+    ['POST', '/api/app/room-bgs', { section: 'free', name: 'Orman', minLevel: 3, sale: true, art: 'x' }],
+    ['POST', '/api/app/room-bgs/update', { id: 'rb-neon', price: 0, days: 0, sale: true }],
+    ['POST', '/api/app/room-bgs/reset', { id: 'rb-neon' }],
+    ['POST', '/api/app/room-bgs/order', { section: 'paid', ids: ['rbg1', 'rb-neon'] }],
+    ['POST', '/api/app/room-bgs/delete', { id: 'rbg1' }],
+  ] as const) {
+    for (const h of [ops, fin]) assert.equal((await call(method, path, body, h)).status, 200, `${path}`);
+    assert.equal(seen.at(-1)!.path, path.replace('/api/app/', '/api/admin/'));
+    if (body) assert.deepEqual(JSON.parse(seen.at(-1)!.body), body);
+    assert.equal((await call(method, path, body, ro)).status, 403, `salt okunur: ${path}`);
+  }
+  assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.room-bgs.delete'"));
+  // The picture: JPEG too, only with the shop's permission.
+  for (const type of ['image/jpeg', 'image/png', 'image/webp']) {
+    const res = await fetch(`${base}/api/app/upload?kind=roombgart`, { method: 'POST', headers: { ...ops, 'content-type': type }, body: ICON });
+    assert.equal(res.status, 200, type);
+  }
+  assert.equal((await fetch(`${base}/api/app/upload?kind=roombgart`, { method: 'POST', headers: { ...ro, 'content-type': 'image/jpeg' }, body: ICON })).status, 403);
+});
+
 test('Seviyeler ve VIP: finans yöneticisinin yetkisiyle; kayıt ve sıfırlama denetim kaydına yazılır, önizleme yazılmaz', async () => {
   env.as('finance_manager', 'fin@test.local');
   env.as('operations_manager', 'ops@test.local');
