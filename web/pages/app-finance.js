@@ -46,16 +46,21 @@ export function payoutWarnings(w) {
 /**
  * Para çekme in numbers (the app's GET /api/admin/withdrawals/summary, Dec 2026): open requests now, and the period's
  * paid and rejected ones, real money only (play money is counted apart in the app's answer). An older app server has no
- * summary: no cards, the table works as before.
+ * summary (it answers 403, the route isn't in its PANEL_ROUTES, or 404): no cards, the table works as before. `tick`
+ * goes up after each Ödemeye başla / Ödendi / Reddet, so the cards are read again with the list.
  */
-export function WithdrawalCards() {
+export function WithdrawalCards({ tick = 0 } = {}) {
   const [range, setRange] = useState({ from: monthStart(), to: today() });
-  const s = useApi(`/api/app/withdrawals/summary?from=${range.from}&to=${range.to}`);
+  const s = useApi(`/api/app/withdrawals/summary?from=${range.from}&to=${range.to}`, [tick]);
   const thisMonth = range.from === monthStart() && range.to === today();
+  if (s.error && (s.error.status === 403 || s.error.status === 404)) return null;
   const r = s.data?.real;
+  const play = s.data?.play;
   return html`<div style="margin:0 0 12px">
     <${DateRange} value=${range} onChange=${setRange} />
     ${s.error && html`<p class="muted">Özet okunamadı: ${s.error.message}</p>`}
+    ${s.data?.playMoney &&
+    html`<p class="note bad">Bu sunucuda test parası var: buradaki talepler ödenemez. Kartlar yalnız gerçek parayı sayar; test parası talepleri: bekleyen ${num(play?.pending.count ?? 0)}, dönemde açılan ${num(play?.requested.count ?? 0)}.</p>`}
     ${r &&
     html`<div class="kpis" style="margin-top:10px">
       <${Kpi} label="Bekleyen" value=${`${num(r.pending.count)} talep`} sub=${`${num(r.pending.diamonds)} elmas · ${usd(r.pending.usd)} · şimdiki kurla ${tlText(r.pending.tl)}`} note="Şu an, dönemden bağımsız" />
@@ -63,7 +68,7 @@ export function WithdrawalCards() {
       <${Kpi} label=${thisMonth ? 'Bu ay ödenen' : 'Dönemde ödenen'} value=${tlText(r.paid.tl)} sub=${`${num(r.paid.count)} talep · ${num(r.paid.diamonds)} elmas · ${usd(r.paid.usd)}`} />
       <${Kpi} label="Reddedilen" value=${`${num(r.rejected.count)} talep`} sub=${`${num(r.rejected.diamonds)} elmas · iptal edilen ${num(r.cancelled.count)}`} note=${`Dönemde açılan ${num(r.requested.count)} talep`} />
     </div>`}
-    ${s.data?.play && s.data.play.requested.count + s.data.play.pending.count + s.data.play.processing.count > 0 && html`<p class="muted">Test parası talepleri (ödenemez) ayrı sayılır: dönemde ${num(s.data.play.requested.count)}, bekleyen ${num(s.data.play.pending.count)}.</p>`}
+    ${!s.data?.playMoney && play && play.requested.count + play.pending.count + play.processing.count > 0 && html`<p class="muted">Test parası talepleri (ödenemez) ayrı sayılır: dönemde ${num(play.requested.count)}, bekleyen ${num(play.pending.count)}.</p>`}
   </div>`;
 }
 
@@ -71,6 +76,9 @@ export function AppWithdrawals() {
   const { can } = useApp();
   const [status, setStatus] = useState('pending');
   const list = useApi(`/api/app/withdrawals?status=${status}`);
+  // After a change the list and the cards above it are read again together, so their numbers agree.
+  const [tick, setTick] = useState(0);
+  const changed = { reload: () => (list.reload(), setTick((t) => t + 1)) };
   // Daha fazla: the app answers 200 a page with nextCursor (Dec 2026); pages read later are kept here until the list
   // is read again. An older app sends no nextCursor: no button, a note when it stopped at 200.
   const [extra, setExtra] = useState({ rows: [], next: undefined, busy: false });
@@ -93,11 +101,11 @@ export function AppWithdrawals() {
         label: 'Neden',
         ok: 'Yine de ödemeye başla',
       });
-      if (v) done(list, 'Ödemeye alındı; şimdi parayı gönderin')(await act(() => post('/api/app/withdrawals/start', { id: w.id, force: true, note: v.reason })));
+      if (v) done(changed, 'Ödemeye alındı; şimdi parayı gönderin')(await act(() => post('/api/app/withdrawals/start', { id: w.id, force: true, note: v.reason })));
       return;
     }
     if (!confirm(`Talep kilitlenir: ${w.user.name} artık iptal edemez, başka bir yetkili de ödemeye alamaz. Sonra ${tlText(w.tlNow)} tutarını bankadan gönderip Ödendi'ye basın. Devam edilsin mi?`)) return;
-    done(list, 'Ödemeye alındı; şimdi parayı gönderin')(await act(() => post('/api/app/withdrawals/start', { id: w.id })));
+    done(changed, 'Ödemeye alındı; şimdi parayı gönderin')(await act(() => post('/api/app/withdrawals/start', { id: w.id })));
   };
   // The TL to send at the payout rate the list was read with; the decision sends that rate back, and a rate changed
   // meanwhile is refused (nothing marked) so the new amount is seen first.
@@ -106,8 +114,8 @@ export function AppWithdrawals() {
     // The rate fixed when it was started (the app keeps it); an older app has none: the rate the list was read with.
     const rate = w.lockedUsdTry ?? list.data?.payUsdTry;
     if (!confirm(`Bu düğme para göndermez. Önce ${tlText(w.tlNow)} (${usd(w.usd)} × ödeme kuru ${num(rate, 2)}) tutarını bankanızdan ${w.holder} adına ${to} gönderin:\n\n${w.account}\n\nGönderdiyseniz devam edin; ${w.user.name} ödemenin yapıldığını görür.`)) return;
-    done(list, 'Ödendi olarak işaretlendi')(await act(() => post('/api/app/withdrawals/decide', { id: w.id, approve: true, note: '', payUsdTry: rate })));
-    list.reload();
+    done(changed, 'Ödendi olarak işaretlendi')(await act(() => post('/api/app/withdrawals/decide', { id: w.id, approve: true, note: '', payUsdTry: rate })));
+    changed.reload();
   };
   // A request someone else on staff started may already be paid: the app refuses it (409); rejecting it anyway is a
   // second, explicit confirmation (force).
@@ -124,11 +132,11 @@ export function AppWithdrawals() {
       if (!(await act(() => post('/api/app/withdrawals/decide', { ...body, force: true })))) return;
     }
     toast('Reddedildi; elmaslar geri döndü');
-    list.reload();
+    changed.reload();
   };
   return html`<${Page} title="Para çekme" subtitle="Yayıncıların elmas → para talepleri. Para bu panelden gönderilmez: önce Ödemeye başla (talep kilitlenir, kur sabitlenir, kişi iptal edemez), sonra bankadan gönderip Ödendi. Reddedilen talebin elmasları kişiye geri döner. Kişi kendi talebine karar veremez.">
     ${prompt}
-    ${can('app.withdrawals') && html`<${WithdrawalCards} />`}
+    ${can('app.withdrawals') && html`<${WithdrawalCards} tick=${tick} />`}
     <${Chips} value=${status} options=${W_STATUS} onChange=${setStatus} />
     <${Loading} state=${list}>${(d) => html`
       ${d.playMoney && html`<p class="note bad">Bu sunucuda test jetonu açık: test parasından gelen talepler ödenemez, yalnız reddedilebilir.</p>`}

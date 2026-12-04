@@ -47,6 +47,19 @@ const row = (id: number, extra: Record<string, unknown>) => ({
 const PAGE1 = { playMoney: false, payUsdTry: 50, twoPerson: true, total: 2, nextCursor: 11, rows: [row(11, { otherStaff: true, lockedUsdTry: 49, tlNow: 4900 })] };
 const PAGE2 = { playMoney: false, payUsdTry: 50, twoPerson: true, total: 2, nextCursor: null, rows: [row(12, { payable: true, lockedUsdTry: 49, tlNow: 4900 })] };
 
+// What the app answers to the summary; an older app server answers 403 (the route isn't in its PANEL_ROUTES).
+let summary: () => Response;
+const jsonOf = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+const summaryCalls = () => calls.filter((c) => c.path.startsWith('/api/app/withdrawals/summary')).length;
+// Waits for `cond`, drawing the page each time (page-render.ts runs effects only when the page is drawn).
+const until = async (cond: () => boolean) => {
+  for (let i = 0; i < 200 && !cond(); i++) {
+    page.all();
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  assert.ok(cond());
+};
+
 let web: any;
 let page: ReturnType<typeof openPage>;
 before(async () => {
@@ -54,7 +67,7 @@ before(async () => {
     const method = o.method ?? 'GET';
     calls.push({ method, path, ...(o.body ? { body: JSON.parse(String(o.body)) } : {}) });
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
-    if (path.startsWith('/api/app/withdrawals/summary')) return json(SUMMARY);
+    if (path.startsWith('/api/app/withdrawals/summary')) return summary();
     if (path.startsWith('/api/app/withdrawals?') && path.includes('cursor=11')) return json(PAGE2);
     if (path.startsWith('/api/app/withdrawals?')) return json(PAGE1);
     if (path === '/api/app/withdrawals/decide') return json({ withdrawal: { id: 12, status: 'paid' } });
@@ -65,7 +78,11 @@ before(async () => {
   (await load('lib.js')).App.value = { meta: { app_link: true }, can: () => true };
   web = await load('pages/app-finance.js');
 });
-afterEach(() => page?.close());
+afterEach(() => {
+  page?.close();
+  summary = () => jsonOf(SUMMARY);
+});
+summary = () => jsonOf(SUMMARY);
 after(() => {
   globalThis.fetch = realFetch;
   (globalThis as any).confirm = realConfirm;
@@ -100,6 +117,43 @@ test('para çekme: Daha fazla sonraki sayfayı ekler; Ödendi sabit kurla gider,
   for (let i = 0; i < 100 && !calls.some((c) => c.path === '/api/app/withdrawals/decide'); i++) await new Promise((r) => setTimeout(r, 5));
   const sent = calls.find((c) => c.path === '/api/app/withdrawals/decide')!;
   assert.deepEqual(sent.body, { id: 12, approve: true, note: '', payUsdTry: 49 }, 'listenin kuru (50) değil, sabitlenen kur');
+});
+
+test('para çekme: Ödendi sonrası kartlar da yeniden okunur (tabloyla aynı sayılar)', async () => {
+  calls.length = 0;
+  page = openPage(web.AppWithdrawals);
+  await page.find('Bekleyen', (x) => x.type === 'button' && /\bkpi\b/.test(x.props.class ?? '') && textOf(x).startsWith('Bekleyen'));
+  (await page.find('Daha fazla', (x) => x.type === 'button' && textOf(x) === 'Daha fazla')).props.onClick();
+  const pay = await page.find('Ödendi', (x) => x.type === 'button' && x.props.class === 'btn primary' && textOf(x) === 'Ödendi');
+  const before = summaryCalls();
+  await pay.props.onClick();
+  await until(() => calls.some((c) => c.path === '/api/app/withdrawals/decide'));
+  await until(() => summaryCalls() > before);
+});
+
+test('para çekme: eski uygulama sunucusu özeti vermez (403): kart da hata da yok, tablo çalışır', async () => {
+  calls.length = 0;
+  summary = () => jsonOf({ error: 'Bu işlem finans panelinden yapılamaz' }, 403);
+  page = openPage(web.AppWithdrawals);
+  await page.find('tablo', (x) => x.type === 'p' && textOf(x).includes('1 / 2 talep'));
+  await until(() => summaryCalls() > 0);
+  await new Promise((r) => setTimeout(r, 20));
+  page.all();
+  assert.ok(!page.all().some((x) => textOf(x).includes('Özet okunamadı')), 'hata satırı yok');
+  assert.ok(!page.all().some((x) => x.type === 'button' && /\bkpi\b/.test(x.props.class ?? '')), 'kart yok');
+});
+
+test('para çekme: başka bir hata yazılır', async () => {
+  summary = () => jsonOf({ error: 'Sunucu hatası' }, 500);
+  page = openPage(web.AppWithdrawals);
+  await page.find('hata', (x) => x.type === 'p' && textOf(x).includes('Özet okunamadı'));
+});
+
+test('para çekme: test parası olan sunucuda kartların üstünde açık uyarı', async () => {
+  summary = () => jsonOf({ ...SUMMARY, playMoney: true, play: { ...SUMMARY.play, pending: bucket(5, 50_000, 50, 2500), requested: bucket(7, 1, 1, 1) } });
+  page = openPage(web.AppWithdrawals);
+  const note = await page.find('test parası', (x) => x.type === 'p' && textOf(x).includes('Bu sunucuda test parası var'));
+  assert.match(textOf(note), /ödenemez.*bekleyen 5, dönemde açılan 7/);
 });
 
 test('para çekme: özet rotası para çekme yetkisiyle uygulamaya gider', () => {
