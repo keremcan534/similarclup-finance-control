@@ -360,6 +360,11 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/jeton/loads', 'app.jeton_load'],
   ['POST', '/api/admin/jeton/load', 'app.jeton_load'],
   ['POST', '/api/admin/jeton/reverse', 'app.jeton_load'],
+  // A wrong wholesale taken back (its unsold part; refunded to finance at its share of the price): the Süper yönetici.
+  ['POST', '/api/admin/jeton/wholesale/reverse', 'app.jeton_load'],
+  // Jeton Noktası figures for a period (sales to people, loads with what was paid, diamonds bought from hosts, stock
+  // made, balances now): read-only, on the Jeton Noktası page.
+  ['GET', '/api/admin/jeton/summary', ['app.jeton', 'app.jeton_load']],
 ];
 /** POSTs that only compute (nothing changes in the app): no row in this panel's audit log. */
 const COMPUTE_ONLY = new Set(['/api/admin/agency/simulate', '/api/admin/levels/preview']);

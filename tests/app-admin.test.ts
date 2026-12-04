@@ -637,9 +637,13 @@ test('Yönetim\'in kalanı: yaptırımlar, ajans personeli, mağaza eşyaları, 
   assert.equal(await post('/api/app/jeton/load', { bank: 'b', to: 'u', coins: 1000, valueTl: 50, ref: 'r7654322' }, fin), 403);
   assert.equal(await post('/api/app/jeton/reverse', { transfer: 1 }, fin), 403);
   assert.equal(await get('/api/app/jeton/loads', fin), 403);
+  assert.equal(await post('/api/app/jeton/wholesale/reverse', { transfer: 1, reason: 'Yanlış' }, fin), 403);
+  // The Jeton Noktası figures: read-only, for whoever has the Jeton Noktası page; the period goes to the app as given.
+  assert.equal(await get('/api/app/jeton/summary?from=2026-12-01&to=2026-12-04', fin), 200);
+  assert.equal(seen.at(-1)!.path, '/api/admin/jeton/summary?from=2026-12-01&to=2026-12-04');
   for (const p of ['/api/app/sanctions/meta', '/api/app/agency/staff']) assert.equal(await get(p, fin), 403, `fin ${p}`);
   // Read only: none of it.
-  for (const p of ['/api/app/sanctions/meta', '/api/app/agency/roles', '/api/app/economy/reviews']) assert.equal(await get(p, ro), 403, `ro ${p}`);
+  for (const p of ['/api/app/sanctions/meta', '/api/app/agency/roles', '/api/app/economy/reviews', '/api/app/jeton/summary']) assert.equal(await get(p, ro), 403, `ro ${p}`);
 });
 
 test('kişinin ID’si: hesap alanı olan her sayfanın yetkisiyle uygulamada aranır (moderatör de); salt okunur hayır', async () => {
