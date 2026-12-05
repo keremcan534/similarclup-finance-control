@@ -290,6 +290,9 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/room-rank/recompute', 'app.settings'],
   ['POST', '/api/admin/room-rank/pin', 'app.settings'],
   ['POST', '/api/admin/room-rank/unpin', 'app.settings'],
+  // Oda açma izni (5 Dec 2026): a person may open a room without the Cömertlik level.
+  ['POST', '/api/admin/room-rank/allow', 'app.settings'],
+  ['POST', '/api/admin/room-rank/disallow', 'app.settings'],
   // Etkinlikler
   ['GET', '/api/admin/events', 'app.events'],
   ['POST', '/api/admin/events/review', 'app.events'],

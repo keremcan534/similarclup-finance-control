@@ -96,7 +96,7 @@ export const PAGES = [
   ['catalog', 'Oyun, hediye, PK maliyeti', 'costs.view', Catalog, 'maliyet katalog pk oyun hediye'],
   ['expenses', 'Genel giderler', 'expenses.view', Expenses, 'gider masraf'],
   ['app-settings', 'Genel bakış ve arama', 'app.settings', (p) => html`<${AppSettings} ...${p} />`, 'canlı ayar ara kur kampanya fiyat duyuru acil kapat yönetim sitesi'],
-  ['app-room-rank', 'Oda sıralaması', 'app.settings', AppRoomRank, 'oda sıralama sıra puan popüler sabitle sabit pin üst sıra dinamik kullanıcı konuşma hediye afk'],
+  ['app-room-rank', 'Oda sıralaması', 'app.settings', AppRoomRank, 'oda sıralama sıra puan popüler sabitle sabit pin üst sıra dinamik kullanıcı konuşma hediye afk oda açma izni izin destek odası'],
   ['app-settings-gecmis', 'Geçmiş ve geri alma', 'app.settings', (p) => html`<${AppSettings} section="gecmis" ...${p} />`, 'canlı ayar geçmiş geri al değişiklik kim neden'],
   ['users', 'Panel kullanıcıları ve rolleri', 'users.manage', Users, 'panel kullanıcı rol yetki hesap aç personel moderatör çalışan'],
   ['settings', 'Panel ayarları', 'reports.view', Settings, 'ayar para birimi kur çift onay vergi dönem yedek'],
