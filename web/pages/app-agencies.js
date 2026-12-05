@@ -13,7 +13,7 @@ import { levelPendingText, platformFigures } from '../agency-money.js';
 const STATUS = { draft: ['draft', 'Taslak'], pending: ['pending', 'Onay bekliyor'], approved: ['active', 'Aktif'], rejected: ['rejected', 'Reddedildi'], suspended: ['warning', 'Askıda'], closed: ['closed', 'Kapatıldı'] };
 const AStatus = ({ s }) => html`<${Badge} s=${STATUS[s]?.[0] ?? 'passive'} label=${STATUS[s]?.[1] ?? s} />`;
 const TRANSFER_TEXT = { streamer_move: 'Yayıncı transferi', streamer_leave: 'Ajanstan ayrılma', independence: 'Bağımsızlık', change_parent: 'Üst ajans değişikliği', sub_close: 'Alt ajans kapatma' };
-const TRANSFER_STATUS = { pending: ['pending', 'Onay bekliyor'], completed: ['resolved', 'Tamamlandı'], rejected: ['rejected', 'Reddedildi'], cancelled: ['cancelled', 'İptal edildi'] };
+const TRANSFER_STATUS = { all: ['passive', 'Tümü'], pending: ['pending', 'Onay bekliyor'], completed: ['resolved', 'Tamamlandı'], rejected: ['rejected', 'Reddedildi'], cancelled: ['cancelled', 'İptal edildi'] };
 const PARTY_TEXT = { from: 'Mevcut ajans', to: 'Yeni ajans', parent: 'Üst ajans', streamer: 'Yayıncı', center: 'Merkez' };
 const CHANGE_TEXT = { up: 'Seviye yükseldi', down: 'Seviye düştü', same: 'Seviye korundu', held: 'Merkez sabitledi', waiting: 'Kesinleşmesi bekleniyor' };
 const FLAG_TEXT = { decline: 'Puanı hızlı düştü', low_active: 'Aktif yayıncı az', review: 'İnceleme önerilir', spike: 'Ani hacim artışı', overtaken: 'Alt ajansı geçti' };
@@ -36,6 +36,7 @@ const incomeRef = intentRef('fc-');
 const adjustRef = intentRef('fc-');
 const reclaimRef = intentRef('fc-');
 const penaltyRef = intentRef('fc-');
+const finePenaltyRef = intentRef('fc-');
 /** This week's Monday in Türkiye (the app's week), as a date field's value. */
 const weekMonday = () => {
   const t = new Date(Date.now() + 3 * 3600e3);
@@ -55,6 +56,7 @@ export function AppAgencies() {
     ['agencies', 'Ajanslar'],
     ['applications', 'Başvurular'],
     ['transfers', 'Transferler'],
+    ['fines', 'Yayıncı cezaları'],
     ['report', 'Rapor'],
     ['simulate', 'Simülasyon'],
     ['audit', 'Denetim'],
@@ -63,13 +65,14 @@ export function AppAgencies() {
   const s = settings.data?.values ?? null;
   return html`<${Page}
     title="Ajans merkezi"
-    subtitle=${`Uygulamanın ajans ağı, merkezin gözünden: ağaç, başvurular, durum, haftalık seviyeler (komisyon her ajansın kendi yayıncılarının haftasından), transferler, rapor ve simülasyon${can('app.agency_ledger') ? ', komisyon defteri ve ağ kuralları' : ''}. Her adımı uygulama denetler ve ajansa bildirir; geçmiş kazançlar hiçbir değişiklikle değişmez. Personel rolleri, BD atama, ihlal ve itirazlar uygulamada.`}
+    subtitle=${`Uygulamanın ajans ağı, merkezin gözünden: ağaç, başvurular, durum, haftalık seviyeler (komisyon her ajansın kendi yayıncılarının haftasından), transferler, yayıncı cezaları, rapor ve simülasyon${can('app.agency_ledger') ? ', komisyon defteri ve ağ kuralları' : ''}. Her adımı uygulama denetler ve ajansa bildirir; geçmiş kazançlar hiçbir değişiklikle değişmez. Personel rolleri, BD atama, ihlal ve itirazlar uygulamada.`}
   >
     <${Tabs} tabs=${tabs} value=${tab} onChange=${setTab} />
     ${tab === 'overview' && html`<${Overview} onTab=${(k) => (k === 'levels' ? (location.hash = '#/app-agency-levels') : setTab(k))} />`}
     ${tab === 'agencies' && html`<${Agencies} s=${s} />`}
     ${tab === 'applications' && html`<${Applications} />`}
     ${tab === 'transfers' && html`<${Transfers} s=${s} />`}
+    ${tab === 'fines' && html`<${StreamerFines} />`}
     ${tab === 'report' && html`<${Report} />`}
     ${tab === 'simulate' && html`<${Simulate} s=${s} />`}
     ${tab === 'audit' && html`<${Audit} />`}
@@ -197,12 +200,12 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
     if (v) done('Ajans taşındı')(await act(() => post('/api/app/agency/parent', { id: a.id, parentId: v.parent || null, reason: v.reason })));
   };
   const assign = async (link) => {
-    const v = await ask(link ? 'Yayıncıyı bu ajansa bağla' : 'Yayıncıyı ajansından çıkar', {
-      text: link ? 'Yayıncı bulunduğu ajanstan çıkıp bu ajansa bağlanır (merkez kararı; transfer ücreti yok).' : 'Yayıncı bağlı olduğu ajanstan çıkar ve ajanssız kalır.',
+    const v = await ask(link ? 'Yayıncıyı bu ajansa transfer et' : 'Yayıncıyı ajansından çıkar', {
+      text: link ? 'Yayıncı bulunduğu ajanstan çıkıp bu ajansa geçer (merkez kararı; transfer ücreti yok). Transferler › Merkezin taşıdığı yayıncılar listesinde görünür.' : 'Yayıncı bağlı olduğu ajanstan çıkar ve ajanssız kalır.',
       fields: [{ name: 'streamer', label: 'Yayıncının ID’si', type: 'text', required: true, wide: true, hint: ID_HINT }, reason],
-      ok: link ? 'Bağla' : 'Çıkar',
+      ok: link ? 'Transfer et' : 'Çıkar',
     });
-    if (v) done(link ? 'Yayıncı bu ajansa bağlandı' : 'Yayıncı ajansından çıktı')(await act(async () => post('/api/app/agency/assign', { streamer: await accountOf(v.streamer), ...(link ? { agencyId: a.id } : {}), reason: v.reason })));
+    if (v) done(link ? 'Yayıncı bu ajansa transfer edildi' : 'Yayıncı ajansından çıktı')(await act(async () => post('/api/app/agency/assign', { streamer: await accountOf(v.streamer), ...(link ? { agencyId: a.id } : {}), reason: v.reason })));
   };
   // Yayıncıyı geri al (owners, 5 Dec 2026): a streamer who joined another agency with another account, proven by the
   // agencies, comes back as of a day with what she earned since (the app's agency-admin.mjs reclaim).
@@ -347,7 +350,7 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
       ${a.status === 'suspended' && html`<${Button} kind="primary" onClick=${() => status('approved')}>Yeniden aç</${Button}>`}
       ${live && html`<${Button} kind="danger" onClick=${() => status('closed')}>Kapat</${Button}>`}
       ${a.status === 'approved' && html`<${Button} onClick=${parent}>Üst ajansı değiştir</${Button}>`}
-      ${live && html`<${Button} onClick=${() => assign(true)}>Yayıncı bağla</${Button}>`}
+      ${live && html`<${Button} onClick=${() => assign(true)}>Yayıncıyı bu ajansa transfer et</${Button}>`}
       ${a.status === 'approved' && can('app.agency_ledger') && html`<${Button} onClick=${reclaim}>Yayıncıyı geri al</${Button}>`}
       ${a.status !== 'closed' && can('app.agency_ledger') && html`<${Button} kind="danger" onClick=${penalty}>Ceza kes</${Button}>`}
       <${Button} kind="ghost" onClick=${() => assign(false)}>Yayıncıyı ajanstan çıkar</${Button}>
@@ -414,8 +417,9 @@ function Applications() {
 // ---- Transferler ----------------------------------------------------------------------------------------
 function Transfers({ s }) {
   const { can } = useApp();
-  const [status, setStatus] = useState('pending');
+  const [status, setStatus] = useState('all');
   const list = useApi(`/api/app/agency/transfers?status=${status}`);
+  const moves = useApi('/api/app/agency/moves');
   const [ask, prompt] = usePrompt();
   const waiting = (t) => t.status === 'pending' && (t.needs ?? []).includes('center') && !t.approvals?.center;
   const approve = async (t) => {
@@ -459,7 +463,99 @@ function Transfers({ s }) {
         { key: 'x', label: '', render: (t) => can('app.agencies') && t.status === 'pending' && html`<span class="row gap">${waiting(t) && html`<${Button} kind="primary" onClick=${() => approve(t)}>Onayla</${Button}>`}<${Button} kind="danger" onClick=${() => reject(t)}>Reddet</${Button}></span>` },
       ]}
       rows=${d.transfers}
-    />`}</${Loading}>`;
+    />`}</${Loading}>
+    <${Card} title="Merkezin taşıdığı yayıncılar">
+      <${Loading} state=${moves}>${(d) => html`<${Table} dense empty="Kayıt yok. Ajanslar › ajans › Yayıncıyı bu ajansa transfer et ile yapılır." columns=${[
+        { key: 'at', label: 'Zaman', render: (m) => dateTimeTr(m.at) },
+        { key: 'streamer', label: 'Yayıncı', render: (m) => html`${m.streamerName ?? '—'}<br /><small class="muted num">ID ${m.streamerNo ?? '—'}</small>` },
+        { key: 'route', label: 'Nereden → nereye', render: (m) => `${m.from?.name ?? 'Ajanssız'} → ${m.to?.name ?? 'Ajanssız'}` },
+        { key: 'kind', label: 'Tür', render: (m) => (m.kind === 'reclaim' ? 'Eski ajansına geri alındı' : 'Merkez transferi') },
+        { key: 'reason', label: 'Gerekçe', render: (m) => html`${m.reason || '—'}<br /><small class="muted">${m.by ?? ''}</small>` },
+      ]} rows=${d.moves} />`}</${Loading}>
+    </${Card}>`;
+}
+
+// ---- Yayıncı cezaları ------------------------------------------------------------------------------------
+/**
+ * Yayıncı cezaları (owners, 5 Dec 2026; the app's streamer-penalty.mjs): a fine in diamonds. What may leave of her
+ * diamonds goes at once, the rest is a debt her coming diamonds pay first; she can't spend or withdraw while she owes.
+ */
+function StreamerFines() {
+  const { can } = useApp();
+  const ledger = can('app.agency_ledger');
+  const types = useApi('/api/app/agency/streamer-penalty-types');
+  const fines = useApi('/api/app/agency/streamer-penalties');
+  const [ask, prompt] = usePrompt();
+  const fine = async () => {
+    const open = (types.data?.types ?? []).filter((t) => t.active);
+    if (!open.length) return showError(new Error('Açık ceza türü yok: aşağıda Yeni tür'));
+    const v = await ask('Yayıncıya ceza kes', {
+      text: 'Ceza yayıncının çekilebilir elmasından hemen düşer; yetmeyen kısım ceza borcu olur. Gelen elmasları önce borcu kapatır, borç bitene kadar elmas çekemez ve bozduramaz. Yayıncıya ve ajansına bildirilir.',
+      fields: [
+        { name: 'streamer', label: 'Yayıncının ID’si', type: 'text', required: true, wide: true, hint: ID_HINT },
+        { name: 'typeId', label: 'Ceza türü', type: 'select', required: true, def: String(open[0].id), options: open.map((t) => [String(t.id), t.diamonds ? `${t.name} (${dia(t.diamonds)} elmas)` : t.name]) },
+        { name: 'diamonds', label: 'Elmas (boş: türün tutarı)', type: 'number' },
+        { name: 'reason', label: 'Kanıt ve gerekçe (yayıncıya bildirilir, 3–300)', type: 'textarea', required: true, wide: true },
+      ],
+      ok: 'Ceza kes',
+    });
+    if (!v) return;
+    const t = open.find((x) => String(x.id) === String(v.typeId));
+    const diamonds = String(v.diamonds ?? '').trim() ? Number(v.diamonds) : t.diamonds;
+    if (!Number.isSafeInteger(diamonds) || diamonds < 1) return showError(new Error('Bu türün hazır tutarı yok: cezayı elmas olarak yazın'));
+    if (!confirm(`${v.streamer} ID’li yayıncıya ${dia(diamonds)} elmas ceza kesilecek.`)) return;
+    const r = await act(async () => {
+      const streamer = await accountOf(v.streamer);
+      return post('/api/app/agency/streamer-penalty', { streamer, typeId: t.id, diamonds, reason: v.reason, ref: finePenaltyRef.for({ streamer, typeId: t.id, diamonds }) });
+    });
+    if (!r) return;
+    finePenaltyRef.done();
+    toast(r.debt ? `Ceza kesildi: ${dia(r.taken)} elmas alındı, yayıncının ceza borcu ${dia(r.debt)} elmas` : `Ceza kesildi: ${dia(r.taken)} elmas alındı`);
+    fines.reload();
+  };
+  const editType = async (t) => {
+    const v = await ask(t ? 'Ceza türünü değiştir' : 'Yeni ceza türü', {
+      fields: [
+        { name: 'name', label: 'Ad', type: 'text', required: true, wide: true, def: t?.name ?? '' },
+        { name: 'diamonds', label: 'Hazır tutar, elmas (0: her seferinde yazılır)', type: 'number', required: true, def: String(t?.diamonds ?? 0) },
+        { name: 'active', label: 'Durum', type: 'select', required: true, def: t && !t.active ? 'off' : 'on', options: [['on', 'Açık'], ['off', 'Kapalı']] },
+      ],
+      ok: 'Kaydet',
+    });
+    if (!v) return;
+    const body = { ...(t ? { id: t.id, sort: t.sort } : { sort: (types.data?.types ?? []).length + 1 }), name: v.name.trim(), diamonds: Number(v.diamonds), active: v.active === 'on' };
+    if (await act(() => post('/api/app/agency/streamer-penalty-types', body))) (toast('Ceza türü kaydedildi'), types.reload());
+  };
+  const cancel = async (p) => {
+    const v = await ask('Cezayı iptal et', {
+      text: `${p.streamerName}: bu cezadan kalan borç silinir, ödenmiş kısmı elmas olarak geri yazılır. Yayıncıya bildirilir.`,
+      fields: [{ name: 'reason', label: 'Gerekçe (yayıncıya bildirilir, 3–300)', type: 'textarea', required: true, wide: true }],
+      ok: 'İptal et',
+    });
+    if (v && (await act(() => post('/api/app/agency/streamer-penalty/cancel', { id: p.id, reason: v.reason })))) (toast('Ceza iptal edildi'), fines.reload());
+  };
+  return html`<div style="margin-top:12px">
+    ${prompt}
+    <${Card} title="Yayıncılara kesilen cezalar" actions=${ledger && html`<${Button} kind="danger" onClick=${fine}>Yayıncıya ceza kes</${Button}>`}>
+      <${Loading} state=${fines}>${(d) => html`<${Table} dense empty="Ceza yok." columns=${[
+        { key: 'at', label: 'Zaman', render: (x) => dateTimeTr(x.at) },
+        { key: 'streamer', label: 'Yayıncı', render: (x) => html`${x.streamerName}<br /><small class="muted num">ID ${x.streamerNo ?? '—'}${x.agencyName ? ` · ${x.agencyName}` : ''}</small>` },
+        { key: 'type', label: 'Tür', render: (x) => x.typeName },
+        { key: 'diamonds', label: 'Elmas', align: 'right', render: (x) => html`${dia(x.diamonds)}<br /><small class="muted">hemen alınan ${dia(x.taken)}</small>` },
+        { key: 'debt', label: 'Şu anki borcu', align: 'right', render: (x) => (x.streamerDebt ? `${dia(x.streamerDebt)} elmas` : 'Yok') },
+        { key: 'reason', label: 'Gerekçe', render: (x) => html`${x.reason}<br /><small class="muted">${x.by ?? ''}</small>` },
+        { key: 'state', label: 'Durum', render: (x) => (x.cancelledAt ? html`<${Badge} s="cancelled" label="İptal edildi" /><br /><small class="muted">${x.cancelReason}</small>` : html`<${Badge} s="active" label="Geçerli" />`) },
+        { key: 'act', label: '', render: (x) => ledger && !x.cancelledAt && html`<${Button} kind="ghost" onClick=${() => cancel(x)}>İptal et</${Button}>` },
+      ]} rows=${d.penalties} />`}</${Loading}>
+    </${Card}>
+    <${Card} title="Yayıncı ceza türleri" actions=${ledger && html`<${Button} onClick=${() => editType(null)}>Yeni tür</${Button}>`}>
+      <${Loading} state=${types}>${(d) => html`<${Table} dense empty="Tür yok" columns=${[
+        { key: 'name', label: 'Tür', render: (t) => html`${t.name}${t.active ? '' : html` <${Badge} s="passive" label="Kapalı" />`}` },
+        { key: 'diamonds', label: 'Hazır tutar', align: 'right', render: (t) => (t.diamonds ? `${dia(t.diamonds)} elmas` : 'Her seferinde yazılır') },
+        { key: 'x', label: '', render: (t) => ledger && html`<${Button} kind="ghost" onClick=${() => editType(t)}>Değiştir</${Button}>` },
+      ]} rows=${d.types} />`}</${Loading}>
+    </${Card}>
+  </div>`;
 }
 
 // ---- Performans -----------------------------------------------------------------------------------------
