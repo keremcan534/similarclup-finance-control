@@ -540,6 +540,10 @@ test('Ajans merkezi: finans yöneticisi evet, operasyon yöneticisi ve salt okun
     '/api/app/agency/reclaims',
     '/api/app/agency/penalties?agency=a1',
     '/api/app/agency/penalty-types',
+    '/api/app/agency/streamer-penalties?streamer=s1',
+    '/api/app/agency/streamer-penalty-types',
+    '/api/app/agency/moves',
+    '/api/app/agency/transfers?status=all',
   ];
   for (const p of reads) {
     const r = await call('GET', p, undefined, fin);
@@ -594,6 +598,9 @@ test('Ajans merkezi: finans yöneticisi evet, operasyon yöneticisi ve salt okun
     ['/api/app/agency/penalty', { agencyId: 'a1', typeId: 1, diamonds: 5000, reason: 'Yayıncı ayartma kanıtlandı', ref: 'fc-test-penalty-1' }],
     ['/api/app/agency/penalty/cancel', { id: 3, reason: 'İtiraz haklı' }],
     ['/api/app/agency/penalty-types', { name: 'Yeni tür', diamonds: 1000, points: 5, active: true, sort: 7 }],
+    ['/api/app/agency/streamer-penalty', { streamer: 'u1', typeId: 1, diamonds: 800, reason: 'Kanıtlı çoklu hesap', ref: 'fc-test-spenalty-1' }],
+    ['/api/app/agency/streamer-penalty/cancel', { id: 4, reason: 'İtiraz haklı' }],
+    ['/api/app/agency/streamer-penalty-types', { name: 'Yeni tür', diamonds: 500, active: true, sort: 7 }],
     ['/api/app/agency/adjust', { agencyId: 'a1', amount: -250.5, reason: 'Fazla ödeme', ref: 'fc-test-adjust-1' }],
     ['/api/app/agency/periods/close', { period: '2026-10' }],
     ['/api/app/agency/settings', { key: 'pool_cap', value: 0.4, reason: 'Aynı kalsın' }],

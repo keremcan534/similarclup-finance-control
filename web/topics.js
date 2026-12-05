@@ -64,7 +64,7 @@ export const TOPICS = [
     group('Afiş', [page('app-banners', 'Banner Yönetimi', 'Odalar sayfasının kayan görselleri.'), page('app-intro', 'Açılış Ekranı', 'Uygulama açılırken görünen tam ekran afiş.')]),
   ]),
   topic('agency', 'Para', '🏢', 'Ajans ve yayıncı', 'Ajanslar, ödemeleri ve yayıncı bonusu.', [
-    group('Ajanslar', [page('app-agencies', 'Ajans merkezi', 'Başvurular, oranlar ve yayıncı transferleri.'), page('app-agency-levels', 'Ajans seviyeleri', 'Her ajansın haftası ve seviyesi.'), page('app-agency-staff', 'Ajans personeli', 'Personel, puanlar ve ihlaller.'), page('app-assistant-disputes', 'Asistan itirazları', 'Asistanların itirazları ve kararlar.')]),
+    group('Ajanslar', [page('app-agencies', 'Ajans merkezi', 'Başvurular, oranlar, transferler ve yayıncı cezaları.'), page('app-agency-levels', 'Ajans seviyeleri', 'Her ajansın haftası ve seviyesi.'), page('app-agency-staff', 'Ajans personeli', 'Personel, puanlar ve ihlaller.'), page('app-assistant-disputes', 'Asistan itirazları', 'Asistanların itirazları ve kararlar.')]),
     group('Ajans ödemeleri', [page('app-payouts', 'Ajans ödemeleri', 'Ajansların komisyon ödeme talepleri.')]),
     group('Yayıncı bonusu', [page('app-host-bonus', 'Haftalık bonus', 'Haftalar, ödenen bonuslar ve baremler.'), set('yayinci-bonusu')]),
   ]),
