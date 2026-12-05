@@ -8,10 +8,10 @@ import type { Db, Row } from '../db.ts';
 import { actorId, audit, currency, setting, trDay, type Ctx } from '../context.ts';
 import { HttpError, bad, conflict, datetime, int, notFound, oneOf, reqStr, str } from '../lib/http.ts';
 import { dec, divRound, fromMinor, mul, parseMinor, pctOf, toMinor } from '../lib/money.ts';
-import { AGENCY_SIDE, applyCommissions, reverseCommissions } from './commission.ts';
+import { AGENCY_SIDE, applyCommissions, moveCommissions, reverseCommissions } from './commission.ts';
 import { bookingDate, channelFeeVersion, convertMinor, taxConfig, unitValuation } from './rates.ts';
 
-export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'gift_reversal', 'call', 'game', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend', 'payout', 'publisher_bonus', 'commission_reversal'] as const;
+export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'gift_reversal', 'call', 'game', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend', 'payout', 'publisher_bonus', 'commission_reversal', 'agency_move'] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 export type EventResult = { key: string; status: 'created' | 'duplicate' | 'error'; ids?: number[]; error?: string; details?: unknown };
 
@@ -362,13 +362,22 @@ function commissionReversal(ctx: Ctx, e: any, b: Base): number[] {
   if (!orig) throw bad(`Komisyonu geri alınacak hediye bulunamadı: ${k}`);
   const n = coins(e.coins, 'coins');
   if (n <= 0) throw bad('coins pozitif olmalı');
-  // Not more than the gift has left: its coins less those taken back with the earning and those already reversed here.
+  const left = coinsLeft(db, orig);
+  if (n > left) throw bad(`Komisyonu geri alınan jeton hediyenin kalanını aşıyor (kalan ${left})`);
+  return [takeCommissionBack(db, b, b.key, orig, n, str(e.reason, 'reason', { max: 500 }))];
+}
+
+/** A gift's coins whose agency side is still on it: less those taken back with the earning and those reversed here. */
+function coinsLeft(db: Db, orig: Row): number {
   const reversed = -Number(db.value<number>("SELECT COALESCE(SUM(units), 0) FROM wallet_transactions WHERE reverses_id = ? AND type = 'reversal'", orig.id) ?? 0);
   const before = Number(db.value<number>("SELECT COALESCE(SUM(json_extract(meta, '$.coins')), 0) FROM wallet_transactions WHERE type = 'commission_reversal' AND json_extract(meta, '$.original_id') = ?", orig.id) ?? 0);
-  const left = Number(orig.units) - reversed - before;
-  if (n > left) throw bad(`Komisyonu geri alınan jeton hediyenin kalanını aşıyor (kalan ${left})`);
+  return Number(orig.units) - reversed - before;
+}
+
+/** The commission_reversal row of `n` coins of gift `orig` (key `key`) with its agency and BD allocations reversed. */
+function takeCommissionBack(db: Db, b: Base, key: string, orig: Row, n: number, reason: string | null): number {
   const id = insertWallet(db, b, {
-    key: b.key,
+    key,
     type: 'commission_reversal',
     publisher_id: orig.publisher_id,
     agency_id: orig.agency_id,
@@ -378,10 +387,57 @@ function commissionReversal(ctx: Ctx, e: any, b: Base): number[] {
     event_ref: orig.event_ref,
     value_currency: orig.value_currency,
     value_minor: 0n,
-    meta: { reason: str(e.reason, 'reason', { max: 500 }), original_id: orig.id, original_type: orig.type, coins: n },
+    meta: { reason, original_id: orig.id, original_type: orig.type, coins: n },
   });
   reverseCommissions(db, 'wallet', orig.id, db.get('SELECT * FROM wallet_transactions WHERE id = ?', id) as any, BigInt(n), BigInt(orig.units), (o) => AGENCY_SIDE.includes(o.beneficiary_type));
-  return [id];
+  return id;
+}
+
+/**
+ * A publisher the app brought back to her earlier agency (its agency-admin.mjs reclaim): the agency and BD shares of
+ * her gifts and paid minutes booked to agency `from_agency_ref` since `since` move to agency `agency_ref`. Per earning:
+ * a commission_reversal row (the old agency's shares come back, as for a late refund) and a commission_move row of 0
+ * units under the new agency, with the shares the rules give that agency on the same coins. Her earning stays.
+ */
+function agencyMove(ctx: Ctx, e: any, b: Base): number[] {
+  const { db } = ctx;
+  const pub = publisherFor(ctx, reqStr(e.publisher_ref, 'publisher_ref', 100));
+  const from = agencyForApp(ctx, reqStr(e.from_agency_ref, 'from_agency_ref', 100));
+  const to = agencyForApp(ctx, reqStr(e.agency_ref, 'agency_ref', 100));
+  if (from.id === to.id) throw bad('Ajans aynı');
+  const since = datetime(e.since, 'since');
+  const rows = db.all(
+    `SELECT * FROM wallet_transactions WHERE type IN ('gift_receive','call_earning') AND publisher_id = ? AND agency_id = ? AND occurred_at >= ?
+        AND COALESCE(json_extract(meta, '$.no_commission'), 0) <> 1 ORDER BY id`,
+    pub.id,
+    from.id,
+    since,
+  );
+  // The move itself (0 units, under the agency she went back to): its key answers a resend, even when nothing moved.
+  const ids: number[] = [
+    insertWallet(db, b, { key: `${b.key}:move`, type: 'agency_move', publisher_id: pub.id, agency_id: to.id, unit: setting(db, 'coin_unit'), units: 0, value_minor: 0n, value_currency: null, meta: { from_agency_id: from.id, since } }),
+  ];
+  for (const orig of rows) {
+    const n = coinsLeft(db, orig);
+    if (n <= 0) continue;
+    ids.push(takeCommissionBack(db, b, `${b.key}:r${orig.id}`, orig, n, 'agency_move'));
+    const id = insertWallet(db, b, {
+      key: `${b.key}:m${orig.id}`,
+      type: 'commission_move',
+      publisher_id: orig.publisher_id,
+      agency_id: to.id,
+      unit: orig.unit,
+      units: 0,
+      item_ref: orig.item_ref,
+      event_ref: orig.event_ref,
+      value_currency: orig.value_currency,
+      value_minor: 0n,
+      meta: { original_id: orig.id, original_type: orig.type, coins: n, from_agency_id: from.id },
+    });
+    moveCommissions(db, orig as any, db.get('SELECT * FROM wallet_transactions WHERE id = ?', id) as any, to.id, BigInt(n));
+    ids.push(id);
+  }
+  return ids;
 }
 
 function call(ctx: Ctx, e: any, b: Base): number[] {
@@ -569,7 +625,7 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
     const { db } = ctx;
     if (type === 'publisher') return { key, status: 'created', ids: db.tx(() => publisherEvent(ctx, e)) };
     const table = ['purchase', 'refund', 'chargeback', 'payout'].includes(type) ? 'financial_transactions' : 'wallet_transactions';
-    const probeKey = { gift: `${key}:send`, call: `${key}:charge`, game: `${key}:entry` }[type as string] ?? key;
+    const probeKey = { gift: `${key}:send`, call: `${key}:charge`, game: `${key}:entry`, agency_move: `${key}:move` }[type as string] ?? key;
     if (type !== 'usage') {
       const dup = existing(db, table, probeKey, hash);
       if (dup) return { key, status: 'duplicate', ids: [dup.id] };
@@ -591,6 +647,8 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
           return giftReversal(ctx, e, b);
         case 'commission_reversal':
           return commissionReversal(ctx, e, b);
+        case 'agency_move':
+          return agencyMove(ctx, e, b);
         case 'payout':
           return payout(ctx, e, b);
         case 'call':
@@ -617,11 +675,11 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
 
 /**
  * Keys the app's feed (its finance-sync.mjs) makes: `ledger-<id>`, `purchase-<id>`, `refund-…`, `withdrawal-<id>`,
- * `agency-payout-<id>`, `vip-…`, `usage-…`, and any key with ':' (the app's derived keys and the panel's own
+ * `agency-payout-<id>`, `agency-reclaim-<id>`, `vip-…`, `usage-…`, and any key with ':' (the app's derived keys and the panel's own
  * `reverse:<key>`). A key staff take first by hand or by CSV would make the app's real event a conflict, refused for
  * good, with the staff figure in the books instead (the same hole as a pre-used server ref in the app).
  */
-const APP_KEY = /^(ledger|purchase|refund|withdrawal|agency-payout|vip|usage)-|:/i;
+const APP_KEY = /^(ledger|purchase|refund|withdrawal|agency-payout|agency-reclaim|vip|usage)-|:/i;
 
 /** The integration connection the app's feed sends with (bootstrap.ts makes it; codes are unique). */
 export const APP_INTEGRATION = 'similarclub';
@@ -702,6 +760,7 @@ export function reverseTransaction(ctx: Ctx, kind: 'financial' | 'wallet', id: n
   // A late refund's agency/BD take-back holds no allocations of its own (they sit on the gift as 'reversal'), so a
   // mirror row would restore nothing while looking done.
   if (kind === 'wallet' && t.type === 'commission_reversal') throw conflict('Komisyon geri alma kaydı ters çevrilemez; gerekirse hakedişe düzeltme kaydı girin.');
+  if (kind === 'wallet' && (t.type === 'commission_move' || t.type === 'agency_move')) throw conflict('Ajans taşıma kaydı ters çevrilemez; gerekirse hakedişe düzeltme kaydı girin.');
   if (kind === 'wallet' && t.type === 'publisher_earning' && Number(t.units) < 0) throw conflict('Bu, uygulamanın geri aldığı kazanç; ters çevrilemez. Gerekirse hakedişe düzeltme kaydı girin.');
   const now = ctx.now().toISOString();
   const b: Base = { key: `reverse:${t.idempotency_key}`, occurred_at: now, booked_on: bookingDate(db, now), source: 'manual', source_ref: null, hash: '', created_by: actorId(ctx) };

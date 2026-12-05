@@ -67,12 +67,14 @@ const COMMISSIONABLE = `COALESCE(json_extract(meta, '$.no_commission'), 0) <> 1
 /**
  * The agency/BD side of late refunds (commission_reversal rows, 0 units and 0 value): the coins whose commission the app
  * took back, and their value at the gift's own unit value, by currency. Booked on the reversal's day, like a reversal.
+ * With `kind` 'commission_move': the coins an agency move (ledger.ts agencyMove) brought in to the agency the publisher
+ * went back to (its take-out of the other agency is a commission_reversal).
  */
-function commissionReversals(db: Db, type: PartyType, id: number, start: string, end: string) {
+function commissionReversals(db: Db, type: PartyType, id: number, start: string, end: string, kind: 'commission_reversal' | 'commission_move' = 'commission_reversal') {
   const rows = db.all(
     `SELECT o.value_currency AS currency, o.value_minor AS value, o.units AS units, json_extract(c.meta, '$.coins') AS coins
        FROM wallet_transactions c JOIN wallet_transactions o ON o.id = json_extract(c.meta, '$.original_id')
-      WHERE c.type = 'commission_reversal' AND COALESCE(json_extract(o.meta, '$.no_commission'), 0) <> 1
+      WHERE c.type = '${kind}' AND COALESCE(json_extract(o.meta, '$.no_commission'), 0) <> 1
         AND c.${earningScope(type)} AND c.booked_on BETWEEN ? AND ?`,
     id,
     start,
@@ -101,7 +103,8 @@ export function earningsValue(db: Db, type: PartyType, id: number, start: string
     cur,
     end,
   );
-  return commissionable ? gross - sumConverted(db, commissionReversals(db, type, id, start, end).value, cur, end) : gross;
+  if (!commissionable) return gross;
+  return gross - sumConverted(db, commissionReversals(db, type, id, start, end).value, cur, end) + sumConverted(db, commissionReversals(db, type, id, start, end, 'commission_move').value, cur, end);
 }
 
 /**
@@ -123,7 +126,8 @@ export function periodVariables(db: Db, type: PartyType, id: number, start: stri
   const v: Record<string, Dec> = { commission_total: fromMinor(commission, c.decimals), eligible_revenue: fromMinor(revenue, c.decimals) };
   const n = (sql: string, ...p: any[]) => dec(db.value<number>(sql, ...p) ?? 0);
   if (type === 'agency' || type === 'bd') {
-    v.active_publishers = n(`SELECT COUNT(DISTINCT publisher_id) FROM wallet_transactions WHERE type IN ${EARNING_TYPES} AND ${COMMISSIONABLE} AND ${earningScope(type)} AND booked_on BETWEEN ? AND ?`, id, start, end);
+    // A publisher whose earnings an agency move brought in (commission_move) counts for the agency she went back to.
+    v.active_publishers = n(`SELECT COUNT(DISTINCT publisher_id) FROM wallet_transactions WHERE (type IN ${EARNING_TYPES} OR type = 'commission_move') AND ${COMMISSIONABLE} AND ${earningScope(type)} AND booked_on BETWEEN ? AND ?`, id, start, end);
   }
   if (type === 'agency') {
     v.publisher_count = n("SELECT COUNT(*) FROM publishers WHERE agency_id = ? AND status = 'active'", id);
@@ -138,7 +142,17 @@ export function periodVariables(db: Db, type: PartyType, id: number, start: stri
         end,
       ) ?? 0,
     );
-    v.gift_coins = dec(gifts - back);
+    // Gifts an agency move brought in (commission_move rows under this agency).
+    const moved = Number(
+      db.value<number>(
+        `SELECT COALESCE(SUM(json_extract(c.meta, '$.coins')), 0) FROM wallet_transactions c JOIN wallet_transactions o ON o.id = json_extract(c.meta, '$.original_id')
+          WHERE c.type = 'commission_move' AND o.type = 'gift_receive' AND c.agency_id = ? AND c.booked_on BETWEEN ? AND ?`,
+        id,
+        start,
+        end,
+      ) ?? 0,
+    );
+    v.gift_coins = dec(gifts - back + moved);
   }
   if (type === 'bd') {
     v.agency_count = n("SELECT COUNT(*) FROM agencies WHERE bd_id = ? AND status = 'active'", id);

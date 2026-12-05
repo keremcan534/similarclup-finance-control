@@ -542,6 +542,24 @@ export function reverseCommissions(db: Db, kind: 'financial' | 'wallet', origina
   });
 }
 
+/**
+ * The agency and BD shares the rules give agency `agencyId` on `portion` coins of earning `orig`, booked on `moveTx` (a
+ * commission_move row, ledger.ts agencyMove): the earning computed as if it had been that agency's, the publisher's
+ * own share left out (she keeps hers on the earning).
+ */
+export function moveCommissions(db: Db, orig: Tx, moveTx: Tx, agencyId: number, portion: bigint) {
+  const whole = BigInt(orig.units);
+  if (whole <= 0n || portion <= 0n) return;
+  const res = calculate(db, 'wallet', { ...orig, agency_id: agencyId });
+  // A rule that can't compute refuses the whole move (nothing booked): the app sends it again once the rule is fixed.
+  if (res.issues.length) throw bad(`Ajans taşıma hesaplanamadı: ${res.issues.map((i) => i.message).join('; ')}`);
+  for (const a of res.allocations.filter((x) => AGENCY_SIDE.includes(x.beneficiary_type))) {
+    const amount = divRound(a.amount_minor * portion, whole, 'half_even');
+    if (amount === 0n) continue;
+    insertAllocation(db, 'wallet', moveTx.id, { ...a, base_minor: divRound(a.base_minor * portion, whole), amount_minor: amount, trace: { ...a.trace, moved_from: orig.id, portion: portion.toString(), whole: whole.toString() } }, 'original', null, moveTx.booked_on);
+  }
+}
+
 /** Re-runs calculation for transactions that have open issues (after the rule or rate was fixed). */
 export function retryIssues(ctx: Ctx): { retried: number; resolved: number } {
   const { db } = ctx;

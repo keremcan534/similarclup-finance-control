@@ -35,7 +35,7 @@ Content-Type: application/json
  {"type":"usage","idempotency_key":"agora-2026-10-01","provider_code":"AGORA","service":"voice_minutes","period":"2026-10","quantity":"125000"},
  {"type":"publisher","external_id":"u100","name":"Deniz","agency_code":"AG1"}
 ]}</pre>
-        <p>Olay türleri: purchase, refund, chargeback, gift, gift_reversal, commission_reversal, call, game, bonus_grant, promotion, coin_spend, usage, publisher, payout, publisher_bonus. Yanıt her olay için <code>created</code>, <code>duplicate</code> veya <code>error</code> döner; hatalı olaylar diğerlerini durdurmaz.</p>
+        <p>Olay türleri: purchase, refund, chargeback, gift, gift_reversal, commission_reversal, agency_move, call, game, bonus_grant, promotion, coin_spend, usage, publisher, payout, publisher_bonus. Yanıt her olay için <code>created</code>, <code>duplicate</code> veya <code>error</code> döner; hatalı olaylar diğerlerini durdurmaz.</p>
       </${Card}>
       <${Card} title="İçe aktarma geçmişi">
         <${Table} dense columns=${[
