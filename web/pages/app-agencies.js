@@ -226,6 +226,33 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
     });
     if (v) done('Oda ajansa bağlandı')(await act(() => post('/api/app/agency/room', { agencyId: a.id, roomNo: v.roomNo.trim() })));
   };
+  // Oda oluştur (owners, 5 Dec 2026): a new room for the agency, linked at once; the person needs no Cömertlik level.
+  const createRoom = async () => {
+    const v = await ask('Ajansa oda oluştur', {
+      text: `Yeni oda açılır ve hemen bu ajansa bağlanır. Oda, ajansın yöneticisinin${a.owner ? ` (${a.owner})` : ''} olur; başkasının olacaksa ID’sini yazın. Cömertlik seviyesi şartı aranmaz. Kişinin zaten açık odası varsa “Oda bağla” ile onu bağlayın.`,
+      fields: [
+        { name: 'title', label: 'Oda adı', type: 'text', wide: true, def: a.name.slice(0, 40) },
+        { name: 'ownerNo', label: 'Oda sahibinin ID’si (boş: ajans yöneticisi)', type: 'text', wide: true, def: '' },
+      ],
+      ok: 'Oluştur',
+    });
+    if (v) done('Oda oluşturuldu ve ajansa bağlandı')(await act(() => post('/api/app/agency/room/create', { agencyId: a.id, title: v.title.trim(), ...(v.ownerNo?.trim() ? { ownerNo: v.ownerNo.trim() } : {}) })));
+  };
+  // Aile oluştur (owners, 5 Dec 2026): a free family for the agency's person, the same as Aileler › Aile oluştur.
+  const createFamily = async () => {
+    const v = await ask('Ajans için aile oluştur', {
+      text: `Aile ücretsiz kurulur. Kurucu ailenin reisi olur: boş bırakılırsa ajansın yöneticisi${a.owner ? ` (${a.owner})` : ''}. Zaten bir ailede olan kişi için kurulamaz. Aile adı 2–24 karakter; açık ailelerde tekrar etmez.`,
+      fields: [
+        { name: 'name', label: 'Aile adı (2–24)', type: 'text', required: true, wide: true, def: a.name.slice(0, 24) },
+        { name: 'founder', label: 'Kurucunun ID’si (boş: ajans yöneticisi)', type: 'text', wide: true, def: a.ownerNo ?? '' },
+      ],
+      ok: 'Aileyi kur',
+    });
+    if (!v) return;
+    const no = (v.founder ?? '').trim() || a.ownerNo;
+    if (!no) return showError(new Error('Kurucunun ID’sini yazın'));
+    done('Aile kuruldu')(await act(async () => post('/api/app/families/create', { name: v.name.trim(), founder: await accountOf(no) })));
+  };
   const bdReport = useApi(bd === 'open' && a.bd ? `/api/app/agency/bd-report?bd=${encodeURIComponent(a.bd)}` : null);
   return html`<${Modal} title=${a.name} wide onClose=${onClose}>
     ${prompt}
@@ -245,9 +272,12 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
       ]} rows=${split.shares} />
       <p class="muted">Toplam ${pct(split.totalRate)} · havuz ${dia(split.pool)} elmas · platforma kalan ${dia(split.platformKeeps)} elmas</p>
     </${Card}>`}
-    <${Card} title="Ajansın odası" actions=${can('app.agencies') && (a.status === 'approved' || a.status === 'suspended') && html`<div class="row gap">${a.room && html`<${Button} kind="ghost" onClick=${() => room(true)}>Ayır</${Button}>`}<${Button} onClick=${() => room(false)}>${a.room ? 'Değiştir' : 'Oda bağla'}</${Button}></div>`}>
+    <${Card} title="Ajansın odası" actions=${can('app.agencies') && (a.status === 'approved' || a.status === 'suspended') && html`<div class="row gap">${a.room && html`<${Button} kind="ghost" onClick=${() => room(true)}>Ayır</${Button}>`}<${Button} onClick=${() => room(false)}>${a.room ? 'Değiştir' : 'Oda bağla'}</${Button}>${!a.room && html`<${Button} kind="primary" onClick=${createRoom}>Oda oluştur</${Button}>`}</div>`}>
       <p>${a.room ? html`<strong>${a.room.title}</strong> <span class="muted num">· Oda ID ${a.room.no ?? '—'}</span>` : html`<span class="muted">Bağlı oda yok. Odalar’da ajansın adı, sahibinin ya da yayıncılarının odalarında görünür.</span>`}</p>
     </${Card}>
+    ${can('app.agencies') && (a.status === 'approved' || a.status === 'suspended') && html`<${Card} title="Aile" actions=${html`<${Button} kind="primary" onClick=${createFamily}>Aile oluştur</${Button}>`}>
+      <p class="muted">Ajans için ücretsiz aile kurar; kurucu (boşsa ajansın yöneticisi) ailenin reisi olur. Aile, Aileler sayfasında yönetilir.</p>
+    </${Card}>`}
     ${a.bd && html`<${Card} title="BD" actions=${bd !== 'open' && html`<${Button} onClick=${() => setBd('open')}>BD raporunu göster</${Button}>`}>
       <p>${a.bdName ?? 'BD'}${a.bdNo ? html` <span class="muted num">· ID ${a.bdNo}</span>` : ''}</p>
       ${bd === 'open' && html`<${Loading} state=${bdReport}>${(r) => html`
