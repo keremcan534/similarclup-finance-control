@@ -2,7 +2,8 @@
 // counts every open room every minute (cix server/api/room-rank.mjs): this page shows each room's score and its six
 // parts, recounts now, and pins a room (by its owner's 12-digit ID) to a place at the top of the list, for good or until
 // a time. The numbers behind the score are Odalar ve oyunlar › Sıralama kuralları (a card per criterion); this page sums
-// them up on top ("Puan nasıl hesaplanır").
+// them up on top ("Puan nasıl hesaplanır"). Oda açma izni (5 Dec 2026): a person, by ID, may open a room without the
+// Cömertlik level (the app's rooms.mjs mayOpenRoom), e.g. the management's support room.
 import { Button, Card, Loading, Modal, Page, Table, ID_HINT, act, dateTimeTr, html, num, post, toast, useApi, useApp, useState } from '../lib.js';
 
 const PARTS = [
@@ -29,6 +30,7 @@ export function AppRoomRank() {
   const editable = can('app.settings');
   const data = useApi('/api/app/room-rank');
   const [pin, setPin] = useState(null);
+  const [allow, setAllow] = useState(false);
   const [busy, setBusy] = useState(false);
   const recompute = async () => {
     setBusy(true);
@@ -39,6 +41,11 @@ export function AppRoomRank() {
   const unpin = async (p) => {
     if (!confirm(`${p.owner.name} odasının sabitlemesi kaldırılsın mı?`)) return;
     if (await act(() => post('/api/app/room-rank/unpin', { owner: p.owner.id }), 'Sabitleme kaldırıldı')) data.reload();
+  };
+
+  const disallow = async (g) => {
+    if (!confirm(`${g.user.name} kişisinin oda açma izni geri alınsın mı? Açık odası kapanmaz.`)) return;
+    if (await act(() => post('/api/app/room-rank/disallow', { user: g.user.id }), 'İzin geri alındı')) data.reload();
   };
 
   return html`<${Page}
@@ -78,6 +85,21 @@ export function AppRoomRank() {
         />
       </${Card}>
 
+      <${Card} title="Oda açma izni" actions=${editable && html`<${Button} onClick=${() => setAllow(true)}>+ İzin ver</${Button}>`}>
+        <p class="muted" style="margin-top:0">Bu kişiler Cömertlik seviyesi sorulmadan kendi odasını açar (ör. destek odası).</p>
+        <${Table}
+          rows=${d.openGrants ?? []}
+          empty="İzin verilen kimse yok"
+          columns=${[
+            { key: 'user', label: 'Kişi', render: (g) => who(g.user) },
+            { key: 'room', label: 'Oda', render: (g) => (g.room ? html`<span class="badge ok">Açık</span>` : html`<span class="badge">Açmadı</span>`) },
+            { key: 'note', label: 'Not', render: (g) => g.note || html`<span class="muted">—</span>` },
+            { key: 'by', label: 'Veren', render: (g) => html`${g.by} <small class="muted">${dateTimeTr(g.createdAt)}</small>` },
+            ...(editable ? [{ key: 'act', label: '', render: (g) => html`<${Button} kind="danger" onClick=${() => disallow(g)}>Geri al</${Button}>` }] : []),
+          ]}
+        />
+      </${Card}>
+
       <${Card} title="Odaların puanı" actions=${html`<small class="muted">${d.computedAt ? `Son hesap: ${dateTimeTr(d.computedAt)}` : 'Henüz hesaplanmadı'}</small>`}>
         <p class="muted" style="margin-top:0">
           Konuşma ve yazılı sohbeti telefonlar dakikada bir bildirir; sunucu yalnız o anda odada olanlardan sayar.
@@ -101,6 +123,7 @@ export function AppRoomRank() {
         />
       </${Card}>
     `}</${Loading}>
+    ${allow && html`<${AllowForm} onClose=${() => setAllow(false)} onDone=${() => (setAllow(false), data.reload())} />`}
     ${pin && html`<${PinForm} initial=${pin} onClose=${() => setPin(null)} onDone=${() => (setPin(null), data.reload())} />`}
   </${Page}>`;
 }
@@ -153,5 +176,28 @@ function PinForm({ initial, onClose, onDone }) {
     <label class="field"><span>Not (isteğe bağlı)</span><input value=${f.note} maxLength="200" onInput=${set('note')} placeholder="Ör. hafta sonu kampanyası" /></label>
     <p class="muted">Aynı oda sahibi için yeniden kaydetmek sırayı, bitişi ve notu değiştirir. Aynı sıradaki iki sabitlemeden önce kaydedilen üstte durur.</p>
     <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" disabled=${busy || !String(f.owner).trim()} onClick=${save}>${busy ? 'Kaydediliyor…' : 'Sabitle'}</${Button}></div>
+  </${Modal}>`;
+}
+
+function AllowForm({ onClose, onDone }) {
+  const [f, setF] = useState({ user: '', note: '' });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const save = async (e) => {
+    e?.preventDefault?.();
+    setBusy(true);
+    const r = await act(() => post('/api/app/room-rank/allow', { user: String(f.user).trim(), note: f.note.trim() }));
+    setBusy(false);
+    if (r) {
+      toast(`${r.grant.user.name} artık oda açabilir`);
+      onDone();
+    }
+  };
+  return html`<${Modal} title="Oda açma izni ver" onClose=${onClose}>
+    <form onSubmit=${save}>
+      <label class="field"><span>Kişinin ID'si</span><input id="f_user" value=${f.user} onInput=${set('user')} placeholder="1005 7925 9012" title=${ID_HINT} /></label>
+      <label class="field"><span>Not (isteğe bağlı)</span><input id="f_note" value=${f.note} maxLength="200" onInput=${set('note')} placeholder="Ör. destek odası" /></label>
+      <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" type="submit" disabled=${busy || !String(f.user).trim()}>${busy ? 'Kaydediliyor…' : 'İzin ver'}</${Button}></div>
+    </form>
   </${Modal}>`;
 }

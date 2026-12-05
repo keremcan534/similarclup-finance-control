@@ -34,7 +34,7 @@ export const TOPICS = [
     group('Destek', [page('app-support', 'Destek talepleri', 'Kullanıcıların açtığı talepler ve yanıtları.'), set('destek')]),
   ]),
   topic('rooms', 'Topluluk', '🎙️', 'Odalar ve oyunlar', 'Oda sıralaması, oda kuralları, etkinlik ve oyunlar.', [
-    group('Oda sıralaması', [page('app-room-rank', 'Sıralama tablosu', 'Odaların puanı ve en üste sabitlenen odalar.'), set('siralama')]),
+    group('Oda sıralaması', [page('app-room-rank', 'Sıralama tablosu', 'Odaların puanı, en üste sabitlenen odalar ve oda açma izni.'), set('siralama')]),
     group('Odalar', [set('odalar'), set('oda-seviye'), page('app-rocket', 'Oda roketi', 'Hediyeyle dolan roketin seviyeleri ve ödülleri.')]),
     group('Etkinlikler', [page('app-events', 'Etkinlikler', 'Oda sahiplerinin etkinlik başvuruları.'), set('etkinlik')]),
     group('Dans Pisti', [page('app-dance', 'Dans Pisti', 'Pistin şarkıları.'), set('dans')]),
