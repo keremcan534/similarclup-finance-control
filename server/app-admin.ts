@@ -312,6 +312,9 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/agency/tier', 'app.agencies'],
   ['POST', '/api/admin/agency/parent', 'app.agencies'],
   ['POST', '/api/admin/agency/assign', 'app.agencies'],
+  // Yayıncıyı eski ajansına geri al: moves commissions, so the ledger's permission; its list for either.
+  ['POST', '/api/admin/agency/reclaim', 'app.agency_ledger'],
+  ['GET', '/api/admin/agency/reclaims', ['app.agencies', 'app.agency_ledger']],
   ['GET', '/api/admin/agency/performance', 'app.agencies'],
   ['POST', '/api/admin/agency/performance/run', 'app.agencies'],
   ['GET', '/api/admin/agency/transfers', 'app.agencies'],

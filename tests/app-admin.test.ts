@@ -537,6 +537,7 @@ test('Ajans merkezi: finans yöneticisi evet, operasyon yöneticisi ve salt okun
     '/api/app/agency/audit?type=agency&result=ok',
     '/api/app/agency/report?from=2026-10-01T00%3A00%3A00%2B03%3A00&to=2026-11-01T00%3A00%3A00%2B03%3A00',
     '/api/app/agency/bd-report?bd=b1',
+    '/api/app/agency/reclaims',
   ];
   for (const p of reads) {
     const r = await call('GET', p, undefined, fin);
@@ -587,6 +588,7 @@ test('Ajans merkezi: finans yöneticisi evet, operasyon yöneticisi ve salt okun
     ['/api/app/agency/commissions/run', {}],
     ['/api/app/agency/income', { streamer: 'u1', type: 'bonus', diamonds: 5000, ref: 'fc-test-income-1' }],
     ['/api/app/agency/commissions/reverse', { commissionId: 12, reason: 'Hatalı gelir' }],
+    ['/api/app/agency/reclaim', { streamer: 'u1', agencyId: 'a1', since: '2026-12-01T00:00:00+03:00', reason: 'Kanıtlı çoklu hesap', ref: 'fc-test-reclaim-1' }],
     ['/api/app/agency/adjust', { agencyId: 'a1', amount: -250.5, reason: 'Fazla ödeme', ref: 'fc-test-adjust-1' }],
     ['/api/app/agency/periods/close', { period: '2026-10' }],
     ['/api/app/agency/settings', { key: 'pool_cap', value: 0.4, reason: 'Aynı kalsın' }],

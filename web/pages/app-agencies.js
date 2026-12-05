@@ -34,6 +34,12 @@ const nextDay = (d) => new Date(Date.parse(`${d}T00:00:00+03:00`) + 864e5).toISO
 // One ref per money action, the same again on a retry after a lost answer, so the app books it once (intent-ref.js).
 const incomeRef = intentRef('fc-');
 const adjustRef = intentRef('fc-');
+const reclaimRef = intentRef('fc-');
+/** This week's Monday in Türkiye (the app's week), as a date field's value. */
+const weekMonday = () => {
+  const t = new Date(Date.now() + 3 * 3600e3);
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() - ((t.getUTCDay() + 6) % 7))).toISOString().slice(0, 10);
+};
 const short = (id) => (id ? `${String(id).slice(0, 8)}…` : '—');
 const json = (v) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
@@ -195,6 +201,25 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
     });
     if (v) done(link ? 'Yayıncı bu ajansa bağlandı' : 'Yayıncı ajansından çıktı')(await act(async () => post('/api/app/agency/assign', { streamer: await accountOf(v.streamer), ...(link ? { agencyId: a.id } : {}), reason: v.reason })));
   };
+  // Yayıncıyı geri al (owners, 5 Dec 2026): a streamer who joined another agency with another account, proven by the
+  // agencies, comes back as of a day with what she earned since (the app's agency-admin.mjs reclaim).
+  const reclaim = async () => {
+    const v = await ask('Yayıncıyı bu ajansa geri al', {
+      text: 'Başka bir hesapla yeni ajansa geçtiği kanıtlanan yayıncı, seçilen günden geçerli olarak bu ajansa döner. O günden beri yeni ajansın ondan aldığı komisyon (asistan ve BD payıyla) geri alınır, bu ajansa kendi oranıyla yazılır. Yayıncının kendi elması değişmez. En fazla 31 gün geriye gidilir; iki ajansa da bildirim gider.',
+      fields: [
+        { name: 'streamer', label: 'Yayıncının ID’si', type: 'text', required: true, wide: true, hint: ID_HINT },
+        { name: 'since', label: 'Hangi günden beri', type: 'date', required: true, def: weekMonday() },
+        { name: 'reason', label: 'Kanıt ve gerekçe (iki ajansa bildirilir, 3–300)', type: 'textarea', required: true, wide: true },
+      ],
+      ok: 'Geri al',
+    });
+    if (!v) return;
+    const r = await act(async () => {
+      const streamer = await accountOf(v.streamer);
+      return post('/api/app/agency/reclaim', { streamer, agencyId: a.id, since: dayStart(v.since), reason: v.reason, ref: reclaimRef.for({ streamer, agencyId: a.id, since: v.since }) });
+    });
+    if (r) (reclaimRef.done(), toast(`Yayıncı geri alındı: ${num(r.moved)} gelir, ${dia(r.toAmount)} elmas komisyon bu ajansa yazıldı`), onChanged());
+  };
   const transition = async () => {
     const v = await ask('Geçiş komisyonu', {
       text: 'Bağımsızlaşan bu ajansın eski üst ajansı, belirlenen süre boyunca matrahtan bu oranda pay almaya devam eder.',
@@ -295,6 +320,7 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
       ${live && html`<${Button} kind="danger" onClick=${() => status('closed')}>Kapat</${Button}>`}
       ${a.status === 'approved' && html`<${Button} onClick=${parent}>Üst ajansı değiştir</${Button}>`}
       ${live && html`<${Button} onClick=${() => assign(true)}>Yayıncı bağla</${Button}>`}
+      ${a.status === 'approved' && can('app.agency_ledger') && html`<${Button} onClick=${reclaim}>Yayıncıyı geri al</${Button}>`}
       <${Button} kind="ghost" onClick=${() => assign(false)}>Yayıncıyı ajanstan çıkar</${Button}>
       ${!a.parentId && live && html`<${Button} kind="ghost" onClick=${transition}>Geçiş komisyonu</${Button}>`}
     </div>`}
@@ -631,6 +657,7 @@ const RETIRED = new Set(['pool_cap', 'top_rate', 'tiers', 'performance', 'weight
 
 function Ledger({ settings }) {
   const tree = useApi('/api/app/agency/tree');
+  const reclaims = useApi('/api/app/agency/reclaims');
   const [edit, setEdit] = useState(null);
   const agencies = (tree.data?.nodes ?? []).filter((a) => a.status !== 'pending' && a.status !== 'draft');
   const run = async () => {
@@ -707,6 +734,17 @@ function Ledger({ settings }) {
         />`}</${Loading}>
       </${Card}>
     </div>
+    <${Card} title="Eski ajansına geri alınan yayıncılar">
+      <${Loading} state=${reclaims}>${(d) => html`<${Table} dense empty="Kayıt yok. Ajanslar › ajans › Yayıncıyı geri al ile yapılır." columns=${[
+        { key: 'at', label: 'Zaman', render: (x) => dateTimeTr(x.at) },
+        { key: 'streamer', label: 'Yayıncı', render: (x) => html`${x.streamerName}<br /><small class="muted num">ID ${x.streamerNo ?? '—'}</small>` },
+        { key: 'from', label: 'Ajans', render: (x) => html`${x.fromName} → <strong>${x.toName}</strong>` },
+        { key: 'since', label: 'Başlangıç', render: (x) => dateTr(x.since) },
+        { key: 'moved', label: 'Taşınan gelir', align: 'right', render: (x) => `${num(x.moved)} · ${dia(x.diamonds)} elmas` },
+        { key: 'amount', label: 'Komisyon (geri alınan → yazılan)', align: 'right', render: (x) => `${dia(x.fromAmount)} → ${dia(x.toAmount)}` },
+        { key: 'reason', label: 'Gerekçe' },
+      ]} rows=${d.reclaims} />`}</${Loading}>
+    </${Card}>
     <${Card} title="Ağ kuralları">
       <${Loading} state=${settings}>${(d) => html`
         <${Table} dense columns=${[
