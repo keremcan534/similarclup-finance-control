@@ -315,6 +315,12 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Yayıncıyı eski ajansına geri al: moves commissions, so the ledger's permission; its list for either.
   ['POST', '/api/admin/agency/reclaim', 'app.agency_ledger'],
   ['GET', '/api/admin/agency/reclaims', ['app.agencies', 'app.agency_ledger']],
+  // Ajans cezaları (owners, 5 Dec 2026): fines in diamonds, their kinds, and cancelling one.
+  ['POST', '/api/admin/agency/penalty', 'app.agency_ledger'],
+  ['POST', '/api/admin/agency/penalty/cancel', 'app.agency_ledger'],
+  ['POST', '/api/admin/agency/penalty-types', 'app.agency_ledger'],
+  ['GET', '/api/admin/agency/penalties', ['app.agencies', 'app.agency_ledger']],
+  ['GET', '/api/admin/agency/penalty-types', ['app.agencies', 'app.agency_ledger']],
   ['GET', '/api/admin/agency/performance', 'app.agencies'],
   ['POST', '/api/admin/agency/performance/run', 'app.agencies'],
   ['GET', '/api/admin/agency/transfers', 'app.agencies'],

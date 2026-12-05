@@ -4,7 +4,7 @@
 // parent, a streamer's agency, transition commission, a new agency), Başvurular, Transferler, Performans, Rapor,
 // Simülasyon, Denetim and, with its own permission, the commission ledger and the network's rules. Staff roles and
 // permissions, BD assignment, operations score, violations, appeals and the background jobs stay in the app.
-import { Badge, Button, Card, DateRange, Form, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, dateTr, html, monthStart, num, post, showError, toast, today, useApi, useApp, useEffect, usePrompt, useState } from '../lib.js';
+import { Badge, Button, Card, DateRange, Form, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, dateTr, get, html, monthStart, num, post, showError, toast, today, useApi, useApp, useEffect, usePrompt, useState } from '../lib.js';
 import { Chips } from './app-finance.js';
 import { intentRef } from '../intent-ref.js';
 import { levelPendingText, platformFigures } from '../agency-money.js';
@@ -35,11 +35,14 @@ const nextDay = (d) => new Date(Date.parse(`${d}T00:00:00+03:00`) + 864e5).toISO
 const incomeRef = intentRef('fc-');
 const adjustRef = intentRef('fc-');
 const reclaimRef = intentRef('fc-');
+const penaltyRef = intentRef('fc-');
 /** This week's Monday in Türkiye (the app's week), as a date field's value. */
 const weekMonday = () => {
   const t = new Date(Date.now() + 3 * 3600e3);
   return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() - ((t.getUTCDay() + 6) % 7))).toISOString().slice(0, 10);
 };
+/** The kinds of fine (Defter ve kurallar › Ceza türleri). */
+const fetchTypes = async () => (await get('/api/app/agency/penalty-types')).types ?? [];
 const short = (id) => (id ? `${String(id).slice(0, 8)}…` : '—');
 const json = (v) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
@@ -220,6 +223,31 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
     });
     if (r) (reclaimRef.done(), toast(`Yayıncı geri alındı: ${num(r.moved)} gelir, ${dia(r.toAmount)} elmas komisyon bu ajansa yazıldı`), onChanged());
   };
+  // Ajans cezaları (owners, 5 Dec 2026): a fine in diamonds, counted at once (the app's agency-admin.mjs penalty).
+  const penalty = async () => {
+    const types = await act(() => fetchTypes());
+    const open = (types ?? []).filter((t) => t.active);
+    if (!open.length) return types && showError(new Error('Açık ceza türü yok: Defter ve kurallar › Ceza türleri'));
+    const v = await ask('Ceza kes', {
+      text: 'Ceza ajansın bakiyesinden hemen düşer; bakiye eksiye düşerse ajans, kazancı borcu kapatana kadar para çekemez. Ajansa bildirilir.',
+      fields: [
+        { name: 'typeId', label: 'Ceza türü', type: 'select', required: true, def: String(open[0].id), options: open.map((t) => [String(t.id), t.diamonds ? `${t.name} (${dia(t.diamonds)} elmas)` : t.name]) },
+        { name: 'diamonds', label: 'Elmas (boş: türün tutarı)', type: 'number' },
+        { name: 'reason', label: 'Kanıt ve gerekçe (ajansa bildirilir, 3–300)', type: 'textarea', required: true, wide: true },
+      ],
+      ok: 'Ceza kes',
+    });
+    if (!v) return;
+    const t = open.find((x) => String(x.id) === String(v.typeId));
+    const diamonds = String(v.diamonds ?? '').trim() ? Number(v.diamonds) : t.diamonds;
+    if (!Number.isSafeInteger(diamonds) || diamonds < 1) return showError(new Error('Bu türün hazır tutarı yok: cezayı elmas olarak yazın'));
+    if (!confirm(`${a.name} ajansına ${dia(diamonds)} elmas ceza kesilecek.`)) return;
+    const r = await act(() => post('/api/app/agency/penalty', { agencyId: a.id, typeId: t.id, diamonds, reason: v.reason, ref: penaltyRef.for({ agencyId: a.id, typeId: t.id, diamonds }) }));
+    if (!r) return;
+    penaltyRef.done();
+    toast(`Ceza kesildi. Ajansın bakiyesi ${dia(r.balance)} elmas${r.openPayout ? '; açık ödeme talebinden düşmez, bir sonrakinden düşer' : ''}`);
+    onChanged();
+  };
   const transition = async () => {
     const v = await ask('Geçiş komisyonu', {
       text: 'Bağımsızlaşan bu ajansın eski üst ajansı, belirlenen süre boyunca matrahtan bu oranda pay almaya devam eder.',
@@ -321,6 +349,7 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
       ${a.status === 'approved' && html`<${Button} onClick=${parent}>Üst ajansı değiştir</${Button}>`}
       ${live && html`<${Button} onClick=${() => assign(true)}>Yayıncı bağla</${Button}>`}
       ${a.status === 'approved' && can('app.agency_ledger') && html`<${Button} onClick=${reclaim}>Yayıncıyı geri al</${Button}>`}
+      ${a.status !== 'closed' && can('app.agency_ledger') && html`<${Button} kind="danger" onClick=${penalty}>Ceza kes</${Button}>`}
       <${Button} kind="ghost" onClick=${() => assign(false)}>Yayıncıyı ajanstan çıkar</${Button}>
       ${!a.parentId && live && html`<${Button} kind="ghost" onClick=${transition}>Geçiş komisyonu</${Button}>`}
     </div>`}
@@ -658,7 +687,33 @@ const RETIRED = new Set(['pool_cap', 'top_rate', 'tiers', 'performance', 'weight
 function Ledger({ settings }) {
   const tree = useApi('/api/app/agency/tree');
   const reclaims = useApi('/api/app/agency/reclaims');
+  const types = useApi('/api/app/agency/penalty-types');
+  const penalties = useApi('/api/app/agency/penalties');
+  const [ask, prompt] = usePrompt();
   const [edit, setEdit] = useState(null);
+  // Ceza türleri: name, default diamonds (0: typed each time), violation points, on/off.
+  const editType = async (t) => {
+    const v = await ask(t ? 'Ceza türünü değiştir' : 'Yeni ceza türü', {
+      fields: [
+        { name: 'name', label: 'Ad', type: 'text', required: true, wide: true, def: t?.name ?? '' },
+        { name: 'diamonds', label: 'Hazır tutar, elmas (0: her seferinde yazılır)', type: 'number', required: true, def: String(t?.diamonds ?? 0) },
+        { name: 'points', label: 'İhlal puanı (0–100, güvenilirlikten düşer)', type: 'number', required: true, def: String(t?.points ?? 0) },
+        { name: 'active', label: 'Durum', type: 'select', required: true, def: t && !t.active ? 'off' : 'on', options: [['on', 'Açık'], ['off', 'Kapalı']] },
+      ],
+      ok: 'Kaydet',
+    });
+    if (!v) return;
+    const body = { ...(t ? { id: t.id, sort: t.sort } : { sort: (types.data?.types ?? []).length + 1 }), name: v.name.trim(), diamonds: Number(v.diamonds), points: Number(v.points), active: v.active === 'on' };
+    if (await act(() => post('/api/app/agency/penalty-types', body))) (toast('Ceza türü kaydedildi'), types.reload());
+  };
+  const cancelPenalty = async (p) => {
+    const v = await ask('Cezayı iptal et', {
+      text: `${p.agencyName}: ${dia(p.diamonds)} elmas bakiyesine geri yazılır, ihlal puanı sayılmaz. Ajansa bildirilir.`,
+      fields: [{ name: 'reason', label: 'Gerekçe (ajansa bildirilir, 3–300)', type: 'textarea', required: true, wide: true }],
+      ok: 'İptal et',
+    });
+    if (v && (await act(() => post('/api/app/agency/penalty/cancel', { id: p.id, reason: v.reason })))) (toast('Ceza iptal edildi'), penalties.reload());
+  };
   const agencies = (tree.data?.nodes ?? []).filter((a) => a.status !== 'pending' && a.status !== 'draft');
   const run = async () => {
     const r = await act(() => post('/api/app/agency/commissions/run', {}));
@@ -666,6 +721,7 @@ function Ledger({ settings }) {
   };
   const s = settings.data?.values;
   return html`<div style="margin-top:12px">
+    ${prompt}
     <p class="note warn">Bu bölümdeki kayıtlar ajansların bakiyesini ve komisyon kurallarını değiştirir; her biri gerekçesiyle ajansın denetim kaydına ve bildirimlerine geçer. Geçmiş kazançlar hiçbir ayar değişikliğiyle değişmez.</p>
     <div class="grid cols2">
       <${Card} title="Komisyon hesabı" actions=${html`<${Button} onClick=${run}>Bekleyenleri hesapla</${Button}>`}>
@@ -744,6 +800,25 @@ function Ledger({ settings }) {
         { key: 'amount', label: 'Komisyon (geri alınan → yazılan)', align: 'right', render: (x) => `${dia(x.fromAmount)} → ${dia(x.toAmount)}` },
         { key: 'reason', label: 'Gerekçe' },
       ]} rows=${d.reclaims} />`}</${Loading}>
+    </${Card}>
+    <${Card} title="Ceza türleri" actions=${html`<${Button} onClick=${() => editType(null)}>Yeni tür</${Button}>`}>
+      <${Loading} state=${types}>${(d) => html`<${Table} dense empty="Tür yok" columns=${[
+        { key: 'name', label: 'Tür', render: (t) => html`${t.name}${t.active ? '' : html` <${Badge} s="passive" label="Kapalı" />`}` },
+        { key: 'diamonds', label: 'Hazır tutar', align: 'right', render: (t) => (t.diamonds ? `${dia(t.diamonds)} elmas` : 'Her seferinde yazılır') },
+        { key: 'points', label: 'İhlal puanı', align: 'right', render: (t) => num(t.points) },
+        { key: 'x', label: '', render: (t) => html`<${Button} kind="ghost" onClick=${() => editType(t)}>Değiştir</${Button}>` },
+      ]} rows=${d.types} />`}</${Loading}>
+    </${Card}>
+    <${Card} title="Kesilen cezalar">
+      <${Loading} state=${penalties}>${(d) => html`<${Table} dense empty="Ceza yok. Ajanslar › ajans › Ceza kes ile kesilir." columns=${[
+        { key: 'at', label: 'Zaman', render: (x) => dateTimeTr(x.at) },
+        { key: 'agency', label: 'Ajans', render: (x) => html`${x.agencyName}<br /><small class="muted num">${x.agencyCode ?? ''}</small>` },
+        { key: 'type', label: 'Tür', render: (x) => x.typeName },
+        { key: 'diamonds', label: 'Elmas', align: 'right', render: (x) => dia(x.diamonds) },
+        { key: 'reason', label: 'Gerekçe', render: (x) => html`${x.reason}<br /><small class="muted">${x.by ?? ''}</small>` },
+        { key: 'state', label: 'Durum', render: (x) => (x.cancelledAt ? html`<${Badge} s="cancelled" label="İptal edildi" /><br /><small class="muted">${x.cancelReason}</small>` : html`<${Badge} s="active" label="Geçerli" />`) },
+        { key: 'act', label: '', render: (x) => !x.cancelledAt && html`<${Button} kind="ghost" onClick=${() => cancelPenalty(x)}>İptal et</${Button}>` },
+      ]} rows=${d.penalties} />`}</${Loading}>
     </${Card}>
     <${Card} title="Ağ kuralları">
       <${Loading} state=${settings}>${(d) => html`
