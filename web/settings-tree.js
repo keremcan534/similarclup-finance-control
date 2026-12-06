@@ -103,7 +103,7 @@ export const SECTIONS = [
   ]),
   // ---- Aile ve ilişki
   section('aile', 'family', 'Aile kuralları', 'Aile kurma, katılma, ayrılma, sohbet ve temalar.', [
-    part('Kurma', [crit('Aile kurma', { main: 'family_found_price|Ücret|jeton' }, ['family_found_min_level|En düşük seviye|seviye', 'family_found_min_days|En az hesap yaşı|gün']), crit('Aile sahibinin hakları', {}, ['family_cashout_members|Çekim hakkı için en az üye|üye', 'family_owner_streamer_ends|Yayıncılık hakkının bitişi'])]),
+    part('Kurma', [crit('Aile kurma', { main: 'family_found_price|Ücret|jeton' }, ['family_found_min_level|En düşük Cömertlik seviyesi|seviye', 'family_found_min_days|En az hesap yaşı|gün']), crit('Aile sahibinin hakları', {}, ['family_cashout_members|Çekim hakkı için en az üye|üye', 'family_owner_streamer_ends|Yayıncılık hakkının bitişi'])]),
     part('Katılma ve ayrılma', [crit('Ayrılınca bekleme', { main: 'family_rejoin_hours|Herkes|saat' }, ['family_rejoin_days|Yayıncı|gün']), crit('Başvuru ve davet', {}, ['family_requests_max|Bir kişinin bekleyen başvurusu|başvuru', 'family_link_days|Davet bağlantısının ömrü|gün'])]),
     part('Yönetim', [crit('Reislik devri', { main: 'family_transfer_hours|Cevap süresi|saat' }), crit('Aileyi dağıtma', { main: 'family_disband_hours|Vazgeçme süresi|saat' })]),
     part('Aile sohbeti', [crit('Aile sohbeti', {}, ['family_pins_max|Sabit mesaj|mesaj', 'family_voice_seconds|Sesli mesaj en uzun|saniye', 'family_mute_max_hours|Susturma en uzun|saat'])]),
