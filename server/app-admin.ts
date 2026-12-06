@@ -164,6 +164,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/verify/decide', 'app.verify'],
   ['POST', '/api/admin/verify/reset', 'app.verify'],
   ['GET', '/api/admin/users', 'app.users'],
+  // Doğum günleri (the app's birthday.mjs): who was celebrated on a day; the switch and message are live settings.
+  ['GET', '/api/admin/birthdays', 'app.users'],
   // An account by the ID on the person's profile in the app (their own number): every page's account fields
   ['GET', '/api/admin/lookup', ['app.users', 'app.refunds', 'app.notices', 'app.agencies', 'app.agency_ledger', 'app.agency_staff', 'app.sanctions', 'app.sanctions_full', 'app.economy', 'app.jeton', 'app.jeton_load', 'app.ranks']],
   ['POST', '/api/admin/users/delete', 'app.users'],
