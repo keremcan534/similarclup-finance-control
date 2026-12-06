@@ -28,6 +28,91 @@ export function lengthDefault(meta, type) {
   const want = type === 'account_ban' || type === 'device_ban' ? 1440 : 60;
   return String(presets.find((m) => m >= want) ?? presets[0]);
 }
+/** The app's longest length (sanctions.mjs MAX_MINUTES, 10 years); a form's own length ("Özel süre") stays within it. */
+export const MAX_MINUTES = 5_256_000;
+const UNIT = { minute: 1, hour: 60, day: 1440 };
+/** The form fields for a length: the presets, "Süresiz" and "Özel süre" (a number and a unit) when picked. */
+export function lengthFields(meta, type) {
+  const options = lengthOptions(meta, type);
+  return [
+    { name: 'minutes', label: 'Süre', type: 'select', required: true, options: [...options.slice(0, -1), ['custom', 'Özel süre…'], options[options.length - 1]], def: lengthDefault(meta, type) },
+    { name: 'customAmount', label: 'Kaç', type: 'number', required: true, show: (x) => x.minutes === 'custom' },
+    { name: 'customUnit', label: 'Birim', type: 'select', required: true, options: [['minute', 'Dakika'], ['hour', 'Saat'], ['day', 'Gün']], def: 'day', show: (x) => x.minutes === 'custom' },
+  ];
+}
+/**
+ * The minutes a length form gives: null for "Süresiz", the preset, or the own length in minutes. Throws a sentence
+ * for an own length that is not a whole number from 1 minute to 10 years (the app's limit).
+ */
+export function minutesFromForm(v) {
+  if (v.minutes === '') return null;
+  if (v.minutes !== 'custom') return Number(v.minutes);
+  const n = Number(v.customAmount);
+  const m = n * (UNIT[v.customUnit] ?? 1440);
+  if (!Number.isInteger(n) || n < 1 || m > MAX_MINUTES) throw new Error('Özel süre 1 dakika ile 10 yıl arası bir tam sayı olmalı');
+  return m;
+}
+
+/**
+ * Applying a sanction to a person, as the Kişi tab's "Yaptırım uygula" and Kullanıcı ara's "Yaptırım ver" do: kind,
+ * category, length (a preset, "Özel süre" or "Süresiz"), reason, evidence. `devices` is the person's known devices or a
+ * function that fetches them (a device ban covers all of them). Resolves with the app's answer, or null.
+ */
+export async function applySanctionFlow(ask, meta, person, devices) {
+  const types = meta.types.filter((t) => GLOBAL(t.type));
+  const first = await ask(`${person.name}: yaptırım`, {
+    text: 'Önce türü seç. Kademe kuralını seçersen tür ve süre, kişinin bu kategorideki geçmişine göre uygulamada belirlenir.',
+    fields: [
+      { name: 'type', label: 'Tür', type: 'select', required: true, options: types.map((t) => [t.type, t.label]), def: types[0]?.type },
+      { name: 'reason', label: 'Kategori', type: 'select', required: true, options: meta.reasons.map((r) => [r.code, r.title]), def: meta.reasons[0]?.code },
+      { name: 'usePolicy', label: 'Kademe kuralına göre', type: 'checkbox' },
+    ],
+    ok: 'Devam',
+  });
+  if (!first) return null;
+  const known = first.type === 'device_ban' ? (typeof devices === 'function' ? await act(devices) : devices) : [];
+  if (!known) return null;
+  const v = await ask(`${person.name}: ${types.find((t) => t.type === first.type)?.label ?? first.type}`, {
+    text: `${first.type === 'device_ban' ? `Kişinin bilinen ${known.length} cihazının hepsine uygulanır. ` : 'Gerekçe kişiye gösterilir; iç not yalnız yetkililere. '}Süre bitince yaptırım kendiliğinden kalkar. Kanıt ekle (ekran görüntüsü bağlantısı, mesaj, not): kanıtsız yaptırım Süper yönetici onaylayana kadar başlamaz; Süper yönetici kanıtsız da verebilir.`,
+    fields: [
+      ...(first.usePolicy ? [] : lengthFields(meta, first.type)),
+      { name: 'description', label: 'Kişiye gösterilecek gerekçe', type: 'text', wide: true },
+      { name: 'note', label: 'İç not', type: 'textarea', wide: true },
+      { name: 'evidenceKind', label: 'Kanıt türü', type: 'select', options: [['screenshot', 'Ekran görüntüsü'], ['link', 'Bağlantı'], ['message', 'Mesaj metni'], ['note', 'Not']], def: 'screenshot' },
+      { name: 'evidenceFile', label: 'Ekran görüntüsü (Göz at)', type: 'file', accept: SHOT_ACCEPT, upload: shotUpload, wide: true, show: (x) => x.evidenceKind === 'screenshot' },
+      { name: 'evidence', label: 'Kanıt', type: 'textarea', wide: true, show: (x) => x.evidenceKind !== 'screenshot' },
+      ...(first.type === 'mute_global_text' ? [{ name: 'includeDm', label: 'Özel mesajlar da kapansın', type: 'checkbox' }] : []),
+      ...(first.type === 'mute_global_voice' ? [{ name: 'includeCalls', label: 'Aramalar da kapansın', type: 'checkbox' }] : []),
+    ],
+    ok: 'Uygula',
+  });
+  if (!v) return null;
+  let minutes;
+  try {
+    minutes = first.usePolicy ? undefined : minutesFromForm(v);
+  } catch (e) {
+    toast(e.message, 'error');
+    return null;
+  }
+  const ev = evidenceOf(v.evidenceKind, v.evidenceFile, v.evidence);
+  const body = {
+    user: person.id,
+    type: first.type,
+    reason: first.reason,
+    ...(first.usePolicy ? { usePolicy: true } : { minutes }),
+    description: v.description ?? '',
+    note: v.note ?? '',
+    // Güncelleme 8: without evidence it waits for a Süper yönetici (the app's sanctions.mjs).
+    ...(ev ? { evidence: [ev] } : {}),
+    ...(v.includeDm ? { includeDm: true } : {}),
+    ...(v.includeCalls ? { includeCalls: true } : {}),
+    ...(first.type === 'device_ban' ? { deviceIds: known.map((d) => d.id) } : {}),
+  };
+  const r = await act(() => post('/api/app/sanctions', body));
+  if (r) toast(r.sanctions.some((s) => s.needsSuper) ? 'Kanıt eklenmedi: yaptırım Süper yönetici onayını bekliyor' : r.sanctions.some((s) => s.status === 'pending') ? 'Yaptırım önerildi: başka bir yetkilinin onayını bekliyor' : 'Yaptırım uygulandı');
+  return r;
+}
+
 const STATUS = {
   active: ['bad', 'Etkin'],
   pending: ['warn', 'Onay bekliyor'],
@@ -123,54 +208,12 @@ function Person({ meta, perms }) {
   </div>`;
 }
 
-function Record({ id, meta, perms, onClose }) {
+export function Record({ id, meta, perms, onClose }) {
   const rec = useApi(`/api/app/sanctions/user?id=${encodeURIComponent(id)}`);
   const [ask, prompt] = usePrompt();
   const [showEv, setShowEv] = useState(null);
   const done = (text) => (r) => r && (toast(text), rec.reload());
-  const types = meta.types.filter((t) => GLOBAL(t.type));
-  const apply = async (person, devices) => {
-    const first = await ask(`${person.name}: yaptırım`, {
-      text: 'Önce türü seç. Kademe kuralını seçersen tür ve süre, kişinin bu kategorideki geçmişine göre uygulamada belirlenir.',
-      fields: [
-        { name: 'type', label: 'Tür', type: 'select', required: true, options: types.map((t) => [t.type, t.label]), def: types[0]?.type },
-        { name: 'reason', label: 'Kategori', type: 'select', required: true, options: meta.reasons.map((r) => [r.code, r.title]), def: meta.reasons[0]?.code },
-        { name: 'usePolicy', label: 'Kademe kuralına göre', type: 'checkbox' },
-      ],
-      ok: 'Devam',
-    });
-    if (!first) return;
-    const v = await ask(`${person.name}: ${types.find((t) => t.type === first.type)?.label ?? first.type}`, {
-      text: `${first.type === 'device_ban' ? `Kişinin bilinen ${devices.length} cihazının hepsine uygulanır. ` : 'Gerekçe kişiye gösterilir; iç not yalnız yetkililere. '}Kanıt ekle (ekran görüntüsü bağlantısı, mesaj, not): kanıtsız yaptırım Süper yönetici onaylayana kadar başlamaz; Süper yönetici kanıtsız da verebilir.`,
-      fields: [
-        ...(first.usePolicy ? [] : [{ name: 'minutes', label: 'Süre', type: 'select', options: lengthOptions(meta, first.type), def: lengthDefault(meta, first.type) }]),
-        { name: 'description', label: 'Kişiye gösterilecek gerekçe', type: 'text', wide: true },
-        { name: 'note', label: 'İç not', type: 'textarea', wide: true },
-        { name: 'evidenceKind', label: 'Kanıt türü', type: 'select', options: [['screenshot', 'Ekran görüntüsü'], ['link', 'Bağlantı'], ['message', 'Mesaj metni'], ['note', 'Not']], def: 'screenshot' },
-        { name: 'evidenceFile', label: 'Ekran görüntüsü (Göz at)', type: 'file', accept: SHOT_ACCEPT, upload: shotUpload, wide: true, show: (x) => x.evidenceKind === 'screenshot' },
-        { name: 'evidence', label: 'Kanıt', type: 'textarea', wide: true, show: (x) => x.evidenceKind !== 'screenshot' },
-        ...(first.type === 'mute_global_text' ? [{ name: 'includeDm', label: 'Özel mesajlar da kapansın', type: 'checkbox' }] : []),
-        ...(first.type === 'mute_global_voice' ? [{ name: 'includeCalls', label: 'Aramalar da kapansın', type: 'checkbox' }] : []),
-      ],
-      ok: 'Uygula',
-    });
-    if (!v) return;
-    const body = {
-      user: person.id,
-      type: first.type,
-      reason: first.reason,
-      ...(first.usePolicy ? { usePolicy: true } : { minutes: v.minutes === '' ? null : Number(v.minutes) }),
-      description: v.description ?? '',
-      note: v.note ?? '',
-      // Güncelleme 8: without evidence it waits for a Süper yönetici (the app's sanctions.mjs).
-      ...(evidenceOf(v.evidenceKind, v.evidenceFile, v.evidence) ? { evidence: [evidenceOf(v.evidenceKind, v.evidenceFile, v.evidence)] } : {}),
-      ...(v.includeDm ? { includeDm: true } : {}),
-      ...(v.includeCalls ? { includeCalls: true } : {}),
-      ...(first.type === 'device_ban' ? { deviceIds: devices.map((d) => d.id) } : {}),
-    };
-    const r = await act(() => post('/api/app/sanctions', body));
-    if (r) done(r.sanctions.some((s) => s.needsSuper) ? 'Kanıt eklenmedi: yaptırım Süper yönetici onayını bekliyor' : r.sanctions.some((s) => s.status === 'pending') ? 'Yaptırım önerildi: başka bir yetkilinin onayını bekliyor' : 'Yaptırım uygulandı')(r);
-  };
+  const apply = async (person, devices) => (await applySanctionFlow(ask, meta, person, devices)) && rec.reload();
   const lift = async (s) => {
     const v = await ask('Yaptırımı kaldır', { text: `${s.reason ?? s.reasonCode} · ${lengthText(s.permanent ? null : minutesOf(s))}`, label: 'Kaldırma nedeni' });
     if (v) done('Yaptırım kaldırıldı')(await act(() => post('/api/app/sanctions/lift', { id: s.id, reason: v.reason })));

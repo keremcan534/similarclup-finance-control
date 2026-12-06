@@ -4,8 +4,9 @@
 // listened to and taken off with a reason), Şikâyetler (with a reported room's own pictures, and a reported person's
 // profile marks and voice clip), Destek, Duyurular, Etkinlikler. The full sanction
 // system (evidence, approvals, appeals, staff permissions) is Uygulama › Yaptırımlar (app-sanctions.js).
-import { Badge, Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, html, num, post, showError, toast, useApi, useApp, usePrompt, useState } from '../lib.js';
+import { Badge, Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, get, html, num, post, showError, toast, useApi, useApp, usePrompt, useState } from '../lib.js';
 import { Chips } from './app-finance.js';
+import { Record as SanctionRecord, applySanctionFlow } from './app-sanctions.js';
 
 /** The app's ban lengths (admin-format.ts BAN_OPTIONS); 'Süresiz' is a lifetime ban. */
 const PERMANENT = 3650;
@@ -14,8 +15,16 @@ const BAN_OPTIONS = [
   ['3', '3 gün'],
   ['7', '7 gün'],
   ['30', '30 gün'],
+  ['custom', 'Özel süre…'],
   [String(PERMANENT), 'Süresiz'],
 ];
+/** The days a ban form gives: a preset, or its own number of days ("Özel süre", 1–3649; 3650 is "Süresiz"). */
+const banDaysOf = (v) => {
+  if (v.days !== 'custom') return Number(v.days);
+  const n = Number(v.customDays);
+  if (!Number.isInteger(n) || n < 1 || n >= PERMANENT) throw new Error(`Özel süre 1 ile ${PERMANENT - 1} gün arası bir tam sayı olmalı`);
+  return n;
+};
 const banBody = (days) => (days >= PERMANENT ? { days: PERMANENT, permanent: true } : { days });
 const banText = (days) => (days >= PERMANENT ? 'süresiz' : `${days} gün`);
 /** What a ban is for (the app's sanction_reasons, 014_sanctions.sql). */
@@ -53,16 +62,31 @@ export function AppUsers() {
   const list = useApi(`/api/app/users?${new URLSearchParams({ ...(search ? { q: search } : {}), ...(offset ? { offset: String(offset) } : {}) })}`);
   const [ask, prompt] = usePrompt();
   const after = (text) => (r) => r && (toast(typeof text === 'function' ? text(r) : text), list.reload());
+  // Yaptırımlar (Şikâyet ve destek) from a person's row too: for whoever has that page; the app's meta says what they may give.
+  const sanctionsOn = can('app.sanctions') || can('app.sanctions_full');
+  const smeta = useApi(sanctionsOn ? '/api/app/sanctions/meta' : null);
+  const sperms = new Set(smeta.data?.perms ?? []);
+  const mayApply = !!smeta.data && (sperms.has('sanction.mute') || sperms.has('sanction.ban'));
+  const [record, setRecord] = useState(null);
+  const sanction = (u) => applySanctionFlow(ask, smeta.data, u, async () => (await get(`/api/app/sanctions/user?id=${encodeURIComponent(u.id)}`)).devices ?? []);
   const ban = async (u) => {
     const v = await ask(`${u.name} askıya alınsın`, {
       text: 'Süre bitince hesap kendiliğinden açılır. Askıdaki kişi uygulamayı kullanamaz.',
       fields: [
         { name: 'days', label: 'Süre', type: 'select', options: BAN_OPTIONS, required: true, def: '7' },
+        { name: 'customDays', label: 'Kaç gün', type: 'number', required: true, show: (x) => x.days === 'custom' },
         { name: 'reason', label: 'Neden', type: 'select', options: BAN_REASONS, required: true, def: 'other' },
       ],
       ok: 'Askıya al',
     });
-    if (v) after((r) => `${u.name} ${banText(Number(v.days))} askıya alındı${r.bannedUntil ? ` (${dateTimeTr(r.bannedUntil)} tarihine kadar)` : ''}`)(await act(() => post('/api/app/ban', { user: u.id, ...banBody(Number(v.days)), reason: v.reason })));
+    if (!v) return;
+    let days;
+    try {
+      days = banDaysOf(v);
+    } catch (e) {
+      return toast(e.message, 'error');
+    }
+    after((r) => `${u.name} ${banText(days)} askıya alındı${r.bannedUntil ? ` (${dateTimeTr(r.bannedUntil)} tarihine kadar)` : ''}`)(await act(() => post('/api/app/ban', { user: u.id, ...banBody(days), reason: v.reason })));
   };
   const unban = async (u) => confirm(`${u.name} askıdaysa askısı kaldırılır ve hemen yeniden giriş yapabilir.`) && after('Askı kaldırıldı')(await act(() => post('/api/app/ban', { user: u.id, days: null })));
   const level = async (u) => {
@@ -119,6 +143,8 @@ export function AppUsers() {
               can('app.users') &&
               html`<span class="row gap wrap">
                 ${!STAFF(u.role) && html`<${Button} kind="danger" onClick=${() => ban(u)}>Askıya al</${Button}>
+                ${mayApply && html`<${Button} kind="danger" onClick=${() => sanction(u)}>Yaptırım ver</${Button}>`}
+                ${smeta.data && html`<${Button} onClick=${() => setRecord(u.id)}>Yaptırım kaydı</${Button}>`}
                 <${Button} onClick=${() => unban(u)}>Askıyı kaldır</${Button}>
                 <${Button} onClick=${() => level(u)}>Oda seviyesi</${Button}>`}
                 <${Button} onClick=${() => setMarks(u)}>Profil izleri</${Button}>
@@ -135,6 +161,7 @@ export function AppUsers() {
         ${offset > 0 && html`<${Button} onClick=${() => setOffset(Math.max(0, offset - 50))}>Önceki</${Button}>`}
         ${x.next !== null && html`<${Button} onClick=${() => setOffset(x.next)}>Sonraki</${Button}>`}
       </div>`}</${Loading}>
+    ${record && smeta.data && html`<${SanctionRecord} id=${record} meta=${smeta.data} perms=${sperms} onClose=${() => setRecord(null)} />`}
     ${marks && html`<${ProfileMarks} user=${marks} onClose=${() => setMarks(null)} />`}
     ${voice && html`<${ProfileVoice} user=${voice} onClose=${() => setVoice(null)} />`}
     ${privateAlbum && html`<${PrivateAlbum} user=${privateAlbum} onClose=${() => setPrivateAlbum(null)} />`}
@@ -299,10 +326,20 @@ export function AppComplaints() {
   const ban = async (r) => {
     const v = await ask(`${targetName(r)} askıya alınsın`, {
       text: 'Süre bitince hesap kendiliğinden açılır. Şikâyet de işlem yapıldı olarak kapanır; neden şikâyetin konusundan gelir.',
-      fields: [{ name: 'days', label: 'Süre', type: 'select', options: BAN_OPTIONS, required: true, def: '7' }],
+      fields: [
+        { name: 'days', label: 'Süre', type: 'select', options: BAN_OPTIONS, required: true, def: '7' },
+        { name: 'customDays', label: 'Kaç gün', type: 'number', required: true, show: (x) => x.days === 'custom' },
+      ],
       ok: 'Askıya al',
     });
-    if (v) handle(r, { status: 'actioned', ...(Number(v.days) >= PERMANENT ? { permanent: true } : { banDays: Number(v.days) }) }, `${targetName(r)} ${banText(Number(v.days))} askıya alındı`);
+    if (!v) return;
+    let days;
+    try {
+      days = banDaysOf(v);
+    } catch (e) {
+      return toast(e.message, 'error');
+    }
+    handle(r, { status: 'actioned', ...(days >= PERMANENT ? { permanent: true } : { banDays: days }) }, `${targetName(r)} ${banText(days)} askıya alındı`);
   };
   const unban = async (r) =>
     confirm(`${targetName(r)} ${r.target.bannedForever ? 'için ömür boyu ban da kaldırılır ve ' : ''}hemen yeniden giriş yapabilir.`) &&
