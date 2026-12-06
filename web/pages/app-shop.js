@@ -143,15 +143,34 @@ function PlateStage({ src, plate, name, onPlate, limits }) {
   const [moving, setMoving] = useState(false);
   const [loop, setLoop] = useState(edit);
   const [muted, setMuted] = useState(edit);
-  // The video's time, every frame while the stage is up: it times the name and moves the bar.
+  const nameEl = useRef(null);
+  const now = useRef({});
+  // How the name looks at a moment, as the phone shows it; in the editor, standing still or moving it, faint rather
+  // than gone.
+  const look = (time, still, held) => {
+    const a = src ? shownAt(plate, time) : 1;
+    const real = !edit || (!still && !held);
+    const motion = real && plate.anim === 'zoom' ? `scale(${0.5 + 0.5 * a})` : real && plate.anim === 'rise' ? `translateY(${(1 - a) * px}px)` : '';
+    return { a, opacity: real ? a : Math.max(a, 0.35), transform: `translate(-50%, -50%) ${motion}` };
+  };
+  now.current = { look, moving };
+  // The video's time, every frame while the stage is up. The name's fade and motion are written straight onto it each
+  // frame; the page itself redraws only when the bar's tenth of a second or the play state changes (until Dec 2026 the
+  // whole stage was redrawn every frame, which stuttered with the video).
   useEffect(() => {
     let raf = 0;
     const tick = () => {
       const v = vid.current;
       if (v) {
-        setT(v.currentTime);
+        setT(Math.round(v.currentTime * 10) / 10);
         setPaused(v.paused);
         if (Number.isFinite(v.duration)) setDur(v.duration);
+        const el = nameEl.current;
+        if (el) {
+          const l = now.current.look(v.currentTime, v.paused, now.current.moving);
+          el.style.opacity = String(l.opacity);
+          el.style.transform = l.transform;
+        }
       }
       raf = requestAnimationFrame(tick);
     };
@@ -212,11 +231,7 @@ function PlateStage({ src, plate, name, onPlate, limits }) {
     onPlate({ x: round3(clamp(plate.x + k[0] * step, 0, 1)), y: round3(clamp(plate.y + k[1] * step, 0, 1)) });
   };
 
-  // As the phone shows it at this moment; in the editor, standing still or moving it, faint rather than gone.
-  const a = src ? shownAt(plate, t) : 1;
-  const real = !edit || (!paused && !moving);
-  const opacity = real ? a : Math.max(a, 0.35);
-  const motion = real && plate.anim === 'zoom' ? `scale(${0.5 + 0.5 * a})` : real && plate.anim === 'rise' ? `translateY(${(1 - a) * px}px)` : '';
+  const { a, opacity, transform } = look(t, paused, moving);
   const band = plate.back ? `background:${withAlpha(plate.back.color, plate.back.alpha)};padding:0.25em 0.5em;border-radius:999px;line-height:1;` : '';
   return html`<div class="plate-side">
     <div
@@ -241,8 +256,9 @@ function PlateStage({ src, plate, name, onPlate, limits }) {
           ${edit && html`<i class="plate-handle" title="Plakayı genişlet, yazıyı büyüt" onPointerDown=${grab('size')}></i>`}
         </div>
         <div
+          ref=${nameEl}
           class="plate-name"
-          style=${`left:${plate.x * 100}%;top:${plate.y * 100}%;max-width:${plate.w * 100}%;font-size:${px}px;color:${plate.color};font-weight:${plate.bold ? 800 : 500};letter-spacing:${plate.spacing * px}px;text-shadow:${plateShadow(plate, px)};opacity:${opacity};transform:translate(-50%, -50%) ${motion};${band}`}
+          style=${`left:${plate.x * 100}%;top:${plate.y * 100}%;max-width:${plate.w * 100}%;font-size:${px}px;color:${plate.color};font-weight:${plate.bold ? 800 : 500};letter-spacing:${plate.spacing * px}px;text-shadow:${plateShadow(plate, px)};opacity:${opacity};transform:${transform};${band}`}
         >${text}</div>`}
     </div>
     ${src &&
