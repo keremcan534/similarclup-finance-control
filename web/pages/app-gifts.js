@@ -261,6 +261,11 @@ export function AppGifts({ query }) {
  * A stacked video (colour on top, alpha below) drawn transparent over a stage, as the phones draw it. `loop` plays it
  * again and again, `muted` starts it without sound, and `onVideo` hands the caller the video to play, pause, seek and
  * time (null when it goes).
+ *
+ * Drawn on the graphics card (WebGL), with the phone's own formula (AlphaVideoRenderer.kt in the app: colour from the
+ * top half, alpha from the luma of the bottom half, premultiplied), once per new video frame. Until Dec 2026 every frame
+ * went through the processor pixel by pixel (getImageData), which stuttered on any machine; that way is kept only for a
+ * browser without WebGL.
  */
 export function Stage({ src, onEnd, loop = false, muted = false, onVideo }) {
   const canvas = useRef(null);
@@ -275,29 +280,25 @@ export function Stage({ src, onEnd, loop = false, muted = false, onVideo }) {
     video.current = v;
     onVideo?.(v);
     const c = canvas.current;
-    const g = c.getContext('2d', { willReadFrequently: true });
-    const off = document.createElement('canvas');
-    const og = off.getContext('2d', { willReadFrequently: true });
+    const paint = glPainter(c) ?? cpuPainter(c);
+    let stop = false;
     let raf = 0;
+    let vfc = 0;
+    let shown = -1;
     const draw = () => {
-      if (v.readyState >= 2 && v.videoWidth) {
-        const w = v.videoWidth;
-        const h = Math.floor(v.videoHeight / 2);
-        if (c.width !== w || c.height !== h) {
-          c.width = w;
-          c.height = h;
-          off.width = w;
-          off.height = h * 2;
-        }
-        og.drawImage(v, 0, 0);
-        const top = og.getImageData(0, 0, w, h);
-        const mask = og.getImageData(0, h, w, h).data;
-        const px = top.data;
-        for (let i = 0; i < px.length; i += 4) px[i + 3] = mask[i];
-        g.putImageData(top, 0, 0);
+      if (stop) return;
+      // A new frame only: the same picture is not drawn again while the video stands still.
+      if (v.readyState >= 2 && v.videoWidth && (v.currentTime !== shown || c.width !== v.videoWidth)) {
+        shown = v.currentTime;
+        paint(v);
       }
-      raf = requestAnimationFrame(draw);
+      if (v.requestVideoFrameCallback) vfc = v.requestVideoFrameCallback(draw);
+      else raf = requestAnimationFrame(draw);
     };
+    // A seek while paused brings a frame the frame callback may not announce.
+    const seeked = () => v.readyState >= 2 && v.videoWidth && ((shown = v.currentTime), paint(v));
+    v.addEventListener('seeked', seeked);
+    v.addEventListener('loadeddata', seeked);
     v.addEventListener('ended', () => onEnd?.());
     // Sound first; a browser that refuses to start a sounding video starts it muted.
     v.play().catch(() => {
@@ -305,14 +306,19 @@ export function Stage({ src, onEnd, loop = false, muted = false, onVideo }) {
       setBlocked(true);
       v.play().catch(() => {});
     });
-    raf = requestAnimationFrame(draw);
+    draw();
     return () => {
+      stop = true;
       onVideo?.(null);
       video.current = null;
       cancelAnimationFrame(raf);
+      if (vfc && v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(vfc);
+      v.removeEventListener('seeked', seeked);
+      v.removeEventListener('loadeddata', seeked);
       v.pause();
       v.removeAttribute('src');
       v.load();
+      paint.release?.();
     };
   }, [src]);
   useEffect(() => {
@@ -322,6 +328,113 @@ export function Stage({ src, onEnd, loop = false, muted = false, onVideo }) {
     if (video.current) video.current.muted = muted;
   }, [muted]);
   return html`<div class="alpha-stage"><canvas ref=${canvas} class="alpha-video"></canvas>${blocked && !muted && html`<small class="muted">Tarayıcı sesi kapattı</small>`}</div>`;
+}
+
+/** Sizes the canvas to the visible picture (half the encoded height); true when it changed. */
+const fit = (c, v) => {
+  const w = v.videoWidth;
+  const h = Math.floor(v.videoHeight / 2);
+  if (c.width === w && c.height === h) return false;
+  c.width = w;
+  c.height = h;
+  return true;
+};
+
+/** The graphics card's way: one quad, the video as a texture, the phone's shader. Null when there is no WebGL. */
+function glPainter(c) {
+  const gl = c.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false, preserveDrawingBuffer: false });
+  if (!gl) return null;
+  const shader = (type, text) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, text);
+    gl.compileShader(s);
+    return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+  };
+  const vs = shader(gl.VERTEX_SHADER, `attribute vec2 aPos;
+varying vec2 vColor;
+varying vec2 vAlpha;
+void main() {
+  vec2 t = vec2((aPos.x + 1.0) * 0.5, (1.0 - aPos.y) * 0.25);
+  vColor = t;
+  vAlpha = t + vec2(0.0, 0.5);
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`);
+  const fs = shader(gl.FRAGMENT_SHADER, `precision mediump float;
+uniform sampler2D uTexture;
+varying vec2 vColor;
+varying vec2 vAlpha;
+void main() {
+  vec3 rgb = texture2D(uTexture, vColor).rgb;
+  float a = clamp(dot(texture2D(uTexture, vAlpha).rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+  gl_FragColor = vec4(rgb * a, a);
+}`);
+  if (!vs || !fs) return null;
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.uniform1i(gl.getUniformLocation(prog, 'uTexture'), 0);
+  gl.clearColor(0, 0, 0, 0);
+  let broken = false;
+  const paint = (v) => {
+    if (broken) return;
+    fit(c, v);
+    gl.viewport(0, 0, c.width, c.height);
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
+    } catch {
+      // A video the page may not read (another address without permission): the processor's way cannot read it
+      // either, so nothing is lost by stopping here; say it once in the console.
+      broken = true;
+      console.warn('Önizleme: video okunamadı');
+      return;
+    }
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+  paint.release = () => {
+    gl.deleteTexture(tex);
+    gl.deleteBuffer(buf);
+    gl.deleteProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+  };
+  return paint;
+}
+
+/** The processor's way, for a browser without WebGL: the picture's alpha set pixel by pixel from the mask's luma. */
+function cpuPainter(c) {
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const off = document.createElement('canvas');
+  const og = off.getContext('2d', { willReadFrequently: true });
+  return (v) => {
+    if (fit(c, v)) {
+      off.width = c.width;
+      off.height = c.height * 2;
+    }
+    const w = c.width;
+    const h = c.height;
+    og.drawImage(v, 0, 0);
+    const top = og.getImageData(0, 0, w, h);
+    const mask = og.getImageData(0, h, w, h).data;
+    const px = top.data;
+    for (let i = 0; i < px.length; i += 4) px[i + 3] = Math.min(255, Math.round(0.2126 * mask[i] + 0.7152 * mask[i + 1] + 0.0722 * mask[i + 2]));
+    g.putImageData(top, 0, 0);
+  };
 }
 
 /** The file name at the end of a link, for the line under the field. */
