@@ -558,7 +558,7 @@ function Report() {
         ${platformFigures(d.totals).map((x) => html`<${Kpi} label=${x.label} value=${`${dia(x.diamonds)} elmas`} sub=${[x.usd !== null && usd(x.usd), x.sub].filter(Boolean).join(' · ')} />`)}
         <${Kpi} label="İşlem / yayıncı" value=${`${num(d.totals.events)} / ${num(d.totals.streamers)}`} />
         ${d.activity && html`<${Kpi} label="Dönemde" value=${`${num(d.activity.newAgencies)} yeni ajans`} sub=${`${num(d.activity.newStreamers)} yeni yayıncı · ${num(d.activity.transfers)} transfer`} />
-        <${Kpi} label="Ödenen ajans ödemesi" value=${`${dia(d.activity.paid)} elmas`} sub=${`açık ${dia(d.activity.openPayouts)} elmas`} />`}
+        <${Kpi} label="Ödenen ajans ödemesi" value=${`${dia(d.activity.paid)} elmas`} sub=${`açık ${dia(d.activity.openPayouts)} elmas${d.activity.bankPaid ? ` · Jeton Noktası'na aktarılan ${dia(d.activity.bankPaid)} elmas` : ''}`} />`}
       </div>
       <${Card} title="Üst ajanslar"><${Table} dense empty="Bu dönemde komisyon yok" columns=${[
         { key: 'name', label: 'Ajans' },
