@@ -114,6 +114,7 @@ button.nav-g.here { cursor: default; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; vertical-align: top; }
 td.wrap-cell { white-space: normal; }
+td .rule-value { display: block; white-space: normal; word-break: break-word; max-width: 640px; }
 th { background: var(--surface-2); font-weight: 600; color: var(--muted); font-size: 12px; position: sticky; top: 0; }
 tr:last-child td { border-bottom: 0; }
 tr.click { cursor: pointer; }

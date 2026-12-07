@@ -63,8 +63,10 @@ export const TOPICS = [
     group('Duyuru', [page('app-notices', 'Duyurular', 'Ekip mesajı ve bildirim gönderin.'), set('duyuru')]),
     group('Afiş', [page('app-banners', 'Banner Yönetimi', 'Odalar sayfasının kayan görselleri.'), page('app-intro', 'Açılış Ekranı', 'Uygulama açılırken görünen tam ekran afiş.')]),
   ]),
-  topic('agency', 'Para', '🏢', 'Ajans ve yayıncı', 'Ajanslar, ödemeleri ve yayıncı bonusu.', [
+  topic('agency', 'Para', '🏢', 'Ajans ve yayıncı', 'Ajanslar, BD’ler, ödemeleri ve yayıncı bonusu.', [
     group('Ajanslar', [page('app-agencies', 'Ajans merkezi', 'Başvurular, oranlar, transferler ve yayıncı cezaları.'), page('app-agency-levels', 'Ajans seviyeleri', 'Her ajansın haftası ve seviyesi.'), page('app-agency-staff', 'Ajans personeli', 'Personel, puanlar ve ihlaller.'), page('app-assistant-disputes', 'Asistan itirazları', 'Asistanların itirazları ve kararlar.')]),
+    // Owners, 7 Dec 2026: everything about BDs sits with the agencies (BD atama: Ajans personeli; BD komisyonu: Ajans merkezi › Ağ kuralları).
+    group('BD', [page('bds', 'BD hesapları', 'BD’ler, getirdikleri ajanslar ve payları.')]),
     group('Ajans ödemeleri', [page('app-payouts', 'Ajans ödemeleri', 'Ajansların komisyon ödeme talepleri.')]),
     group('Yayıncı bonusu', [page('app-host-bonus', 'Haftalık bonus', 'Haftalar, ödenen bonuslar ve baremler.'), set('yayinci-bonusu')]),
   ]),
@@ -76,7 +78,7 @@ export const TOPICS = [
   topic('books', 'Para', '📒', 'Muhasebe', 'Raporlar, kayıtlar, hesaplar ve giderler.', [
     group('Raporlar', [page('reports', 'Raporlar', 'Gelir, gider ve kâr raporları.'), page('cash', 'Nakit ve bütçe', 'Kasadaki para ve bütçeler.'), page('simulation', 'Büyüme simülasyonu', 'Büyürsek ne olur hesabı.')]),
     group('Kayıtlar', [page('ledger', 'İşlem defteri', 'Her para hareketinin kaydı.'), page('statements', 'Hakedişler', 'Dönem dönem hakediş ve ödemeler.'), page('rules', 'Komisyon kuralları', 'Komisyon oranları ve geçerlilikleri.')]),
-    group('Hesaplar', [page('agencies', 'Ajans hesapları', 'Finans tarafındaki ajans kayıtları.'), page('bds', 'BD hesapları', 'Finans tarafındaki BD kayıtları.'), page('publishers', 'Yayıncı hesapları', 'Finans tarafındaki yayıncı kayıtları.'), page('channels', 'Ödeme kanalları', 'Google, Apple ve öteki kanalların kesintileri.')]),
+    group('Hesaplar', [page('agencies', 'Ajans hesapları', 'Finans tarafındaki ajans kayıtları.'), page('publishers', 'Yayıncı hesapları', 'Finans tarafındaki yayıncı kayıtları.'), page('channels', 'Ödeme kanalları', 'Google, Apple ve öteki kanalların kesintileri.')]),
     group('Giderler', [page('expenses', 'Genel giderler', 'Elle girilen giderler.'), page('costs', 'Sunucu ve servisler', 'Sunucu ve servis faturaları.'), page('catalog', 'Oyun, hediye, PK maliyeti', 'Oyun, hediye ve PK’nın bize maliyeti.')]),
   ]),
   topic('sys', 'Yönetim', '⚙️', 'Sistem', 'Panel hesapları, sunucu ve acil durum.', [
