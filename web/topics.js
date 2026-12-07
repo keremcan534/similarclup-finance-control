@@ -54,7 +54,7 @@ export const TOPICS = [
     group('Hediyeler', [page('app-gifts', 'Hediyeler', 'Hediye ekleyin, fiyatını ve görselini değiştirin.'), set('global'), set('ucretsiz'), set('canta')]),
     group('Emojiler', [page('app-emojis', 'Emojiler', 'Çıkartma ve Sahne paketleri, ücretleri.')]),
     group('Mağaza', [page('app-shop', 'Mağaza ürünleri', 'Çerçeve, giriş efekti, oda arka planı ve öteki ürünler.'), set('carsi'), set('gizli')]),
-    group('Takvim', [page('app-calendar', 'Takvim ve Özel Günler', 'Burç sezonları ve özel günler; bağlı ürünler yalnız döneminde satılır.')]),
+    group('Sezonluk', [page('app-season', 'Sezonluk', 'Burç ve özel gün hediyeleri, çerçeveleri ve balonları; fiyat ve durum.'), page('app-calendar', 'Takvim ve Özel Günler', 'Burç sezonları ve özel günler; bağlı ürünler yalnız döneminde satılır.')]),
   ]),
   topic('level', 'İçerik', '⭐', 'Seviye ve VIP', 'Seviyeler, ayrıcalıklar ve ödüller.', [
     group('Seviye ve rütbe', [page('app-levels', 'Seviyeler ve VIP', 'Her seviyenin puanı ve hakları.'), page('app-ranks', 'Rütbe ayrıcalıkları', 'Hangi kademe neyi yapabilir.'), page('app-level-rewards', 'Seviye ve görev ödülleri', 'Seviye ve görevle kazanılan eşyalar.')]),

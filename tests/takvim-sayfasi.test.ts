@@ -101,3 +101,50 @@ test('Takvim sayfası: liste, ürün bağlama, toplu tarih', async () => {
   assert.deepEqual((await sentTo('/api/app/calendar/dates')).body, { rows: [{ event: 'ramazan-bayrami', year: 2027, startsOn: '2027-03-09', days: 3, source: 'Diyanet dinî günler tablosu', verified: true }] });
   p2.close();
 });
+
+test('sezonluk yardımcıları: listelerden ayırma, gruplar, durum', async () => {
+  const s: any = await import('../web/season-view.js' as string);
+  const koc = { key: 'burc-koc', name: 'Koç Burcu' };
+  const state = { data: { gifts: [{ id: 'a1' }, { id: 'a68', season: koc }] }, reload() {} };
+  const out = s.withoutSeason(state, 'gifts');
+  assert.deepEqual([out.data.gifts.map((g: any) => g.id), out.data.seasonal, typeof out.reload], [['a1'], 1, 'function']);
+  assert.equal(s.withoutSeason({ data: { gifts: [{ id: 'a1' }] } }, 'gifts').data.seasonal, undefined);
+  assert.equal(s.withoutSeason(null, 'gifts'), null);
+  const boga = { key: 'burc-boga', name: 'Boğa Burcu' };
+  const groups = s.groupsOf(
+    [{ id: 'a69', season: boga }, { id: 'a68', season: koc }, { id: 'a1' }],
+    [{ id: 'sb126', kind: 'bubble', season: koc }, { id: 'sf125', kind: 'frame', season: koc }],
+    [{ id: '1', key: 'burc-koc' }, { id: '2', key: 'burc-boga' }],
+  );
+  assert.deepEqual(groups.map((g: any) => [g.season.key, g.items.map((x: any) => x.id)]), [['burc-koc', ['a68', 'sf125', 'sb126']], ['burc-boga', ['a69']]]);
+  assert.deepEqual([s.stateOf({ enabled: false, soon: true }), s.stateOf({ enabled: true, soon: true }), s.stateOf({ enabled: true, soon: false })], ['off', 'soon', 'on']);
+  assert.deepEqual([s.bodyOf('off'), s.bodyOf('soon'), s.bodyOf('on')], [{ enabled: false }, { enabled: true, soon: true }, { enabled: true, soon: false }]);
+});
+
+test('Sezonluk sayfası: sezonlar, fiyat, durum', async () => {
+  const koc = { key: 'burc-koc', name: 'Koç Burcu' };
+  const GIFTS = { gifts: [{ id: 'a68', name: 'Ateş Koçu', emoji: '♈', price: 999, enabled: false, soon: false, icon: '/api/app/media/f/gifticon/u1/koc.png', season: koc }, { id: 'a1', name: 'Gül', price: 10, enabled: true }] };
+  const SHOP = { items: [{ id: 'sf125', kind: 'frame', name: 'Koç Çerçevesi', price: 299, days: 30, enabled: false, soon: false, art: { url: '/api/app/media/f/shopframe/u1/koc.png' }, season: koc }] };
+  const prev = globalThis.fetch;
+  globalThis.fetch = (async (path: any, o: RequestInit = {}) => {
+    calls.push({ method: o.method ?? 'GET', path: String(path), body: o.body ? JSON.parse(String(o.body)) : undefined });
+    const p = String(path);
+    const body = p === '/api/app/gifts' ? GIFTS : p === '/api/app/shop' ? SHOP : p === '/api/app/calendar' ? VIEW : { ok: true };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const { AppSeason } = await import('../web/pages/app-season.js' as string);
+  const page = openPage(AppSeason);
+  const card = await page.find('Koç kartı', (x) => x.type === 'section' && textOf(x).includes('Ateş Koçu'));
+  for (const t of ['Koç Burcu', 'Ateş Koçu', 'Koç Çerçevesi', 'Çerçeve · 30 gün']) assert.ok(textOf(card).includes(t), t);
+  assert.ok(!textOf(page.all()[0]).includes('Gül'), 'sezonluk olmayan burada yok');
+  // The gift to Yakında, then its price.
+  page.all().find((x) => x.type === 'button' && x.props.role === 'radio' && textOf(x) === 'Yakında' && !x.props.disabled)!.props.onClick();
+  const sent = await sentTo('/api/app/gifts/update');
+  assert.deepEqual(sent.body, { id: 'a68', enabled: true, soon: true });
+  page.all().find((x) => x.type === 'input' && x.props['aria-label'] === 'Ateş Koçu fiyatı')!.props.onInput({ target: { value: '1499' } });
+  page.all().find(button('Kaydet'))!.props.onClick();
+  for (let i = 0; i < 200 && !calls.some((c) => c.path === '/api/app/gifts/update' && c.body.price); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(calls.find((c) => c.path === '/api/app/gifts/update' && c.body.price)!.body, { id: 'a68', price: 1499 });
+  page.close();
+  globalThis.fetch = prev;
+});

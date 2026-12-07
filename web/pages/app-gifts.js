@@ -17,6 +17,7 @@ import { audioType } from '../dance-track.js';
 import { LIMITS as KIND_LIMITS, artNote, kindsMissing, layerOf, pendingKinds, withKinds } from '../mark-kinds.js';
 import { KindEditor, MarkKinds } from './app-mark-kinds.js';
 import { BondLooks } from './app-bond-looks.js';
+import { withoutSeason } from '../season-view.js';
 
 const CATS = SHELVES;
 const CAT = Object.fromEntries(CATS);
@@ -118,7 +119,8 @@ export function AppGifts({ query }) {
   const [edit, setEdit] = useState(null);
   const [playing, setPlaying] = useState(null);
   // builtin=1: the app's own gifts too, with their values in the app and what was changed.
-  const list = useApi(meta.app_link ? '/api/app/gifts?builtin=1' : null);
+  // Sezonluk gifts (linked to a calendar event) are on Hediye ve mağaza › Sezonluk, not here (web/season-view.js).
+  const list = withoutSeason(useApi(meta.app_link ? '/api/app/gifts?builtin=1' : null), 'gifts');
   // İz türleri: the kinds a gift's mark names. 'list' (the kinds read), 'missing' (an app server before them) or
   // 'unknown' (not read yet, or failed): the form then has the kind typed.
   const kinds = useApi(meta.app_link ? '/api/app/mark-kinds' : null);
@@ -184,6 +186,7 @@ export function AppGifts({ query }) {
     ${tab === 'bonds' && html`<div style="margin-top:10px"><${BondLooks} state=${bondLooks} /></div>`}
     ${tab === 'kinds' && html`<div style="margin-top:10px"><${MarkKinds} state=${kinds} gifts=${list.data?.gifts} storage=${list.data?.storage !== false} adding=${addKind} onAdded=${() => setAddKind(false)} /></div>`}
     ${tab === 'gifts' && marksOn && kindsMode !== 'missing' && html`<p class="note" style="margin:10px 0 0">İz bırakan / temizleyen hediyelerin iz resimleri ve süreleri İz türleri sekmesinde. <button type="button" class="btn link" onClick=${() => setTab('kinds')}>İz türleri sekmesini aç</button></p>`}
+    ${tab === 'gifts' && list.data?.seasonal > 0 && html`<p class="note" style="margin:10px 0 0">${num(list.data.seasonal)} sezonluk hediye burada değil, <a href="#/app-season">Sezonluk</a> sayfasında.</p>`}
     ${tab === 'gifts' && html`<div class="row gap wrap" style="margin:10px 0 6px">
       ${[['all', 'Tümü'], ...CATS].map(([k, l]) => html`<button class=${`chip ${shelf === k ? 'on' : ''}`} onClick=${() => setShelf(k)}>${l}</button>`)}
     </div>
