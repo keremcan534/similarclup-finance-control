@@ -22,6 +22,7 @@ import { Badge, Button, Card, Loading, Modal, Page, Tabs, act, html, num, post, 
 import { Stage, typeOf, upload, videoKindOf } from './app-gifts.js';
 import { SORTS, SortBar, sortedIds, useDragOrder } from '../order.js';
 import { RoomBgs } from './app-room-bgs.js';
+import { QuickEdit, shopRights } from '../shop-quick.js';
 
 const KINDS = [
   ['entry', 'Giriş efektleri'],
@@ -446,12 +447,15 @@ export function AppShop() {
   const [edit, setEdit] = useState(null);
   const [play, setPlay] = useState(null);
   const [bulk, setBulk] = useState(false);
+  const [quick, setQuick] = useState(null);
   // A kind's order (all of its items, as the server wants): the arrows, dragging a card onto another, or a quick sort.
   const order = async (k, ids) => (await act(() => post('/api/app/shop/order', { kind: k, ids }), 'Sıra kaydedildi')) && list.reload();
   const drag = useDragOrder(order);
   if (!meta.app_link)
     return html`<${Page} title="Mağaza"><div class="empty bad">Uygulama bağlantısı ayarlı değil: sunucuda FC_APP_API_URL ve FC_APP_API_KEY gerekli.</div></${Page}>`;
-  const editing = can('app.shop');
+  // Everything (app.shop), or its parts (owners, 7 Dec 2026): looking, prices, putting on sale and the order.
+  const rights = shopRights(can);
+  const editing = rights.all;
   const done = () => list.reload();
 
   const move = (items, x, by) => {
@@ -498,19 +502,19 @@ export function AppShop() {
           value=${kind}
           onChange=${setKind}
         />
-        ${kind === 'roombg' ? html`<${RoomBgs} editing=${editing} />` : html`
+        ${kind === 'roombg' ? html`<${RoomBgs} editing=${editing} rights=${rights} />` : html`
         <div class="row gap wrap" style="margin:10px 0">
           <input type="search" class="list-search" style="margin-left:0" placeholder="Eşya ara: ad ya da kimlik" aria-label="Eşya ara" value=${q} onInput=${(e) => setQ(e.target.value)} />
           <small class="muted">${KIND_HELP[kind]}</small>
         </div>
-        ${editing && items.length > 1 && html`<${SortBar}
+        ${rights.publish && items.length > 1 && html`<${SortBar}
           sorts=${[SORTS.cheap, SORTS.dear, SORTS.owned, ...(kind === 'seat' ? [] : [SORTS.vip]), SORTS.name]}
           what=${KINDS.find(([k]) => k === kind)?.[1] ?? 'Eşyalar'}
           onSort=${(s) => order(kind, sortedIds(items, s))}
         />`}
         ${!shown.length && html`<div class="empty">${q ? `“${q}” için eşya yok.` : 'Eşya yok.'}</div>`}
         <div class="shop-grid">${shown.map((x) => {
-          const dragCard = editing ? drag(kind, items.map((y) => y.id), x.id) : {};
+          const dragCard = rights.publish ? drag(kind, items.map((y) => y.id), x.id) : {};
           return html`<${Card}
           key=${x.id}
           ...${dragCard}
@@ -540,18 +544,20 @@ export function AppShop() {
               ${x.kind !== 'seat' && x.builtin && html`<small class="muted">Resmi ve animasyonu uygulamada; burada adı, fiyatı, süresi, VIP seviyesi ve satışta olup olmadığı değişir.</small>`}
             </div>
           </div>
-          ${editing &&
+          ${(rights.price || rights.publish) &&
           html`<div class="row gap wrap" style="margin-top:8px">
-            <${Button} onClick=${() => setEdit(x)}>Düzenle</${Button}>
-            ${!x.default && html`<${Button} onClick=${() => toggle(x)}>${x.enabled ? 'Satıştan kaldır' : 'Satışa çıkar'}</${Button}>`}
-            <${Button} kind="ghost" onClick=${() => move(items, x, -1)} aria-label="Yukarı">↑</${Button}>
-            <${Button} kind="ghost" onClick=${() => move(items, x, 1)} aria-label="Aşağı">↓</${Button}>
-            ${x.builtin && x.changed?.length > 0 && html`<${Button} kind="ghost" onClick=${() => reset(x)}>Orijinaline dön</${Button}>`}
-            ${!x.builtin && html`<${Button} kind="danger" onClick=${() => remove(x)}>Sil</${Button}>`}
+            ${editing ? html`<${Button} onClick=${() => setEdit(x)}>Düzenle</${Button}>` : rights.price && html`<${Button} onClick=${() => setQuick(x)}>${rights.publish ? 'Fiyat ve satış' : 'Fiyatı değiştir'}</${Button}>`}
+            ${rights.publish && !x.default && html`<${Button} onClick=${() => toggle(x)}>${x.enabled ? 'Satıştan kaldır' : 'Satışa çıkar'}</${Button}>`}
+            ${rights.publish && !editing && !rights.price && x.soon !== undefined && html`<${Button} onClick=${() => setQuick(x)}>Yakında</${Button}>`}
+            ${rights.publish && html`<${Button} kind="ghost" onClick=${() => move(items, x, -1)} aria-label="Yukarı">↑</${Button}>
+            <${Button} kind="ghost" onClick=${() => move(items, x, 1)} aria-label="Aşağı">↓</${Button}>`}
+            ${editing && x.builtin && x.changed?.length > 0 && html`<${Button} kind="ghost" onClick=${() => reset(x)}>Orijinaline dön</${Button}>`}
+            ${editing && !x.builtin && html`<${Button} kind="danger" onClick=${() => remove(x)}>Sil</${Button}>`}
           </div>`}
         </${Card}>`;
         })}</div>
         ${edit && html`<${Editor} item=${edit.id ? edit : null} kind=${edit.kind} limits=${d.limits} convert=${d.convert} svga=${d.svga} onClose=${() => setEdit(null)} onSaved=${() => (setEdit(null), done())} />`}
+        ${quick && html`<${QuickEdit} item=${quick} room=${false} rights=${rights} onClose=${() => setQuick(null)} onSaved=${(t) => (setQuick(null), toast(t), done())} />`}
         ${play && html`<${Modal} title=${play.name} onClose=${() => setPlay(null)}><${PlateStage} src=${play.video.url} plate=${plateIn(play.plate ?? d.limits.plateDefault)} name=${SAMPLE} /></${Modal}>`}
         ${bulk && html`<${BulkFrames} limits=${d.limits} taken=${d.items.filter((x) => x.kind === 'frame').flatMap((x) => [x.name, x.original?.name].filter(Boolean))} onClose=${() => setBulk(false)} onDone=${done} />`}
         `}

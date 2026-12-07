@@ -8,6 +8,7 @@
 // app's server works it out and writes it down; the page says how much went back).
 import { Badge, Button, Loading, Modal, Table, act, html, num, post, showError, toast, useApi, useEffect, useState } from '../lib.js';
 import { typeOf, upload } from './app-gifts.js';
+import { QuickEdit } from '../shop-quick.js';
 
 const FIELD_TR = { name: 'ad', price: 'fiyat', days: 'süre', minLevel: 'oda seviyesi', sale: 'satışta', art: 'resim' };
 const SECTIONS = [
@@ -23,10 +24,11 @@ function Thumb({ x }) {
   return html`<div class="rbg-thumb empty" style="width:54px;height:96px;border-radius:8px;background:#2B3550;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px"><small style="color:#fff">Uygulamanın resmi</small></div>`;
 }
 
-/** The tab. `editing`: the signed-in person may change the shop (app.shop). */
-export function RoomBgs({ editing }) {
+/** The tab. `editing`: the signed-in person may change the shop (app.shop); `rights`: its parts (shop-quick.js). */
+export function RoomBgs({ editing, rights = { all: editing, price: editing, publish: editing } }) {
   const state = useApi('/api/app/room-bgs');
   const [edit, setEdit] = useState(null);
+  const [quick, setQuick] = useState(null);
   const reload = () => state.reload();
   const order = async (section, ids) => (await act(() => post('/api/app/room-bgs/order', { section, ids }), 'Sıra kaydedildi')) && reload();
   const move = (list, x, by) => {
@@ -104,19 +106,20 @@ export function RoomBgs({ editing }) {
               key: 'a',
               label: '',
               render: (x) =>
-                editing &&
+                (rights.price || rights.publish) &&
                 html`<span class="row gap wrap actions">
-                  <${Button} onClick=${() => setEdit(x)}>Düzenle</${Button}>
-                  <${Button} kind="ghost" onClick=${() => toggle(x)}>${x.sale ? 'Satıştan kaldır' : section === 'paid' ? 'Satışa çıkar' : 'Sun'}</${Button}>
+                  ${editing ? html`<${Button} onClick=${() => setEdit(x)}>Düzenle</${Button}>` : rights.price && html`<${Button} onClick=${() => setQuick(x)}>${section === 'paid' ? 'Fiyatı değiştir' : 'Seviyeyi değiştir'}</${Button}>`}
+                  ${rights.publish && html`<${Button} kind="ghost" onClick=${() => toggle(x)}>${x.sale ? 'Satıştan kaldır' : section === 'paid' ? 'Satışa çıkar' : 'Sun'}</${Button}>
                   <${Button} kind="ghost" onClick=${() => move(list, x, -1)} aria-label=${`${x.name} yukarı`}>↑</${Button}>
-                  <${Button} kind="ghost" onClick=${() => move(list, x, 1)} aria-label=${`${x.name} aşağı`}>↓</${Button}>
-                  ${x.builtin && x.changed?.length > 0 && html`<${Button} kind="ghost" onClick=${() => reset(x)}>Orijinaline dön</${Button}>`}
-                  <${Button} kind="danger" onClick=${() => remove(x)}>Sil</${Button}>
+                  <${Button} kind="ghost" onClick=${() => move(list, x, 1)} aria-label=${`${x.name} aşağı`}>↓</${Button}>`}
+                  ${editing && x.builtin && x.changed?.length > 0 && html`<${Button} kind="ghost" onClick=${() => reset(x)}>Orijinaline dön</${Button}>`}
+                  ${editing && html`<${Button} kind="danger" onClick=${() => remove(x)}>Sil</${Button}>`}
                 </span>`,
             },
           ]}
         />`;
     })}
+    ${quick && html`<${QuickEdit} item=${quick} room=${true} rights=${rights} onClose=${() => setQuick(null)} onSaved=${(t) => (setQuick(null), toast(t), reload())} />`}
     ${edit && html`<${RoomBgEditor} item=${edit.id ? edit : null} section=${edit.section} limits=${d.limits} storage=${d.storage} onClose=${() => setEdit(null)} onSaved=${(text) => (setEdit(null), toast(text), reload())} />`}
   `}</${Loading}>`;
 }
