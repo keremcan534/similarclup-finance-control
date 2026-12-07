@@ -321,9 +321,17 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/agency/penalty-types', 'app.agency_ledger'],
   ['GET', '/api/admin/agency/penalties', ['app.agencies', 'app.agency_ledger']],
   ['GET', '/api/admin/agency/penalty-types', ['app.agencies', 'app.agency_ledger']],
+  // Yayıncı cezaları (the app's streamer-penalty.mjs): as the agency fines.
+  ['POST', '/api/admin/agency/streamer-penalty', 'app.agency_ledger'],
+  ['POST', '/api/admin/agency/streamer-penalty/cancel', 'app.agency_ledger'],
+  ['POST', '/api/admin/agency/streamer-penalty-types', 'app.agency_ledger'],
+  ['GET', '/api/admin/agency/streamer-penalties', ['app.agencies', 'app.agency_ledger']],
+  ['GET', '/api/admin/agency/streamer-penalty-types', ['app.agencies', 'app.agency_ledger']],
   ['GET', '/api/admin/agency/performance', 'app.agencies'],
   ['POST', '/api/admin/agency/performance/run', 'app.agencies'],
   ['GET', '/api/admin/agency/transfers', 'app.agencies'],
+  // The centre's own moves (Yayıncıyı bu ajansa transfer et, Yayıncıyı geri al): Transferler › Merkezin taşıdığı yayıncılar.
+  ['GET', '/api/admin/agency/moves', 'app.agencies'],
   ['POST', '/api/admin/agency/transfers/decide', 'app.agencies'],
   ['POST', '/api/admin/agency/transition', 'app.agencies'],
   ['GET', '/api/admin/agency/audit', 'app.agencies'],
