@@ -1407,3 +1407,11 @@ test('Aileler › Şüpheli sayfası: sekme, süzgeç, uçlar, durumuna göre ka
   // A person is their name and 12-digit ID: no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event|leader|disputeBy|decided\.by|by)\.id\}/);
 });
+
+test('Yeni ajans: oda ve aile de yöneticinin ID’sine kurulur', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../web/pages/app-agencies.js', import.meta.url), 'utf8');
+  for (const label of ['Odayı da oluştur', 'Aileyi de kur', 'Oda ya da aile için yöneticinin ID’sini yazın', 'ikisi birden olmaz', 'Ajansın penceresinden tekrar deneyebilirsiniz']) assert.ok(page.includes(label), label);
+  assert.ok(page.includes("post('/api/app/agency/room/create', { agencyId: r.agency.id, ownerNo })"), 'oda yeni ajansa, yöneticinin ID’sine');
+  assert.ok(page.includes("post('/api/app/families/create', { name: body.name.trim().slice(0, 24), founder: await accountOf(ownerNo) })"), 'aile yöneticiye');
+});
