@@ -167,7 +167,7 @@ function Agencies({ s }) {
         rows=${shown}
       />`}</${Loading}>
     ${open && byId[open] && html`<${AgencyDetail} a=${byId[open]} nodes=${nodes} s=${s} onClose=${() => setOpen(null)} onChanged=${() => tree.reload()} />`}
-    ${create && html`<${CreateAgency} nodes=${nodes} onClose=${() => setCreate(false)} onSaved=${() => (setCreate(false), toast('Ajans kuruldu ve onaylandı'), tree.reload())} />`}`;
+    ${create && html`<${CreateAgency} nodes=${nodes} onClose=${() => setCreate(false)} onSaved=${(msg) => (setCreate(false), msg && toast(msg), tree.reload())} />`}`;
 }
 
 function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
@@ -362,7 +362,7 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
 function CreateAgency({ nodes, onClose, onSaved }) {
   const tops = nodes.filter((x) => !x.parentId && x.status === 'approved');
   return html`<${Modal} title="Yeni ajans" onClose=${onClose}>
-    <p class="muted">Merkezin kurduğu ajans hemen onaylanır. Yönetici hesabı verilirse ajansın sahibi o olur. Oda ID’si yazılırsa o oda ajansın odası olur (sonradan da ajansın penceresinden bağlanır).</p>
+    <p class="muted">Merkezin kurduğu ajans hemen onaylanır. Yönetici hesabı verilirse ajansın sahibi o olur. Oda ID’si yazılırsa o oda ajansın odası olur (sonradan da ajansın penceresinden bağlanır). “Odayı da oluştur” ve “Aileyi de kur” yöneticinin ID’sine kurulur; oda için Cömertlik seviyesi şartı aranmaz.</p>
     <${Form}
       submitLabel="Kur ve onayla"
       onCancel=${onClose}
@@ -371,6 +371,9 @@ function CreateAgency({ nodes, onClose, onSaved }) {
         { name: 'parentId', label: 'Üst ajans (boş: üst ajans olarak)', type: 'select', options: tops.map((t) => [t.id, `${t.name} (${t.code})`]) },
         { name: 'owner', label: 'Yöneticinin ID’si (isteğe bağlı)', hint: ID_HINT },
         { name: 'roomNo', label: 'Ajansın odası: Oda ID’si (isteğe bağlı)', hint: 'Odanın ID’si (oda sahibinin ID’si). Oda, sahibi kim olursa olsun Odalar’da bu ajansın adıyla görünür.' },
+        // Owners, 7 Dec 2026: founding an agency also opens its room and family for the manager, in one step.
+        { name: 'makeRoom', label: 'Odayı da oluştur (yöneticinin ID’sine, ajansın adıyla; Cömertlik şartı yok)', type: 'checkbox' },
+        { name: 'makeFamily', label: 'Aileyi de kur (ücretsiz; reisi yönetici, adı ajansın adı)', type: 'checkbox' },
         { name: 'country', label: 'Ülke' },
         { name: 'region', label: 'Bölge' },
         { name: 'contactName', label: 'Yetkili adı' },
@@ -380,9 +383,35 @@ function CreateAgency({ nodes, onClose, onSaved }) {
         { name: 'description', label: 'Açıklama', type: 'textarea', wide: true },
       ]}
       onSubmit=${async (v) => {
-        const body = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== ''));
+        const { makeRoom, makeFamily, ...rest } = v;
+        const body = Object.fromEntries(Object.entries(rest).filter(([, x]) => x !== ''));
         if (body.expectedStreamers !== undefined) body.expectedStreamers = Number(body.expectedStreamers);
-        if (await act(async () => post('/api/app/agency/create', { ...body, ...(body.owner ? { owner: await accountOf(body.owner) } : {}) }))) onSaved();
+        const ownerNo = (body.owner ?? '').trim();
+        if ((makeRoom || makeFamily) && !ownerNo) return showError(new Error('Oda ya da aile için yöneticinin ID’sini yazın'));
+        if (makeRoom && body.roomNo) return showError(new Error('Ya Oda ID’si yazın ya da “Odayı da oluştur”u seçin; ikisi birden olmaz'));
+        const r = await act(async () => post('/api/app/agency/create', { ...body, ...(ownerNo ? { owner: await accountOf(ownerNo) } : {}) }));
+        if (!r) return;
+        // The agency stands; a room or family that cannot be made is said plainly and left to the agency's window.
+        const made = ['Ajans kuruldu ve onaylandı'];
+        const missed = [];
+        if (makeRoom) {
+          try {
+            await post('/api/app/agency/room/create', { agencyId: r.agency.id, ownerNo });
+            made.push('oda açıldı');
+          } catch (e) {
+            missed.push(`Oda açılamadı: ${e.message}`);
+          }
+        }
+        if (makeFamily) {
+          try {
+            await post('/api/app/families/create', { name: body.name.trim().slice(0, 24), founder: await accountOf(ownerNo) });
+            made.push('aile kuruldu');
+          } catch (e) {
+            missed.push(`Aile kurulamadı: ${e.message}`);
+          }
+        }
+        if (missed.length) showError(new Error(`${made.join(', ')}. ${missed.join(' · ')}. Ajansın penceresinden tekrar deneyebilirsiniz.`));
+        onSaved(missed.length ? null : made.join(', '));
       }}
     />
   </${Modal}>`;
