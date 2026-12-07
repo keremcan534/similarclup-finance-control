@@ -42,7 +42,7 @@ const weekMonday = () => {
   const t = new Date(Date.now() + 3 * 3600e3);
   return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() - ((t.getUTCDay() + 6) % 7))).toISOString().slice(0, 10);
 };
-/** The kinds of fine (Defter ve kurallar › Ceza türleri). */
+/** The kinds of fine (Defter › Ceza türleri). */
 const fetchTypes = async () => (await get('/api/app/agency/penalty-types')).types ?? [];
 const short = (id) => (id ? `${String(id).slice(0, 8)}…` : '—');
 const json = (v) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -60,7 +60,7 @@ export function AppAgencies() {
     ['report', 'Rapor'],
     ['simulate', 'Simülasyon'],
     ['audit', 'Denetim'],
-    ...(can('app.agency_ledger') ? [['ledger', 'Defter ve kurallar']] : []),
+    ...(can('app.agency_ledger') ? [['ledger', 'Defter'], ['rules', 'Ağ kuralları']] : []),
   ];
   const s = settings.data?.values ?? null;
   return html`<${Page}
@@ -77,6 +77,7 @@ export function AppAgencies() {
     ${tab === 'simulate' && html`<${Simulate} s=${s} />`}
     ${tab === 'audit' && html`<${Audit} />`}
     ${tab === 'ledger' && can('app.agency_ledger') && html`<${Ledger} settings=${settings} />`}
+    ${tab === 'rules' && can('app.agency_ledger') && html`<${Rules} settings=${settings} />`}
   </${Page}>`;
 }
 
@@ -230,7 +231,7 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
   const penalty = async () => {
     const types = await act(() => fetchTypes());
     const open = (types ?? []).filter((t) => t.active);
-    if (!open.length) return types && showError(new Error('Açık ceza türü yok: Defter ve kurallar › Ceza türleri'));
+    if (!open.length) return types && showError(new Error('Açık ceza türü yok: Ajans merkezi › Defter › Ceza türleri'));
     const v = await ask('Ceza kes', {
       text: 'Ceza ajansın bakiyesinden hemen düşer; bakiye eksiye düşerse ajans, kazancı borcu kapatana kadar para çekemez. Ajansa bildirilir.',
       fields: [
@@ -590,7 +591,7 @@ function StreamerFines() {
 // ---- Performans -----------------------------------------------------------------------------------------
 /**
  * Ajans seviyeleri (the app's agency-levels.mjs): every agency's week. The week running shows what would be settled
- * now; a closed week what was. The levels themselves: Defter ve kurallar › Haftalık ajans seviyeleri.
+ * now; a closed week what was. The levels themselves: Ağ kuralları › Haftalık ajans seviyeleri.
  */
 /**
  * Ajans seviyeleri (the app's agency-levels.mjs): every agency's week, which level it is in and why, how many agencies
@@ -664,7 +665,7 @@ function Levels() {
 
 /** Ajanslar › Ajans seviyeleri: the same view as Ajans merkezi's tab, as a page of its own in the menu. */
 export function AppAgencyLevels() {
-  return html`<${Page} title="Ajans seviyeleri" subtitle="Her ajansın haftası (Pazartesi 00:00 – Pazar 23:59:59): kendi yayıncılarının elması, aktif yayıncısı, ulaştığı seviye ve komisyon oranı. Süren haftada her ajansın bir sonraki seviyeye ne kadar kaldığı. Seviye tablosu: Ajans merkezi › Defter ve kurallar › Haftalık ajans seviyeleri.">
+  return html`<${Page} title="Ajans seviyeleri" subtitle="Her ajansın haftası (Pazartesi 00:00 – Pazar 23:59:59): kendi yayıncılarının elması, aktif yayıncısı, ulaştığı seviye ve komisyon oranı. Süren haftada her ajansın bir sonraki seviyeye ne kadar kaldığı. Seviye tablosu: Ajans merkezi › Ağ kuralları › Haftalık ajans seviyeleri.">
     <${Levels} />
   </${Page}>`;
 }
@@ -815,7 +816,6 @@ function Ledger({ settings }) {
   const types = useApi('/api/app/agency/penalty-types');
   const penalties = useApi('/api/app/agency/penalties');
   const [ask, prompt] = usePrompt();
-  const [edit, setEdit] = useState(null);
   // Ceza türleri: name, default diamonds (0: typed each time), violation points, on/off.
   const editType = async (t) => {
     const v = await ask(t ? 'Ceza türünü değiştir' : 'Yeni ceza türü', {
@@ -945,18 +945,26 @@ function Ledger({ settings }) {
         { key: 'act', label: '', render: (x) => !x.cancelledAt && html`<${Button} kind="ghost" onClick=${() => cancelPenalty(x)}>İptal et</${Button}>` },
       ]} rows=${d.penalties} />`}</${Loading}>
     </${Card}>
+  </div>`;
+}
+
+/** Ağ kuralları (owners, 7 Dec 2026: its own tab, every rule in words so no long value pushes the page off screen). */
+function Rules({ settings }) {
+  const [edit, setEdit] = useState(null);
+  return html`<div style="margin-top:12px">
+    <p class="note warn">Bu kurallar ajansların komisyonunu ve haklarını belirler; her değişiklik gerekçesiyle kaydedilir. Geçmiş kazançlar hiçbir kural değişikliğiyle değişmez.</p>
     <${Card} title="Ağ kuralları">
       <${Loading} state=${settings}>${(d) => html`
         <${Table} dense columns=${[
           { key: 'k', label: 'Kural', render: ([k]) => html`<strong>${SETTING_TEXT[k] ?? k}</strong><br /><small class="muted num">${k}</small>` },
-          { key: 'v', label: 'Şu an', render: ([k, v]) => (k === 'referral_policy' ? html`<small>${referralText(v)}</small>` : k === 'bd_policy' ? html`<small>${bdText(v)}</small>` : html`<small class="num">${json(v)}</small>`) },
+          { key: 'v', label: 'Şu an', render: ([k, v]) => html`<small class="rule-value">${ruleText(k, v)}</small>` },
           { key: 'x', label: '', render: ([k, v]) => html`<${Button} onClick=${() => setEdit({ key: k, value: v })}>Değiştir</${Button}>` },
         ]} rows=${Object.entries(d.values).filter(([k]) => !RETIRED.has(k))} />
         <h3 style="margin-top:14px">Son değişiklikler</h3>
         <${Table} dense empty="Varsayılanlar kullanılıyor" columns=${[
           { key: 'created_at', label: 'Zaman', render: (x) => dateTimeTr(x.created_at) },
           { key: 'key', label: 'Kural', render: (x) => SETTING_TEXT[x.key] ?? x.key },
-          { key: 'value', label: 'Değer', render: (x) => html`<small class="num">${json(x.value)}</small>` },
+          { key: 'value', label: 'Değer', render: (x) => html`<small class="rule-value">${ruleText(x.key, x.value)}</small>` },
           { key: 'reason', label: 'Gerekçe' },
           { key: 'set_by', label: 'Kim', render: (x) => x.set_by ?? '—' },
         ]} rows=${d.history.slice(0, 30)} />`}</${Loading}>
@@ -968,6 +976,20 @@ function Ledger({ settings }) {
 /** BD komisyonu in words (the app's agency-lib.mjs calcEvent; owners, 25 Nov 2026: the agencies' commission only). */
 const BD_BASIS = { pool: 'getirdiği ajansların toplam komisyonu', base: 'ajanslarının yayıncılarının elması', base_plus_pool: 'yayıncı elması + ajans komisyonu' };
 const bdText = (v) => (!v || !(v.rate > 0) ? 'BD komisyon almaz' : `${BD_BASIS[v.basis] ?? v.basis} üzerinden %${Math.round(v.rate * 10000) / 100} (platform öder; ajanstan kesilmez)`);
+
+/** Haftalık ajans seviyeleri in words: each level's commission and weekly diamonds, then the rules. */
+const levelsText = (v) =>
+  !v?.levels?.length
+    ? '—'
+    : `${v.levels.map((l) => `${l.name} %${Math.round(l.rate * 10000) / 100} (${num(l.from)}+ elmas)`).join(' · ')}. Seviye 1 ve üstü için en az ${num(v.min_active)} aktif yayıncı (haftada ${num(v.active_usd)} USD); yeni ajans ilk ${num(v.new_weeks)} hafta ${v.levels.find((l) => l.key === v.new_level)?.name ?? v.new_level}.`;
+/** Any agency rule in words where it has some; otherwise its value, which wraps instead of stretching the page. */
+const ruleText = (k, v) =>
+  k === 'weekly_levels' ? levelsText(v)
+  : k === 'referral_policy' ? referralText(v)
+  : k === 'bd_policy' ? bdText(v)
+  : k === 'assistant_policy' ? `Ajans başına en fazla ${num(v?.max ?? 1)} asistan`
+  : typeof v === 'boolean' ? (v ? 'Evet' : 'Hayır')
+  : json(v);
 
 /** Referans ajans komisyonu in words (the app's agency-levels.mjs payReferral). */
 const referralText = (v) =>

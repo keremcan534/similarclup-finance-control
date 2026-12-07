@@ -1,5 +1,5 @@
 // Ajans merkezi › Ajanslar › ajans › Yayıncıyı geri al (web/pages/app-agencies.js, the app's agency-admin.mjs reclaim,
-// owners 5 Dec 2026), and Defter ve kurallar › Eski ajansına geri alınan yayıncılar. The real page, run without a
+// owners 5 Dec 2026), and Defter › Eski ajansına geri alınan yayıncılar. The real page, run without a
 // browser (page-render.ts), with the app's answers stood in for the panel's /api/app calls.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
@@ -65,9 +65,9 @@ test('Yayıncıyı geri al: yayıncının ID’si, gün ve kanıtla uygulamaya g
   assert.match(ref, /^fc-/);
   page.close();
 
-  // The list on Defter ve kurallar.
+  // The list on Defter.
   const ledger = openPage(AppAgencies);
-  (await ledger.find('Defter sekmesi', button('Defter ve kurallar'))).props.onClick();
+  (await ledger.find('Defter sekmesi', button('Defter'))).props.onClick();
   const table = await ledger.find('geri alma tablosu', (x) => x.type === 'table' && textOf(x).includes('Yayıncı Deniz'));
   for (const s of ['ID 104829301457', 'Yeni Ajans → Eski Ajans', '3 · 15.000 elmas', '4.500 → 4.500', 'İki ajans kanıt gönderdi']) assert.ok(textOf(table).includes(s), s);
   ledger.close();

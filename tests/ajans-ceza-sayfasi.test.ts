@@ -1,4 +1,4 @@
-// Ajans cezaları (owners, 5 Dec 2026): Ajans merkezi › Ajanslar › ajans › Ceza kes, and Defter ve kurallar › Ceza türleri
+// Ajans cezaları (owners, 5 Dec 2026): Ajans merkezi › Ajanslar › ajans › Ceza kes, and Defter › Ceza türleri
 // and Kesilen cezalar (web/pages/app-agencies.js, the app's agency-admin.mjs penalty). The real page, run without a
 // browser (page-render.ts), with the app's answers stood in for the panel's /api/app calls.
 import assert from 'node:assert/strict';
@@ -77,10 +77,10 @@ test('Ceza kes: açık türler, boş tutar türün tutarını alır, istek kimli
   page.close();
 });
 
-test('Defter ve kurallar: ceza türleri ve kesilen cezalar; iptal gerekçeyle gider', async () => {
+test('Defter: ceza türleri ve kesilen cezalar; iptal gerekçeyle gider', async () => {
   const { AppAgencies } = await import('../web/pages/app-agencies.js' as string);
   const page = openPage(AppAgencies);
-  (await page.find('Defter sekmesi', button('Defter ve kurallar'))).props.onClick();
+  (await page.find('Defter sekmesi', button('Defter'))).props.onClick();
   const kinds = await page.find('tür tablosu', (x) => x.type === 'table' && textOf(x).includes('Her seferinde yazılır'));
   for (const s of ['50.000 elmas', 'Kapalı', 'Eski kural']) assert.ok(textOf(kinds).includes(s), s);
   const fines = await page.find('ceza tablosu', (x) => x.type === 'table' && textOf(x).includes('İki ajans kanıt gönderdi'));
