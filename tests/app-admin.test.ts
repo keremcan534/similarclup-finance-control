@@ -1830,8 +1830,8 @@ test('Dans Pisti: şarkı yükleme (dancemusic) yalnız app.dance ile; dosya old
 test('daha önce kurulmuş rollere yeni yetki bir kez eklenir', () => {
   const { db } = setup();
   const ADDED: Record<string, string[]> = {
-    finance_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.levels', 'app.withdrawals', 'app.payouts', 'app.refunds', 'app.rocket', 'app.settings', 'app.reports', 'app.agencies', 'app.agency_ledger', 'app.host_bonus', 'app.ranks', 'app.dance'],
-    operations_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.dance', 'app.reports', 'app.users', 'app.complaints', 'app.support', 'app.notices', 'app.events'],
+    finance_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.levels', 'app.withdrawals', 'app.payouts', 'app.refunds', 'app.rocket', 'app.settings', 'app.reports', 'app.agencies', 'app.agency_ledger', 'app.host_bonus', 'app.ranks', 'app.dance', 'app.calendar'],
+    operations_manager: ['app.gifts', 'app.emojis', 'app.shop', 'app.dance', 'app.calendar', 'app.reports', 'app.users', 'app.complaints', 'app.support', 'app.notices', 'app.events'],
   };
   // A database made before 002–006, 008, 009, 010, 013, 014 and 021: the roles without the app permissions.
   for (const [key, list] of Object.entries(ADDED)) {
@@ -1839,7 +1839,7 @@ test('daha önce kurulmuş rollere yeni yetki bir kez eklenir', () => {
     db.run('UPDATE roles SET permissions = ? WHERE key = ?', JSON.stringify(perms.filter((p) => !list.includes(p))), key);
   }
   db.run(
-    "DELETE FROM schema_migrations WHERE name IN ('002_app_permissions.sql', '003_app_finance_permissions.sql', '004_app_operations_permissions.sql', '005_app_agency_permissions.sql', '006_app_emoji_permissions.sql', '008_app_levels_permissions.sql', '009_app_shop_permissions.sql', '010_app_rocket_permissions.sql', '013_app_host_bonus_permission.sql', '014_app_ranks_permission.sql', '021_app_dance_permission.sql')",
+    "DELETE FROM schema_migrations WHERE name IN ('002_app_permissions.sql', '003_app_finance_permissions.sql', '004_app_operations_permissions.sql', '005_app_agency_permissions.sql', '006_app_emoji_permissions.sql', '008_app_levels_permissions.sql', '009_app_shop_permissions.sql', '010_app_rocket_permissions.sql', '013_app_host_bonus_permission.sql', '014_app_ranks_permission.sql', '021_app_dance_permission.sql', '023_app_calendar_permission.sql')",
   );
   db.migrate();
   db.migrate();
