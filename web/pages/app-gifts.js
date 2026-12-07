@@ -592,7 +592,19 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
         if (!Object.keys(patch).length) return onClose();
         await post('/api/app/gifts/update', { id: gift.id, ...patch });
       } else {
-        await post('/api/app/gifts', { ...fields, ...extra, ...(proposalOn && v.proposal && v.cat === 'couple' ? { proposal: true } : {}), ...(relOn && Number(v.relLevel) > 0 ? { relLevel: Number(v.relLevel) } : {}), icon: iconAt, video: videoSpec ?? null, iconLink: iconLink ?? null, videoLink: videoLink ?? null });
+        // Yakında from the start (owners, 7 Dec 2026): the gift is created off the shelf, then marked Yakında and put
+        // back as chosen, so it is never sendable in between. The app server's create doesn't take soon; its update does.
+        const soon = !!v.soon;
+        const made = await post('/api/app/gifts', { ...fields, ...(soon ? { enabled: false } : {}), ...extra, ...(proposalOn && v.proposal && v.cat === 'couple' ? { proposal: true } : {}), ...(relOn && Number(v.relLevel) > 0 ? { relLevel: Number(v.relLevel) } : {}), icon: iconAt, video: videoSpec ?? null, iconLink: iconLink ?? null, videoLink: videoLink ?? null });
+        if (soon) {
+          const id = made?.gift?.id;
+          if (!id) throw new Error('Hediye eklendi ama Yakında yapılamadı: listeden açıp Yakında’yı işaretleyin; hediye şimdilik rafta değil.');
+          try {
+            await post('/api/app/gifts/update', { id, soon: true, ...(fields.enabled ? { enabled: true } : {}) });
+          } catch (e) {
+            throw new Error(`Hediye eklendi ama Yakında yapılamadı (${e.message}). Hediye şimdilik rafta değil: listeden açıp Yakında’yı işaretleyin.`);
+          }
+        }
       }
       onSaved(videoSpec?.kind === 'source' ? 'Kaydedildi; video uygulamanın sunucusunda çevriliyor' : gift ? 'Kaydedildi' : 'Hediye eklendi');
     } catch (e) {
@@ -625,7 +637,7 @@ function Editor({ gift, admin, kinds: kindsAnswer, kindsMode = 'unknown', hidden
       ${v.cat === 'privilege' && html`<label class="field"><span>En düşük VIP seviyesi</span><select value=${v.minSvip} onChange=${set('minSvip')}>${Array.from({ length: L.svipMax }, (_, i) => html`<option value=${String(i + 1)}>VIP ${i + 1}</option>`)}</select></label>`}
       <label class="field"><span>Emoji ${app ? '' : '(isteğe bağlı)'}</span><input value=${v.emoji} maxlength="8" onInput=${set('emoji')} placeholder=${app ? o.emoji : '🎁'} /><small class="muted">Sohbet satırlarında ve ikon yüklenmeden önce görünür.</small>${was(v.emoji.trim() && v.emoji.trim() !== o?.emoji, o?.emoji)}</label>
       <label class="field inline"><span>Rafta (herkes görür)</span><input type="checkbox" checked=${v.enabled} onChange=${set('enabled')} />${was(!!v.enabled !== o?.enabled, o?.enabled ? 'rafta' : 'duraklatılmış')}</label>
-      ${gift && html`<label class="field inline wide"><span><b>Yakında</b> (rafta soluk görünür, üstünde "Yakında" yazar, gönderilemez${isBondGift(gift) ? '; bu bağ türü için yeni istek de gönderilemez, kurulmuş bağlar sürer' : ''})<br /><small class="muted">Eski APK'lar Yakında hediyeyi rafta hiç görmez.</small></span><input type="checkbox" checked=${v.soon} onChange=${set('soon')} />${was(!!v.soon !== !!o?.soon, o?.soon ? 'yakında' : 'açık')}</label>`}
+      ${html`<label class="field inline wide"><span><b>Yakında</b> (rafta soluk görünür, üstünde "Yakında" yazar, gönderilemez${isBondGift(gift) ? '; bu bağ türü için yeni istek de gönderilemez, kurulmuş bağlar sürer' : ''})<br /><small class="muted">Eski APK'lar Yakında hediyeyi rafta hiç görmez.</small></span><input type="checkbox" checked=${v.soon} onChange=${set('soon')} />${was(!!v.soon !== !!o?.soon, o?.soon ? 'yakında' : 'açık')}</label>`}
       ${relOn && html`<label class="field wide"><span><b>İlişki hediyesi</b> (yalnız gönderenin partnerine gider; seçilen Kalp Seviyesinden itibaren)<br /><small class="muted">Eski uygulamalar bu hediyeyi görmez. Alıcının elması hediye kurallarıyla aynıdır; seviye ya da ilişki ek kazanç getirmez.</small></span><select value=${v.relLevel} onChange=${set('relLevel')}><option value="0">Hayır (herkese gönderilir)</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => html`<option value=${String(n)}>Evet, Kalp Lv${n} ve üstü</option>`)}</select>${was(Number(v.relLevel) !== (o?.relLevel ?? 0), 'yok')}</label>`}
       ${proposalOn && v.cat === 'couple' && html`<label class="field inline wide"><span><b>İlişki teklifinde kullanılır</b> (İlişki teklifi gönderilirken seçilebilir: jeton bekletilir; kabul edilirse hediye gibi alana elmas olur, reddedilir ya da süresi dolarsa gönderene döner)<br /><small class="muted">Kaldırılırsa yeni tekliflerde görünmez; bekleyen teklifler kendi hediyesiyle sürer. Yalnız Çift rafındaki hediyelerde.</small></span><input type="checkbox" checked=${v.proposal} onChange=${set('proposal')} />${was(!!v.proposal !== !!o?.proposal, o?.proposal ? 'teklifte' : 'teklifte değil')}</label>`}
       ${!box.hidden && html`<label class="field inline wide"><span><b>Global hediye</b> (ülkedeki bütün odalarda duyurulur: gönderenin ve alıcının adıyla)<br /><small class="muted">${box.hint}</small></span><input type="checkbox" checked=${v.global} disabled=${box.disabled} onChange=${set('global')} />${was(!!v.global !== !!o?.global, o?.global ? 'global' : 'global değil')}</label>`}
