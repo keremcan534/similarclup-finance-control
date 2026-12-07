@@ -25,7 +25,7 @@ export const TOPICS = [
     ]),
   ]),
   topic('users', 'Topluluk', '👥', 'Kullanıcılar', 'Hesaplar, doğrulama ve profil.', [
-    group('Hesaplar', [page('app-users', 'Kullanıcı ara', 'Bir kişiyi bulun, hesabını görün, askıya alın.'), page('app-economy', 'Kişiye eşya ver', 'Bir kişiye mağaza eşyası verin ya da geri alın.'), set('yeni-uye')]),
+    group('Hesaplar', [page('app-users', 'Kullanıcı ara', 'Bir kişiyi bulun; askıya alın ya da yaptırım verin.'), page('app-economy', 'Kişiye eşya ver', 'Bir kişiye mağaza eşyası verin ya da geri alın.'), set('yeni-uye')]),
     group('Doğrulama', [page('app-verify', 'Doğrulamalar', 'Yüz ve kimlik doğrulama başvuruları.'), set('kimlik')]),
     group('Profil', [set('rozetler'), set('profil')]),
   ]),
