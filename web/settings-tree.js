@@ -243,8 +243,9 @@ export const SECTIONS = [
       list('Bağ seviyeleri', ['bond_levels|Gereken puan'], 'Lv.'),
     ]),
     part('Koruma', [
-      crit('Hediyesiz günde düşüş', { main: 'guard_drop_pct|Yüzde|%' }, ['guard_drop_from|Yüzde, bu puandan itibaren|puan', 'guard_drop_flat|Altındakilerde sabit|puan']),
-      crit('Koruma eşiği', { main: 'guard_threshold_per_level|Yankı seviyesi başına en fazla|puan' }, ['guard_threshold_days|Değiştirme aralığı|gün']),
+      crit('Koruma puanı', { main: 'guard_coins_per_point|1 puan için|jeton' }),
+      crit('Az hediyeli günde düşüş', { main: 'guard_drop_points|Gece düşen|puan' }, ['guard_day_min_points|Günde en az|puan']),
+      crit('Koruma eşiği', { main: 'guard_threshold_max|En fazla|puan' }, ['guard_threshold_days|Değiştirme aralığı|gün']),
       crit('Koruma listesi', { main: 'guard_list_max|En fazla|kişi' }),
     ]),
   ]),
