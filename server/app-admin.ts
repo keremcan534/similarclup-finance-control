@@ -13,7 +13,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { audit, can, need, type Ctx, type Permission } from './context.ts';
-import { HttpError, bad, type Router } from './lib/http.ts';
+import { HttpError, bad, forbidden, type Router } from './lib/http.ts';
 import { lastSync, syncFromApp } from './app-sync.ts';
 
 export type AppLink = { url: string; key: string } | null;
@@ -29,6 +29,24 @@ export function appLink(env: NodeJS.ProcessEnv = process.env): AppLink {
  * [method, the app's path, the permission it needs here (or a list: any one of them)]. Served here at
  * /api/app/<the rest after /api/admin/>.
  */
+/** Who may look at Mağaza (its items, their pictures and videos): the full permission or any of its parts. */
+export const SHOP_SEE: Permission[] = ['app.shop', 'app.shop_view', 'app.shop_price', 'app.shop_publish'];
+/** What a part of the shop's permission may change in an item (owners, 7 Dec 2026); `id` always goes. */
+export const SHOP_FIELDS: Partial<Record<Permission, string[]>> = {
+  'app.shop_price': ['price', 'days', 'minVip', 'minLevel'],
+  'app.shop_publish': ['enabled', 'soon', 'sale'],
+};
+const SHOP_FIELD_TR: Record<string, string> = { name: 'ad', price: 'fiyat', days: 'süre', minVip: 'VIP', minLevel: 'oda seviyesi', enabled: 'satışta', sale: 'satışta', soon: 'Yakında', plans: 'süre seçenekleri', art: 'resim', motion: 'hareketli resim', look: 'görünüm', plate: 'isim plakası', video: 'video', icon: 'ikon' };
+/** A change to a shop item by someone with only part of the shop's permission: only that part's fields. */
+export function shopFieldsAllowed(ctx: Ctx, body: unknown) {
+  if (can(ctx, 'app.shop')) return;
+  const ok = new Set(['id']);
+  for (const [perm, fields] of Object.entries(SHOP_FIELDS)) if (can(ctx, perm)) for (const f of fields!) ok.add(f);
+  const extra = Object.keys(body && typeof body === 'object' ? body : {}).filter((k) => !ok.has(k));
+  if (extra.length) throw forbidden(`Bu değişiklik için yetkiniz yok: ${extra.map((k) => SHOP_FIELD_TR[k] ?? k).join(', ')}`);
+}
+const SHOP_UPDATES = new Set(['/api/admin/shop/update', '/api/admin/room-bgs/update']);
+
 export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Hediyeler: the admins' own and the app's own (?builtin=1 lists them, reset takes one back to the app's values).
   ['GET', '/api/admin/gifts', 'app.gifts'],
@@ -63,22 +81,23 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/emoji/stickers/order', 'app.emojis'],
   // Mağaza (the app's shop-items.mjs): frames and entry effects, the app's own and the team's (uploads shopframe, and
   // giftvideo / giftsource for an entry effect's video, as a gift's).
-  ['GET', '/api/admin/shop', 'app.shop'],
+  // Looking at it: any of the shop's permissions; prices and putting on sale: their own (the fields: SHOP_FIELDS).
+  ['GET', '/api/admin/shop', SHOP_SEE],
   ['POST', '/api/admin/shop', 'app.shop'],
-  ['POST', '/api/admin/shop/update', 'app.shop'],
+  ['POST', '/api/admin/shop/update', ['app.shop', 'app.shop_price', 'app.shop_publish']],
   ['POST', '/api/admin/shop/reset', 'app.shop'],
   ['POST', '/api/admin/shop/delete', 'app.shop'],
-  ['POST', '/api/admin/shop/order', 'app.shop'],
+  ['POST', '/api/admin/shop/order', ['app.shop', 'app.shop_publish']],
   // Düzenle › Bölüm: a frame to Ses halkası (the app's shop-items.mjs moveToWave).
   ['POST', '/api/admin/shop/move', 'app.shop'],
   // Mağaza › Oda arka planı (the app's room-bgs.mjs): the rooms' backgrounds, the app's own and the team's (upload
   // roombgart). Deleting a paid one refunds its holders' unused part (the app works it out and audits it).
-  ['GET', '/api/admin/room-bgs', 'app.shop'],
+  ['GET', '/api/admin/room-bgs', SHOP_SEE],
   ['POST', '/api/admin/room-bgs', 'app.shop'],
-  ['POST', '/api/admin/room-bgs/update', 'app.shop'],
+  ['POST', '/api/admin/room-bgs/update', ['app.shop', 'app.shop_price', 'app.shop_publish']],
   ['POST', '/api/admin/room-bgs/reset', 'app.shop'],
   ['POST', '/api/admin/room-bgs/delete', 'app.shop'],
-  ['POST', '/api/admin/room-bgs/order', 'app.shop'],
+  ['POST', '/api/admin/room-bgs/order', ['app.shop', 'app.shop_publish']],
   // Seviyeler ve VIP (the app's levels-admin.mjs): every system's settings, the change preview, saving (a drop asks
   // for a confirm first), back to today's values, the level drops.
   // Oda roketi (the app's room-rocket.mjs): on / off, the levels' goals and prizes, the last launches.
@@ -437,7 +456,7 @@ const UPLOADS: Record<string, Permission[]> = {
 // The app serves these files to anyone with the address (media.mjs GET /api/media/f/…); the panel still asks for a
 // page that shows them: gift art and a mark kind's overlay, a reported post's or room's picture, a ticket's photo, a
 // notice's or event's picture, a Dans Pisti song (played).
-const FILE_PERMS: Permission[] = ['app.gifts', 'app.dance', 'app.emojis', 'app.shop', 'app.complaints', 'app.support', 'app.notices', 'app.events', 'app.sanctions', 'app.sanctions_full'];
+const FILE_PERMS: Permission[] = ['app.gifts', 'app.dance', 'app.emojis', ...SHOP_SEE, 'app.complaints', 'app.support', 'app.notices', 'app.events', 'app.sanctions', 'app.sanctions_full'];
 
 const off = () => new HttpError(503, 'Uygulama bağlantısı ayarlı değil: sunucuda FC_APP_API_URL ve FC_APP_API_KEY gerekli', 'app_off');
 
@@ -566,6 +585,7 @@ export function appRoutes(r: Router<Ctx>, link: AppLink) {
     const perms = Array.isArray(perm) ? perm : [perm];
     r.add(method, localPath(path), async (req, ctx) => {
       if (!perms.some((p) => can(ctx, p))) need(ctx, perms[0]);
+      if (SHOP_UPDATES.has(path)) shopFieldsAllowed(ctx, req.body);
       const query = method === 'GET' ? req.query.toString() : '';
       // A preview (Canlı ayarlar, a performance dry run: dryRun) or a calculation changes nothing: no row for it.
       const logged = method !== 'GET' && !COMPUTE_ONLY.has(path) && (req.body as { dryRun?: unknown } | null)?.dryRun !== true;
