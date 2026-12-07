@@ -40,8 +40,10 @@ const KINDS = [
   ['app', 'Uygulamanın'],
   ['mine', 'Eklenenler'],
   ['changed', 'Değiştirilenler'],
+  // Yakında (owners, 7 Dec 2026): the gifts waiting on the shelf, the app's own and the added ones alike.
+  ['soon', 'Yakında'],
 ];
-const kindOk = (k, g) => k === 'all' || (k === 'app' && g.builtin) || (k === 'mine' && !g.builtin) || (k === 'changed' && g.builtin && g.changed?.length > 0);
+const kindOk = (k, g) => k === 'all' || (k === 'app' && g.builtin) || (k === 'mine' && !g.builtin) || (k === 'changed' && g.builtin && g.changed?.length > 0) || (k === 'soon' && g.soon === true);
 
 /** What a picked file is uploaded as (the app's upload kinds), or null when the app won't take it. */
 export function typeOf(kind, file) {
@@ -186,7 +188,7 @@ export function AppGifts({ query }) {
       ${[['all', 'Tümü'], ...CATS].map(([k, l]) => html`<button class=${`chip ${shelf === k ? 'on' : ''}`} onClick=${() => setShelf(k)}>${l}</button>`)}
     </div>
     <div class="row gap wrap" style="margin-bottom:10px">
-      ${KINDS.map(([k, l]) => html`<button class=${`chip ${kind === k ? 'on' : ''}`} onClick=${() => setKind(k)}>${l}</button>`)}
+      ${KINDS.map(([k, l]) => html`<button class=${`chip ${kind === k ? 'on' : ''}`} onClick=${() => setKind(k)}>${l}${k === 'soon' && list.data ? ` (${list.data.gifts.filter((g) => g.soon === true).length})` : ''}</button>`)}
       <input type="search" class="list-search" placeholder="Hediye ara: ad, emoji ya da kimlik" aria-label="Hediye ara" value=${q} onInput=${(e) => setQ(e.target.value)} />
     </div>
     <${Loading} state=${list}>${(d) => html`

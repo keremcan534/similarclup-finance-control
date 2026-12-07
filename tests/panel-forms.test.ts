@@ -418,6 +418,9 @@ test('Hediyeler sayfası: Yakında seçimi ve bağ hediyesinin rafı', async () 
   assert.match(page, /\$\{html`<label class="field inline wide"><span><b>Yakında<\/b>/);
   assert.match(page, /\.\.\.\(soon \? \{ enabled: false \} : \{\}\)/);
   assert.match(page, /await post\('\/api\/app\/gifts\/update', \{ id, soon: true, \.\.\.\(fields\.enabled \? \{ enabled: true \} : \{\}\) \}\);/);
+  // Süzgeç: Yakında olanlar (7 Dec 2026), kaç tane olduğu düğmede.
+  assert.match(page, /\['soon', 'Yakında'\]/);
+  assert.match(page, /\(k === 'soon' && g\.soon === true\)/);
   assert.match(page, /<b>Yakında<\/b> \(rafta soluk görünür, üstünde "Yakında" yazar, gönderilemez/);
   assert.match(page, /\$\{g\.soon \? html` <\$\{Badge\} s="passive" label="Yakında" \/>` : ''\}/);
   assert.match(page, /isBondGift\(gift\) \? CATS\.filter\(\(\[k\]\) => k === 'family' \|\| k === 'couple'\) : app \? CATS\.filter\(\(\[k\]\) => k !== 'rank'\) : CATS/);
