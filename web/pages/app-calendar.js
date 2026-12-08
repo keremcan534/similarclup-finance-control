@@ -27,6 +27,7 @@ export function AppCalendar() {
     actions=${editable && html`<${Button} kind="primary" onClick=${() => setEdit({})}>+ Yeni etkinlik</${Button}>`}
   >
     <${Loading} state=${data}>${(d) => html`
+      ${d.on === false && html`<div class="note warn">Takvim şu an kapalı: hiçbir etkinlik açılmaz, hazır etkinliklere bağlı ürünler satılmaz, uygulamada Sezonluk “Yakında” yazar. Buradan her şeyi hazırlayabilirsiniz; açmak için Canlı ayarlar › Takvim açık / kapalı.</div>`}
       <${Summary} d=${d} />
       <${Tabs} tabs=${[['list', '☰ Etkinlikler'], ['year', '📅 Yıl'], ['dates', '🕌 Yıllık tarihler']]} value=${tab} onChange=${setTab} />
       ${tab === 'list' && html`<${EventList} d=${d} onEdit=${setEdit} />`}

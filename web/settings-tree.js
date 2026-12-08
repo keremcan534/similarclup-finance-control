@@ -307,6 +307,7 @@ export const SECTIONS = [
   section('sistem-mesaj', 'msg', 'Sistem bildirimleri', 'SimilarClub Sistem’in göndermeyeceği bildirimler.', [part('', [crit('Kapalı bildirimler', { main: 'system_notices_off|Şu an kapalı' })])]),
   // ---- Hediye ve mağaza
   section('gizli', 'gift', 'Gizli hediye ve ürünler', 'Uygulamada gösterilmeyen hediyeler ve mağaza ürünleri.', [part('', [crit('Gizli hediyeler', { main: 'gifts_hidden|Şu an gizli' }), crit('Mağazada gizli ürünler', { main: 'shop_hidden|Şu an gizli' })])]),
+  section('takvim', 'gift', 'Takvim açık / kapalı', 'Açıkken burç sezonları ve özel günler tarihlerinde kendiliğinden çalışır.', [part('', [crit('Takvim ve Özel Günler', { on: 'calendar_on' })])]),
   section('carsi', 'gift', 'Çarşı süre paketleri', 'Ürünlerin 7 ve 15 günlük fiyatı.', [part('', [crit('Otomatik süre paketleri', { on: 'shop_auto_plans_on' }, ['shop_plan7_pct|7 günlük, 30 günlük fiyatın|%', 'shop_plan15_pct|15 günlük, 30 günlük fiyatın|%'])])]),
   section('global', 'gift', 'Global hediye', 'Bütün odalara duyurulan hediyeler.', [part('', [crit('Global hediye', { main: 'global_gift_min_price|En düşük fiyat|jeton' }, ['global_gift_gap_seconds|İki duyuru arası|saniye', 'global_gift_fx_on|Animasyon bütün odalarda'])])]),
   section('ucretsiz', 'gift', 'Ücretsiz hediye', 'Fiyatı 0 olan hediyelerin günlük sınırı.', [part('', [crit('Ücretsiz hediye', { main: 'free_gift_daily|Kişi başı günde en çok|adet' })])]),
