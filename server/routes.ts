@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { LoginGuard, checkCredentials, hashPassword, login, logout, newApiKey, newTotpSecret, totpStep, verifyPassword } from './auth.ts';
+import { LoginGuard, checkCredentials, hashPassword, login, logout, newApiKey, newTotpSecret, stepUp, totpStep, verifyPassword } from './auth.ts';
 import { ALL_PERMISSIONS, PERMISSIONS, agencyScope, assertAgencyAccess, audit, can, currency, need, setting, today, verifyAuditChain, type Ctx } from './context.ts';
 import { appRoutes, type AppLink } from './app-admin.ts';
 import { createRow, updateRow, type Resource } from './lib/crud.ts';
@@ -255,6 +255,21 @@ export function buildRouter(cfg: AppConfig) {
     return { __cookie: 'fc_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0', ok: true };
   });
   r.get('/api/auth/me', (_req, ctx) => ({ user: me(ctx) }));
+  // Kimliğimi doğrula: the password and the phone's code again, on this session (Coins Bank's changes need it fresh).
+  r.post(
+    '/api/auth/step-up',
+    async (req, ctx) => {
+      const token = (req.headers.authorization ?? '').replace(/^Bearer /, '') || (req as any).sessionToken;
+      try {
+        return { stepUpAt: await stepUp(ctx, token, reqStr(req.body?.password, 'password', 200), str(req.body?.code, 'code', { max: 10 }) ?? undefined, { guard, ip: req.ip }) };
+      } catch (e) {
+        // A wrong password or code is a 400 here: a 401 would send the person to the login screen.
+        if (e instanceof HttpError && e.status === 401 && e.code !== 'unauthenticated') throw new HttpError(400, e.code === 'invalid_login' ? 'Parola hatalı' : e.message, e.code);
+        throw e;
+      }
+    },
+    { maxBody: 4 * 1024 },
+  );
   r.post('/api/auth/password', async (req, ctx) => {
     const u = ctx.user!;
     try {

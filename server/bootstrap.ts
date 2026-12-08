@@ -51,6 +51,7 @@ export const SYSTEM_ROLES: { key: string; name: string; scope: 'platform' | 'age
       'app.agencies',
       'app.agency_ledger',
       'app.jeton',
+      'app.store',
     ],
   },
   {

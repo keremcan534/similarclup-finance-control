@@ -72,7 +72,7 @@ export const TOPICS = [
   ]),
   topic('coin', 'Para', '🪙', 'Jeton ve ödemeler', 'Jeton satışı, para çekme ve kurlar.', [
     group('Para çıkışı', [page('app-withdrawals', 'Para çekme', 'Yayıncıların para çekme talepleri.'), set('cekim'), page('app-refunds', 'İadeler ve cüzdan', 'Mağaza alımı iadesi ve cüzdan dökümü.')]),
-    group('Jeton satışı', [set('paketler'), page('app-jeton', 'Jeton Noktası', 'Bayi hesapları ve toptan satış.'), page('app-jeton-load', 'Yönetim jeton yükleme', 'Ödeme yapan kişiye jeton yükleyin.')]),
+    group('Jeton satışı', [set('paketler'), page('app-jeton', 'Jeton Noktası', 'Bayi hesapları ve toptan satış.'), page('app-jeton-load', 'Yönetim jeton yükleme', 'Ödeme yapan kişiye jeton yükleyin.'), page('app-coins-bank', 'Coins Bank (web mağaza)', 'Web mağazasının satışları, siparişleri, paketleri ve ayarları.')]),
     group('Kurlar', [set('kurlar')]),
   ]),
   topic('books', 'Para', '📒', 'Muhasebe', 'Raporlar, kayıtlar, hesaplar ve giderler.', [
