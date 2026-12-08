@@ -29,6 +29,7 @@ export const PROVIDER_TR = {
   not_configured: 'anahtarları girilmemiş',
   sandbox_on_real_server: 'test sağlayıcısı, gerçek para sunucusunda çalışmaz',
   not_approved: 'sahiplerin onayı yok (STORE_PROVIDERS_APPROVED)',
+  real_on_test_server: 'gerçek ödeme sağlayıcısı, test sunucusunda çalışmaz',
   switched_off: 'panelden kapatıldı',
 };
 /** Why a paid order waits for staff (hold_reason). */
