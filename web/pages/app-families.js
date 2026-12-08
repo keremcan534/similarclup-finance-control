@@ -566,7 +566,7 @@ async function scorePages(id, until) {
 }
 
 /** A movement's source as the app names it; staff's corrections and the transition's starting experience stand out. */
-const Source = ({ e }) => (e.metric === 'staff' ? html`<span class="badge warn">${e.label}</span>` : e.metric === 'seed' ? html`<span class="badge info">${e.label}</span>` : e.label ?? e.metric);
+const Source = ({ e }) => (e.metric === 'staff' ? html`<span class="badge warn">${e.label}</span>` : e.metric === 'seed' ? html`<span class="badge info">${e.label}</span>` : e.metric === 'decay' ? html`<span class="badge bad">${e.label}</span>` : e.label ?? e.metric);
 
 /**
  * The family's points as Kullanıcılar' staff see them: its level (Lv.N and the level's name), experience (AXP) and the

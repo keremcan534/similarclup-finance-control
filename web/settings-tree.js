@@ -149,6 +149,7 @@ export const SECTIONS = [
     ]),
     part('Seviyeler', [list('Aile seviyeleri', ['family_level_names|Ad', 'family_level_xp|Toplam deneyim', 'family_level_capacity|Üye kapasitesi'], 'Lv.'), list('Kişisel seviyeler', ['family_member_level_names|Ad', 'family_member_level_akp|Toplam katkı'], 'Lv.')]),
     part('Aktiflik', [crit('Ailenin durumu', {}, ['family_active_high_pct|“Çok Aktif” için aktif üye|%', 'family_active_low_pct|“Aktif” için aktif üye|%'])]),
+    part('Seviye düşüşü', [crit('Puan kazanmayan ailenin seviyesi düşer', { on: 'family_decay_on' }, ['family_decay_days|Puansız geçen|gün', 'family_decay_levels|Bir seferde düşen|seviye', 'family_decay_warn_days|Uyarı, düşüşten önce|gün'])]),
   ]),
   section('aile-gorev', 'family', 'Aile görevleri ve sandıkları', 'Görev puanları ve haftalık sandık ödülleri.', [
     part('Görevler', [
@@ -195,7 +196,7 @@ export const SECTIONS = [
   section('aile-asistan', 'family', 'Aile Asistanı', 'Aile sohbetine kendiliğinden yazılan mesajlar.', [
     part('', [
       crit('Kapalı mesajlar', { main: 'family_assistant_off|Şu an kapalı' }),
-      crit('Mesajlar', {}, ['family_assistant_welcome|Yeni üye', 'family_assistant_rank|Rütbe', 'family_assistant_leader|Yeni reis', 'family_assistant_level|Seviye atlama', 'family_assistant_weekly|Haftalık özet', 'family_assistant_anniversary|Yıldönümü']),
+      crit('Mesajlar', {}, ['family_assistant_welcome|Yeni üye', 'family_assistant_rank|Rütbe', 'family_assistant_leader|Yeni reis', 'family_assistant_level|Seviye atlama', 'family_assistant_weekly|Haftalık özet', 'family_assistant_anniversary|Yıldönümü', 'family_assistant_decay_warn|Seviye düşüşü uyarısı', 'family_assistant_decay|Seviye düştü']),
     ]),
   ]),
   section('iliski', 'family', 'İlişki kuralları', 'Teklif, İlişki Deneyimi, Kalp Seviyesi ve odadaki çift efektleri.', [
