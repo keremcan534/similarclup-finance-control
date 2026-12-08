@@ -273,6 +273,13 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Asistan itirazları (the app's agency-assistants.mjs, 25 Nov 2026): disputes over removing an assistant.
   ['GET', '/api/admin/agency/assistant-removals', 'app.agencies'],
   ['POST', '/api/admin/agency/assistant-removals/resolve', 'app.agencies'],
+  // Takvim ve Özel Günler (the app's calendar.mjs): burç seasons and special days, their yearly dates and linked items.
+  ['GET', '/api/admin/calendar', 'app.calendar'],
+  ['POST', '/api/admin/calendar', 'app.calendar'],
+  ['POST', '/api/admin/calendar/status', 'app.calendar'],
+  ['POST', '/api/admin/calendar/items', 'app.calendar'],
+  ['POST', '/api/admin/calendar/dates', 'app.calendar'],
+  ['POST', '/api/admin/calendar/dates/remove', 'app.calendar'],
   // Banner Yönetimi (the app's banners.mjs): the same staff as the notices.
   ['GET', '/api/admin/banners', 'app.notices'],
   ['POST', '/api/admin/banners', 'app.notices'],

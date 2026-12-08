@@ -35,6 +35,8 @@ import { AppBonds } from './pages/app-bond-looks.js';
 import { AppJetonLoad } from './pages/app-jeton-load.js';
 import { AppHostBonus } from './pages/app-host-bonus.js';
 import { AppBanners } from './pages/app-banners.js';
+import { AppCalendar } from './pages/app-calendar.js';
+import { AppSeason } from './pages/app-season.js';
 import { AppIntro } from './pages/app-intro.js';
 import { AppRoomRank } from './pages/app-room-rank.js';
 import { AppRelationships } from './pages/app-relationships.js';
@@ -68,6 +70,8 @@ export const PAGES = [
   ['app-levels', 'Seviyeler ve VIP', 'app.levels', AppLevels, 'seviye vip svip rütbe kademe cömertlik yankı cazibe abonelik eşik puan atış hak ödül çerçeve giriş efekti düşme gizle sessiz ziyaret'],
   ['app-ranks', 'Rütbe ayrıcalıkları', 'app.ranks', AppRanks, 'rütbe kademe ayrıcalık hak matris kota şövalye vikont kont markiz dük çeviri emoji kapak askıya al askı'],
   ['app-level-rewards', 'Seviye ve görev ödülleri', 'app.levels', AppLevelRewards, 'seviye vip cömertlik yankı görev arama ödül çanta çantam çerçeve giriş efekti binek sohbet balonu ses dalgası hediye kazan'],
+  ['app-season', 'Sezonluk', 'app.calendar', AppSeason, 'sezonluk sezon burç hediye çerçeve balon yakında kapalı satışta fiyat koleksiyon'],
+  ['app-calendar', 'Takvim ve Özel Günler', 'app.calendar', AppCalendar, 'takvim burç sezon özel gün bayram kandil anma sevgililer tarih diyanet koleksiyon dönem'],
   ['app-banners', 'Banner Yönetimi', 'app.notices', AppBanners, 'banner slider kaydırma odalar tanıtım reklam görsel yayın planı performans tıklama'],
   ['app-intro', 'Açılış Ekranı', 'app.notices', AppIntro, 'açılış ekranı splash tam ekran afiş poster etkinlik tanıtım geri sayım atla çok yakında'],
   ['app-notices', 'Duyurular', 'app.notices', AppNotices, 'duyuru banner bildirim ekip mesaj'],

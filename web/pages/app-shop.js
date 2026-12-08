@@ -22,6 +22,7 @@ import { Badge, Button, Card, Loading, Modal, Page, Tabs, act, html, num, post, 
 import { Stage, typeOf, upload, videoKindOf } from './app-gifts.js';
 import { SORTS, SortBar, sortedIds, useDragOrder } from '../order.js';
 import { RoomBgs } from './app-room-bgs.js';
+import { withoutSeason } from '../season-view.js';
 import { QuickEdit, shopRights } from '../shop-quick.js';
 
 const KINDS = [
@@ -441,7 +442,8 @@ function SeatPreview({ color, size = 64, locked = false }) {
 
 export function AppShop() {
   const { can, meta } = useApp();
-  const list = useApi(meta.app_link ? '/api/app/shop' : null);
+  // Sezonluk items (linked to a calendar event) are on Hediye ve mağaza › Sezonluk, not here (web/season-view.js).
+  const list = withoutSeason(useApi(meta.app_link ? '/api/app/shop' : null), 'items');
   const [kind, setKind] = useState('entry');
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState(null);
@@ -497,6 +499,7 @@ export function AppShop() {
       const shown = items.filter((x) => !w || searchable(`${x.name} ${x.id}`).includes(w));
       return html`
         ${!d.storage && html`<div class="empty bad">Uygulamanın dosya deposu açık değil: resim ve video yüklenemez.</div>`}
+        ${d.seasonal > 0 && html`<p class="note" style="margin:0 0 10px">${num(d.seasonal)} sezonluk ürün burada değil, <a href="#/app-season">Sezonluk</a> sayfasında.</p>`}
         <${Tabs}
           tabs=${KINDS.filter(([k]) => (k !== 'seat' || d.limits.seatDefault) && ((k !== 'ride' && k !== 'specialId') || d.items.some((x) => x.kind === k))).map(([k, l]) => [k, k === 'roombg' ? l : `${l} (${d.items.filter((x) => x.kind === k).length})`])}
           value=${kind}
