@@ -84,7 +84,7 @@ export function kurusIn(text) {
 export const kurusOut = (k) => (Number.isFinite(Number(k)) ? (Number(k) / 100).toFixed(2).replace('.', ',') : '');
 
 /** The limits kept in kuruş (the rest are counts). */
-export const MONEY_LIMITS = ['orderMaxKurus', 'dailyKurus', 'monthlyKurus', 'newAccountDailyKurus', 'globalDailyKurus'];
+export const MONEY_LIMITS = ['orderMaxKurus', 'dailyKurus', 'monthlyKurus', 'newAccountDailyKurus', 'globalDailyKurus', 'kycMonthlyKurus'];
 export const LIMIT_TR = {
   orderMaxKurus: 'Tek sipariş en çok (TL)',
   dailyKurus: 'Kişi başı günlük (TL, 24 saat)',
@@ -96,6 +96,7 @@ export const LIMIT_TR = {
   ipOrdersPerHour: 'Bir adresten saatte sipariş',
   failedPerDay: 'Günde başarısız ödeme',
   globalDailyKurus: 'Mağazanın günlük toplamı (TL, 0: sınırsız)',
+  kycMonthlyKurus: 'Kimlik doğrulaması şartı (30 günde TL üstü, 0: kapalı)',
 };
 
 /**

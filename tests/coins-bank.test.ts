@@ -38,7 +38,7 @@ const SETTINGS = {
   emergencyStop: false,
   provider: 'mock',
   providersOff: [],
-  limits: { orderMaxKurus: 1_000_000, dailyKurus: 2_000_000, monthlyKurus: 5_000_000, newAccountDays: 7, newAccountDailyKurus: 200_000, ordersPerHour: 5, openOrdersMax: 3, ipOrdersPerHour: 10, failedPerDay: 5, globalDailyKurus: 0 },
+  limits: { orderMaxKurus: 1_000_000, dailyKurus: 2_000_000, monthlyKurus: 5_000_000, newAccountDays: 7, newAccountDailyKurus: 200_000, ordersPerHour: 5, openOrdersMax: 3, ipOrdersPerHour: 10, failedPerDay: 5, globalDailyKurus: 0, kycMonthlyKurus: 1_000_000 },
   risk: { holdScore: 50, blockScore: 80 },
   minAge: 18,
   requireBirthDate: true,
@@ -60,8 +60,9 @@ test('ayar formu: yalnız değişen alanlar, uygulamanın beklediği biçimde (T
   assert.equal(form['legal.approved'], false);
   assert.ok(!('appLinks' in form), 'uygulamadan mağazaya bağlantı panelde değiştirilemez');
   assert.deepEqual(cb.changesOf(SETTINGS, form), {});
-  const edited = { ...form, 'limits.dailyKurus': '15.000', 'limits.ordersPerHour': '4', countries: 'tr, de', 'company.name': '  Similar Club A.Ş. ', 'legal.approved': true, 'limits.orderMaxKurus': '10.000,00' };
-  assert.deepEqual(cb.changesOf(SETTINGS, edited), { limits: { dailyKurus: 1_500_000, ordersPerHour: 4 }, countries: ['TR', 'DE'], company: { name: 'Similar Club A.Ş.' }, legal: { approved: true } });
+  assert.equal(form['limits.kycMonthlyKurus'], '10000,00');
+  const edited = { ...form, 'limits.kycMonthlyKurus': '0', 'limits.dailyKurus': '15.000', 'limits.ordersPerHour': '4', countries: 'tr, de', 'company.name': '  Similar Club A.Ş. ', 'legal.approved': true, 'limits.orderMaxKurus': '10.000,00' };
+  assert.deepEqual(cb.changesOf(SETTINGS, edited), { limits: { kycMonthlyKurus: 0, dailyKurus: 1_500_000, ordersPerHour: 4 }, countries: ['TR', 'DE'], company: { name: 'Similar Club A.Ş.' }, legal: { approved: true } });
   assert.throws(() => cb.changesOf(SETTINGS, { ...form, 'limits.dailyKurus': 'çok' }), /Kişi başı günlük.*tutar yazın/);
   assert.throws(() => cb.changesOf(SETTINGS, { ...form, minAge: '18,5' }), /tam sayı yazın/);
   // A key the form doesn't know is never sent.
