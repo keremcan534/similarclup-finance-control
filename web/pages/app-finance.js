@@ -253,6 +253,7 @@ export function AppPayouts() {
   };
   return html`<${Page} title="Ajans ödemeleri" subtitle="Ajansların komisyon ödeme talepleri: onay, banka havalesinden sonra ödendi işareti, ret ya da iptal. Kendi ajansının ya da kendi talebinin ödemesine kimse karar veremez.">
     ${prompt}
+    <p class="note">Ajans sahibi hak edişini uygulamadan bir Jeton Noktası'na da aktarabilir. Bu aktarımlar burada hemen <b>Ödendi</b> görünür ve "Jeton Noktası" diye işaretlidir: TL'yi Jeton Noktası ajansa öder, merkez bir şey göndermez. Açıp kapatmak: Ajanslar › Ağ kuralları › Ödeme kuralları.</p>
     ${twoPerson && html`<p class="note">İki kişili onay açık: onaylayan kişi ödendi işaretleyemez. Bu panelden yapılan bütün işlemler uygulamada aynı hesaptan (Finance Control) sayılır; panelden onaylanan bir ödemenin ödendi işaretini uygulamadaki Yönetim'den başka bir yönetici yapmalıdır.</p>`}
     <${Chips} value=${status} options=${P_STATUS} onChange=${setStatus} />
     <${Loading} state=${list}>${(d) => html`<${Table}
@@ -261,15 +262,15 @@ export function AppPayouts() {
         { key: 'requestedAt', label: 'Talep', render: (p) => html`${dateTimeTr(p.requestedAt)}<br /><small class="muted">${p.requestedBy}</small>` },
         { key: 'agency', label: 'Ajans', render: (p) => html`${p.agency.name}<br /><small class="muted">${p.agency.code}</small>` },
         { key: 'amount', label: 'Tutar', align: 'right', render: (p) => html`${money(p)}<br /><small class="muted">${usd(p.usd)}</small>` },
-        { key: 'tl', label: 'Gönderilecek TL', align: 'right', render: (p) => (['pending', 'ready', 'paid'].includes(p.status) ? tlOf(p, d.payUsdTry) : '—') },
+        { key: 'tl', label: 'Gönderilecek TL', align: 'right', render: (p) => (p.bank ? html`${tlText(p.payTl)}<br /><small class="muted">Jeton Noktası öder</small>` : ['pending', 'ready', 'paid'].includes(p.status) ? tlOf(p, d.payUsdTry) : '—') },
         {
           key: 'status',
           label: 'Durum',
           render: (p) =>
-            html`<${Badge} s=${STATUS_BADGE[p.status]} label=${p.statusLabel} />${p.payable === false ? html` <${Badge} s="warning" label="Test parası" />` : ''}${payoutBan(p) ? html`<small style="display:block;font-weight:700;color:#c0392b">⚠ ${payoutBan(p)}</small>` : ''}`,
+            html`<${Badge} s=${STATUS_BADGE[p.status]} label=${p.statusLabel} />${p.bank ? html` <${Badge} s="active" label="Jeton Noktası" />` : ''}${p.payable === false ? html` <${Badge} s="warning" label="Test parası" />` : ''}${payoutBan(p) ? html`<small style="display:block;font-weight:700;color:#c0392b">⚠ ${payoutBan(p)}</small>` : ''}`,
         },
         { key: 'approvedBy', label: 'Onaylayan', render: (p) => (p.approvedBy ? html`${p.approvedBy}<br /><small class="muted">${dateTimeTr(p.approvedAt)}</small>` : '—') },
-        { key: 'paymentRef', label: 'Dekont', render: (p) => p.paymentRef ?? '—' },
+        { key: 'paymentRef', label: 'Dekont', render: (p) => (p.bank ? html`Jeton Noktası'na aktarıldı<br /><small class="muted">${p.bank.name ?? '—'}${p.bank.no ? html` · <span class="num">${p.bank.no}</span>` : ''}</small>` : p.paymentRef ?? '—') },
         { key: 'note', label: 'Not', render: (p) => p.note || '—' },
         {
           key: 'a',
