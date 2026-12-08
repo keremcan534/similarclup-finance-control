@@ -53,6 +53,9 @@ export const SECTIONS = [
   section('profil', 'users', 'Profil izleri ve özel albüm', 'Profilde kalan hediye izi ve yayıncının ücretli albümü.', [
     part('', [crit('Profil izi', { main: 'mark_hours|Profilde kalma|saat' }), crit('Özel albüm', { main: 'private_album_price|Açma fiyatı|jeton' })]),
   ]),
+  section('dogum-gunu', 'users', 'Doğum günü kutlaması', 'Doğum gününde giden mesaj, çerçeve ve sohbet balonu.', [
+    part('', [crit('Doğum günü kutlaması', { on: 'birthday_on' }, ['birthday_title|Mesaj başlığı', 'birthday_body|Mesaj metni'])]),
+  ]),
   // ---- Şikâyet ve destek
   section('destek', 'care', 'Destek yapay zekâsı', 'Destek sorularına yapay zekânın verdiği yanıt ve harcama sınırı.', [
     part('', [crit('Yapay zekâ yanıtı', { on: 'support_ai_on' }, ['support_ai_daily_usd|Günde en çok|USD', 'support_ai_total_usd|Toplam en çok|USD'])]),

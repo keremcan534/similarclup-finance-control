@@ -40,6 +40,7 @@ import { AppRoomRank } from './pages/app-room-rank.js';
 import { AppRelationships } from './pages/app-relationships.js';
 import { AppFamilies } from './pages/app-families.js';
 import { AppAssistantDisputes } from './pages/app-assistant-disputes.js';
+import { AppBirthdays } from './pages/app-birthdays.js';
 
 // Every page: [route, its old name (found by it too), permission, page, words it is found by]. Where a page sits and what
 // the menu calls it is web/topics.js; routes never change (links and bookmarks keep working).
@@ -53,6 +54,7 @@ export const PAGES = [
   ['app-complaints', 'Şikâyetler', 'app.complaints', AppComplaints, 'şikayet rapor bildirim an yorum oda kapak aile'],
   ['app-support', 'Destek', 'app.support', AppSupport, 'destek talep yardım yanıt'],
   ['app-families', 'Aileler', 'app.users', AppFamilies, 'aile oluştur kur kurucu lider reis üye klan rütbe kısıtla askı dağıt devir geçmiş kapak duyuru sohbet mesaj sil puan seviye deneyim axp akp abp birlik katkı görev görevler mücadele mücadeleler itiraz rekabet koleksiyon parça rozet çerçeve sohbet teması madalya unvan anıt birlik anıtı hazine sandık şüpheli hile tarama güvenlik beklet bekletme serbest bırak itiraz cihaz telefon karşılıklı hediye'],
+  ['app-birthdays', 'Doğum günleri', 'app.users', AppBirthdays, 'doğum günü tarihi kutlama tebrik mesaj çerçeve sohbet balonu çanta hediye kadın erkek pasta'],
   ['app-relationships', 'İlişkiler', 'app.users', AppRelationships, 'ilişki çift kalp teklif partner sevgili ayrılık bitirme kayıt inceleme yüzük'],
   ['app-gifts', 'Hediyeler', 'app.gifts', AppGifts, 'hediye video svga ikon animasyon raf fiyat global duyuru profil izi iz türü muzip kaka su kırık cam terlik'],
   ['app-emojis', 'Emojiler', 'app.emojis', AppEmojis, 'emoji çıkartma sticker paket lottie'],
