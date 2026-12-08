@@ -28,6 +28,7 @@ export const TOPICS = [
     group('Hesaplar', [page('app-users', 'Kullanıcı ara', 'Bir kişiyi bulun; askıya alın ya da yaptırım verin.'), page('app-economy', 'Kişiye eşya ver', 'Bir kişiye mağaza eşyası verin ya da geri alın.'), set('yeni-uye')]),
     group('Doğrulama', [page('app-verify', 'Doğrulamalar', 'Yüz ve kimlik doğrulama başvuruları.'), set('kimlik')]),
     group('Profil', [set('rozetler'), set('profil')]),
+    group('Kutlamalar', [page('app-birthdays', 'Doğum günleri', 'Doğum gününde giden mesaj ve hediyeler, kimlere gittiği.'), set('dogum-gunu')]),
   ]),
   topic('care', 'Topluluk', '🛟', 'Şikâyet ve destek', 'Şikâyetler, cezalar ve destek talepleri.', [
     group('Şikâyet ve ceza', [page('app-complaints', 'Şikâyetler', 'Kişi, oda, mesaj ve an şikâyetleri.'), page('app-sanctions', 'Yaptırımlar', 'Ban, susturma ve itirazlar.')]),
