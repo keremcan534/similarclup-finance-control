@@ -1,4 +1,4 @@
-import { Badge, Button, Card, DateRange, Form, Loading, Modal, Page, Table, Tabs, act, dateTr, html, minorToInput, money, monthStart, num, post, put, qs, today, useApi, useApp, useState } from '../lib.js';
+import { Badge, Button, Card, DateRange, Form, Loading, Modal, Page, Table, Tabs, act, dateTr, del, html, minorToInput, money, monthStart, num, post, put, qs, today, useApi, useApp, usePrompt, useState } from '../lib.js';
 import { CsvImport } from './ledger.js';
 
 const fiat = (meta) => meta.currencies.filter((c) => c.kind === 'fiat').map((c) => c.code);
@@ -128,6 +128,19 @@ const serviceFields = [
 ];
 const serviceOf = (v) => (v.service === OTHER ? String(v.service_other ?? '').trim() : v.service);
 const serviceName = (key) => APP_SERVICES.find(([k]) => k === key)?.[1] ?? key;
+const curName = (c) => ({ USD: 'ABD doları (USD)', TRY: 'Türk lirası (TL)', EUR: 'Euro (EUR)', GBP: 'Sterlin (GBP)' })[c] ?? c;
+/** The amount fields of a tariff; every money label names the currency chosen at the top, so nobody types TL into a USD box. */
+const tariffAmountFields = (meta) => [
+  { name: 'currency', label: 'Para birimi (aşağıdaki bütün tutarlar bu para biriminde)', type: 'select', options: fiat(meta).map((c) => [c, curName(c)]), required: true, def: 'USD' },
+  { name: 'unit', label: 'Kullanım birimi (dakika, GB, istek…)', required: true, def: 'dakika' },
+  { name: 'fixed_monthly', label: (v) => `Sabit aylık ücret, ${v.currency || 'USD'} (kullanımdan bağımsız her ay ödenen; yoksa boş bırakın)`, type: 'money' },
+  { name: 'included_quantity', label: 'Ücrete dahil kullanım (bu miktara kadar ek ücret yok)', type: 'decimal', def: '0' },
+  { name: 'unit_price', label: (v) => `Birim başı fiyat, ${v.currency || 'USD'} (dahil kullanımın üstündeki her birim için)`, type: 'decimal', def: '0' },
+  { name: 'tiers', label: 'Kademeler (isteğe bağlı) — satır başına "eşik;birim fiyat"', type: 'textarea', wide: true, hint: 'Kota üstü miktara dilimli uygulanır. Örn: 0;0.004 ⏎ 1000000;0.003' },
+  { name: 'tax_percent', label: 'Vergi / ek ücret %', type: 'decimal', def: '0' },
+  { name: 'payment_terms_days', label: 'Ödeme vadesi (gün)', type: 'number', def: '0' },
+];
+const tiersOf = (v) => (v.tiers ? v.tiers.split(/\n/).map((l) => l.split(/[;,\t]/)).filter((x) => x.length >= 2).map(([from, unit_price]) => ({ from: from.trim(), unit_price: unit_price.trim() })) : []);
 
 export function Costs() {
   const { can, meta } = useApp();
@@ -140,6 +153,8 @@ export function Costs() {
   const invoices = useApi(tab === 'invoices' ? '/api/invoices' : null);
   const [form, setForm] = useState(null);
   const [csv, setCsv] = useState(false);
+  const [fix, setFix] = useState(null);
+  const [ask, prompt] = usePrompt();
   const provOpts = (providers.data?.rows ?? []).map((p) => [String(p.id), p.name]);
   const total = (costs.data?.lines ?? []).reduce((m, l) => ((m[l.currency] = (m[l.currency] ?? 0n) + BigInt(l.amount_minor ?? 0)), m), {});
   return html`<${Page} title="Sunucu ve teknik servis maliyetleri" subtitle="Tarife × kullanım = tahmini maliyet; fatura gelince kesinleşir ve mutabakat yapılır. Verisi olmayan servis sıfır gösterilmez." actions=${html`<input type="month" value=${period} onChange=${(e) => setPeriod(e.target.value)} aria-label="Dönem" />`}>
@@ -180,6 +195,10 @@ export function Costs() {
         { key: 'unit_price', label: 'Kota üstü birim fiyat', align: 'right', render: (r) => (r.tiers ? 'kademeli' : `${r.unit_price} ${r.currency}`) },
         { key: 'tax_percent', label: 'Vergi %', align: 'right' },
         { key: 'valid', label: 'Geçerlilik', render: (r) => `${dateTr(r.valid_from)} → ${r.valid_to ? dateTr(r.valid_to) : 'süresiz'}` },
+        { key: 'act', label: '', render: (r) => can('costs.edit') && html`<div class="row gap"><${Button} onClick=${() => setFix(r)}>Düzelt</${Button}><${Button} kind="danger" onClick=${async () => {
+          const v = await ask(`Tarifeyi sil: ${r.provider} · ${serviceName(r.service)}`, { text: `${dateTr(r.valid_from)} başlangıçlı bu tarife silinir; varsa önceki tarife bu dönemi yeniden kapsar. Yanlış girilen tarifeler için.`, label: 'Neden siliyorsunuz?', ok: 'Tarifeyi sil' });
+          if (v && (await act(() => del(`/api/tariffs/${r.id}`, { reason: v.reason }), 'Tarife silindi'))) tariffs.reload();
+        }}>Sil</${Button}></div>` },
       ]} rows=${d.rows} />`}</${Loading}>
     </${Card}>`}
     ${tab === 'usage' && html`<${Card} title=${`Kullanım kayıtları (${period})`} actions=${can('costs.edit') && html`<${Button} onClick=${() => setForm('usage')}>Manuel kullanım gir</${Button}><${Button} onClick=${() => setCsv(true)}>CSV</${Button}>`}>
@@ -196,25 +215,26 @@ export function Costs() {
       ]} rows=${d.rows} />`}</${Loading}>
     </${Card}>`}
     ${form === 'tariff' && html`<${Modal} title="Yeni tarife sürümü" onClose=${() => setForm(null)}>
-      <div class="note">Aynı sağlayıcı+servis için önceki tarife bu tarihte kapanır.</div>
+      <div class="note">Aynı sağlayıcı+servis için önceki tarife bu tarihte kapanır. Yanlış girdiyseniz yenisini değil, satırdaki <strong>Düzelt</strong>'i kullanın.</div>
       <${Form} fields=${[
         { name: 'provider_id', label: 'Sağlayıcı', type: 'select', options: provOpts, required: true },
         ...serviceFields,
-        { name: 'unit', label: 'Kullanım birimi (dakika, GB, istek…)', required: true, def: 'dakika' },
-        { name: 'currency', label: 'Para birimi', type: 'select', options: fiat(meta), required: true, def: 'USD' },
-        { name: 'fixed_monthly', label: 'Sabit aylık ücret', type: 'money' },
-        { name: 'included_quantity', label: 'Dahil kullanım kotası', type: 'decimal', def: '0' },
-        { name: 'unit_price', label: 'Kota üstü birim fiyat', type: 'decimal', def: '0' },
-        { name: 'tiers', label: 'Kademeler (isteğe bağlı) — satır başına "eşik;birim fiyat"', type: 'textarea', wide: true, hint: 'Kota üstü miktara dilimli uygulanır. Örn: 0;0.004 ⏎ 1000000;0.003' },
-        { name: 'tax_percent', label: 'Vergi / ek ücret %', type: 'decimal', def: '0' },
-        { name: 'payment_terms_days', label: 'Ödeme vadesi (gün)', type: 'number', def: '0' },
+        ...tariffAmountFields(meta),
         { name: 'valid_from', label: 'Geçerlilik başlangıcı', type: 'date', required: true, def: monthStart() },
       ]} onCancel=${() => setForm(null)} onSubmit=${async (v) => {
-        const tiers = v.tiers ? v.tiers.split(/\n/).map((l) => l.split(/[;,\t]/)).filter((x) => x.length >= 2).map(([from, unit_price]) => ({ from: from.trim(), unit_price: unit_price.trim() })) : [];
         const { service_other, ...rest } = v;
-        (await act(() => post('/api/tariffs', { ...rest, service: serviceOf(v), provider_id: Number(v.provider_id), tiers, payment_terms_days: Number(v.payment_terms_days || 0) }), 'Tarife kaydedildi')) && (setForm(null), tariffs.reload());
+        (await act(() => post('/api/tariffs', { ...rest, service: serviceOf(v), provider_id: Number(v.provider_id), tiers: tiersOf(v), payment_terms_days: Number(v.payment_terms_days || 0) }), 'Tarife kaydedildi')) && (setForm(null), tariffs.reload());
       }} />
     </${Modal}>`}
+    ${fix && html`<${Modal} title=${`Tarifeyi düzelt: ${fix.provider} · ${serviceName(fix.service)}`} onClose=${() => setFix(null)}>
+      <div class="note">${dateTr(fix.valid_from)} başlangıçlı tarifenin tutarları değişir; bu tarifeyi kullanan bütün aylar yeni tutarla hesaplanır. Değişiklik kayıt defterine yazılır.</div>
+      <${Form} fields=${[...tariffAmountFields(meta), { name: 'reason', label: 'Neyi düzelttiniz? (isteğe bağlı)', wide: true }]}
+        initial=${{ ...toInitial(tariffAmountFields(meta), fix), fixed_monthly: Number(fix.fixed_monthly_minor) ? minorToInput(fix.fixed_monthly_minor, fix.currency) : '', tiers: fix.tiers ? JSON.parse(fix.tiers).map((t) => `${t.from};${t.unit_price}`).join('\n') : '' }}
+        onCancel=${() => setFix(null)} onSubmit=${async (v) => {
+          (await act(() => put(`/api/tariffs/${fix.id}`, { ...v, tiers: tiersOf(v), payment_terms_days: Number(v.payment_terms_days || 0) }), 'Tarife düzeltildi')) && (setFix(null), tariffs.reload());
+        }} />
+    </${Modal}>`}
+    ${prompt}
     ${form === 'usage' && html`<${Modal} title="Kullanım gir" onClose=${() => setForm(null)}>
       <${Form} fields=${[
         { name: 'provider_code', label: 'Sağlayıcı', type: 'select', options: (providers.data?.rows ?? []).map((p) => [p.code, p.name]), required: true },

@@ -871,14 +871,9 @@ export function buildRouter(cfg: AppConfig) {
     need(ctx, 'costs.view');
     return { rows: ctx.db.all('SELECT t.*, p.name AS provider FROM cost_tariffs t JOIN service_providers p ON p.id = t.provider_id ORDER BY p.name, t.service, t.valid_from DESC') };
   });
-  r.post('/api/tariffs', (req, ctx) => {
-    need(ctx, 'costs.edit');
-    const b = req.body ?? {};
-    const pid = reqInt(b.provider_id, 'provider_id');
-    if (!ctx.db.get('SELECT 1 FROM service_providers WHERE id = ?', pid)) throw notFound('Sağlayıcı');
+  /** The editable money/quantity values of a tariff, checked. Provider, service and start date stay as created. */
+  const tariffValues = (ctx: Ctx, b: any) => {
     const cur = currency(ctx.db, reqStr(b.currency, 'currency', 8));
-    const service = reqStr(b.service, 'service', 100);
-    const from = date(b.valid_from, 'valid_from')!;
     const d = (v: unknown, f: string) => {
       const s = String(v ?? '0');
       if (!isDecString(s) || dec(s) < 0n) throw bad(`${f} negatif olmayan sayı olmalı`);
@@ -892,28 +887,84 @@ export function buildRouter(cfg: AppConfig) {
       });
       tiers = JSON.stringify(b.tiers.map((t: any) => ({ from: String(t.from), unit_price: String(t.unit_price) })));
     }
+    return {
+      unit: reqStr(b.unit, 'unit', 40),
+      currency: cur.code,
+      fixed_monthly_minor: b.fixed_monthly ? parseMinor(b.fixed_monthly, cur.decimals) : 0n,
+      included_quantity: d(b.included_quantity, 'included_quantity'),
+      unit_price: d(b.unit_price, 'unit_price'),
+      tiers,
+      tax_percent: d(b.tax_percent, 'tax_percent'),
+      billing_day: int(b.billing_day, 'billing_day', { min: 1, max: 28 }) ?? 1,
+      payment_terms_days: int(b.payment_terms_days, 'payment_terms_days', { min: 0, max: 365 }) ?? 0,
+    };
+  };
+  r.post('/api/tariffs', (req, ctx) => {
+    need(ctx, 'costs.edit');
+    const b = req.body ?? {};
+    const pid = reqInt(b.provider_id, 'provider_id');
+    if (!ctx.db.get('SELECT 1 FROM service_providers WHERE id = ?', pid)) throw notFound('Sağlayıcı');
+    const v = tariffValues(ctx, b);
+    const service = reqStr(b.service, 'service', 100);
+    const from = date(b.valid_from, 'valid_from')!;
     return ctx.db.tx(() => {
+      if (ctx.db.get('SELECT 1 FROM cost_tariffs WHERE provider_id = ? AND service = ? AND valid_from = ?', pid, service, from))
+        throw conflict('Bu sağlayıcı ve servis için aynı tarihte başlayan bir tarife zaten var; onu satırdaki Düzelt ile değiştirin');
       ctx.db.run('UPDATE cost_tariffs SET valid_to = ? WHERE provider_id = ? AND service = ? AND valid_to IS NULL AND valid_from < ?', from, pid, service, from);
       const id = ctx.db.run(
         `INSERT INTO cost_tariffs (provider_id, service, unit, currency, fixed_monthly_minor, included_quantity, unit_price, tiers, tax_percent, billing_day, payment_terms_days, valid_from, created_by)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         pid,
         service,
-        reqStr(b.unit, 'unit', 40),
-        cur.code,
-        b.fixed_monthly ? parseMinor(b.fixed_monthly, cur.decimals) : 0n,
-        d(b.included_quantity, 'included_quantity'),
-        d(b.unit_price, 'unit_price'),
-        tiers,
-        d(b.tax_percent, 'tax_percent'),
-        int(b.billing_day, 'billing_day', { min: 1, max: 28 }) ?? 1,
-        int(b.payment_terms_days, 'payment_terms_days', { min: 0, max: 365 }) ?? 0,
+        v.unit,
+        v.currency,
+        v.fixed_monthly_minor,
+        v.included_quantity,
+        v.unit_price,
+        v.tiers,
+        v.tax_percent,
+        v.billing_day,
+        v.payment_terms_days,
         from,
         ctx.user!.id,
       ).id;
       audit(ctx, 'tariff.create', 'cost_tariffs', id, null, b);
       return { id };
     });
+  });
+  /** Correct a mistyped tariff in place (the amounts; not who, what or from when). Logged with before and after. */
+  r.put('/api/tariffs/:id', (req, ctx) => {
+    need(ctx, 'costs.edit');
+    const t = ctx.db.get('SELECT * FROM cost_tariffs WHERE id = ?', Number(req.params.id));
+    if (!t) throw notFound('Tarife');
+    const v = tariffValues(ctx, req.body ?? {});
+    ctx.db.run(
+      'UPDATE cost_tariffs SET unit = ?, currency = ?, fixed_monthly_minor = ?, included_quantity = ?, unit_price = ?, tiers = ?, tax_percent = ?, billing_day = ?, payment_terms_days = ? WHERE id = ?',
+      v.unit,
+      v.currency,
+      v.fixed_monthly_minor,
+      v.included_quantity,
+      v.unit_price,
+      v.tiers,
+      v.tax_percent,
+      v.billing_day,
+      v.payment_terms_days,
+      t.id,
+    );
+    audit(ctx, 'tariff.update', 'cost_tariffs', t.id, t, { ...v, fixed_monthly_minor: String(v.fixed_monthly_minor) }, reason(req.body, false));
+    return { ok: true };
+  });
+  /** Remove a tariff entered by mistake. The version before it takes over its period again. */
+  r.del('/api/tariffs/:id', (req, ctx) => {
+    need(ctx, 'costs.edit');
+    const t = ctx.db.get('SELECT * FROM cost_tariffs WHERE id = ?', Number(req.params.id));
+    if (!t) throw notFound('Tarife');
+    ctx.db.tx(() => {
+      ctx.db.run('DELETE FROM cost_tariffs WHERE id = ?', t.id);
+      ctx.db.run('UPDATE cost_tariffs SET valid_to = ? WHERE provider_id = ? AND service = ? AND valid_to = ?', t.valid_to, t.provider_id, t.service, t.valid_from);
+      audit(ctx, 'tariff.delete', 'cost_tariffs', t.id, t, null, reason(req.body));
+    });
+    return { ok: true };
   });
   r.get('/api/usage', (req, ctx) => {
     need(ctx, 'costs.view');
