@@ -136,6 +136,7 @@ const ACTION = {
   appeal_needs_review: 'İtiraz: ek inceleme',
   sign_in: 'Giriş denedi',
   device_risk: 'Cihaz riski',
+  evasion_seen: 'Kaçak şüphesini gördü',
   auto: 'Otomatik',
 };
 /** The app's account roles. */
@@ -162,8 +163,11 @@ export function AppSanctions() {
   const [tab, setTab] = useState('person');
   const perms = new Set(meta.data?.perms ?? []);
   const full = perms.has('sanction.approve');
+  const evasion = useApi('/api/app/sanctions/evasion');
+  const open = evasion.data?.open ?? 0;
   const tabs = [
     ['person', 'Kişi'],
+    ['evasion', open ? `Kaçak şüphesi (${open})` : 'Kaçak şüphesi'],
     ['pending', 'Onay bekleyenler'],
     ['appeals', 'İtirazlar'],
     ...(perms.has('sanction.policy') || perms.has('sanction.permissions') ? [['rules', 'Kurallar ve yetkiler']] : []),
@@ -175,11 +179,50 @@ export function AppSanctions() {
     <${Loading} state=${meta}>${(m) => html`
       <${Tabs} tabs=${tabs} value=${tab} onChange=${setTab} />
       ${tab === 'person' && html`<${Person} meta=${m} perms=${perms} />`}
+      ${tab === 'evasion' && html`<${Evasion} meta=${m} perms=${perms} state=${evasion} />`}
       ${tab === 'pending' && html`<${Pending} meta=${m} full=${full} />`}
       ${tab === 'appeals' && html`<${Appeals} perms=${perms} />`}
       ${tab === 'rules' && html`<${Rules} meta=${m} perms=${perms} onSaved=${meta.reload} />`}
     `}</${Loading}>
   </${Page}>`;
+}
+
+/** "Ad · ID 123456789012", and "silinmiş" for a deleted account. */
+const who = (u) => html`${u.name}<br /><span class="muted num">ID ${u.publicNo ?? '—'}${u.deleted ? ' · silinmiş' : ''}</span>`;
+
+/**
+ * Ceza kaçağı şüphesi: an account signed in on a phone where another account has a live account-wide sanction.
+ * Only a warning (owners, 9 Dec): staff open both records, decide, and mark it seen.
+ */
+function Evasion({ meta, perms, state }) {
+  const [open, setOpen] = useState(null);
+  const typeLabel = (t) => meta.types.find((x) => x.type === t)?.label ?? t;
+  const seen = async (a) => (await act(() => post('/api/app/sanctions/evasion/seen', { id: a.id }), 'Görüldü olarak işaretlendi')) && state.reload();
+  return html`<div>
+    <p class="muted">Cezalı bir hesabın kullandığı telefonda başka bir hesap girince burada görünür. Ceza kendiliğinden geçmez; iki kaydı açıp siz karar verirsiniz.</p>
+    <${Loading} state=${state}>${(d) => html`<${Table}
+      empty="Şüpheli giriş yok"
+      columns=${[
+        { key: 'at', label: 'Ne zaman', render: (a) => dateTimeTr(a.at) },
+        { key: 'account', label: 'Giren hesap', render: (a) => who(a.account) },
+        { key: 'sanctioned', label: 'Cezalı hesap', render: (a) => who(a.sanctioned) },
+        { key: 'sanction', label: 'Ceza', render: (a) => html`${typeLabel(a.sanction.type)}<br /><span class="muted num">#${a.sanction.id}${a.sanction.expiresAt ? ` · ${dateTimeTr(a.sanction.expiresAt)}'e kadar` : ' · süresiz'}</span>` },
+        { key: 'device', label: 'Cihaz', render: (a) => html`<span class="num">#${a.device}</span>` },
+        { key: 'seen', label: 'Durum', render: (a) => (a.seenAt ? html`<span class="muted">Görüldü · ${a.seenBy ?? ''}<br />${dateTimeTr(a.seenAt)}</span>` : html`<${Tag} c="warn" label="Yeni" />`) },
+        {
+          key: 'a',
+          label: '',
+          render: (a) => html`<span class="row gap">
+            <${Button} onClick=${() => setOpen(a.account.id)}>Giren hesabı aç</${Button}>
+            <${Button} kind="ghost" onClick=${() => setOpen(a.sanctioned.id)}>Cezalıyı aç</${Button}>
+            ${!a.seenAt && html`<${Button} kind="ghost" onClick=${() => seen(a)}>Görüldü</${Button}>`}
+          </span>`,
+        },
+      ]}
+      rows=${d.alerts}
+    />`}</${Loading}>
+    ${open && html`<${Record} id=${open} meta=${meta} perms=${perms} onClose=${() => setOpen(null)} />`}
+  </div>`;
 }
 
 function Person({ meta, perms }) {
@@ -212,6 +255,7 @@ export function Record({ id, meta, perms, onClose }) {
   const rec = useApi(`/api/app/sanctions/user?id=${encodeURIComponent(id)}`);
   const [ask, prompt] = usePrompt();
   const [showEv, setShowEv] = useState(null);
+  const [other, setOther] = useState(null);
   const done = (text) => (r) => r && (toast(text), rec.reload());
   const apply = async (person, devices) => (await applySanctionFlow(ask, meta, person, devices)) && rec.reload();
   const lift = async (s) => {
@@ -245,6 +289,7 @@ export function Record({ id, meta, perms, onClose }) {
   return html`<${Modal} title="Kişinin kaydı" onClose=${onClose} wide>
     ${prompt}
     ${showEv && html`<${EvidenceList} s=${showEv} onClose=${() => setShowEv(null)} />`}
+    ${other && html`<${Record} id=${other} meta=${meta} perms=${perms} onClose=${() => setOther(null)} />`}
     <${Loading} state=${rec}>${(x) => {
       const person = x.user;
       const devices = x.devices ?? [];
@@ -293,6 +338,22 @@ export function Record({ id, meta, perms, onClose }) {
               { key: 'a', label: '', render: (d) => perms.has('sanction.policy') && html`<${Button} kind="ghost" onClick=${() => risk(d)}>Risk</${Button}>` },
             ]}
             rows=${devices}
+          />
+        </${Card}>
+        <${Card} title="Aynı telefondaki hesaplar">
+          <p class="muted">Bu kişinin kullandığı telefonlarda giriş yapmış diğer hesaplar (silinmişler dahil).</p>
+          <${Table}
+            dense
+            empty="Başka hesap yok"
+            columns=${[
+              { key: 'who', label: 'Hesap', render: (u) => who(u) },
+              { key: 'created', label: 'Açılış', render: (u) => dateTimeTr(u.createdAt) },
+              { key: 'devices', label: 'Ortak cihaz', render: (u) => html`<span class="num">${u.devices.map((n) => `#${n}`).join(', ')}</span>` },
+              { key: 'seen', label: 'Son giriş', render: (u) => dateTimeTr(u.lastSeenAt) },
+              { key: 'live', label: 'Etkin ceza', render: (u) => (u.liveSanctions.length ? u.liveSanctions.map((t) => html`<${Tag} c="bad" label=${meta.types.find((x) => x.type === t)?.label ?? t} /> `) : '—') },
+              { key: 'a', label: '', render: (u) => html`<${Button} onClick=${() => setOther(u.id)}>Aç</${Button}>` },
+            ]}
+            rows=${x.linked ?? []}
           />
         </${Card}>
         <${Card} title="Geçmiş">
