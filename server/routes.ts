@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { LoginGuard, checkCredentials, hashPassword, login, logout, newApiKey, newTotpSecret, stepUp, totpStep, verifyPassword } from './auth.ts';
 import { ALL_PERMISSIONS, PERMISSIONS, agencyScope, assertAgencyAccess, audit, can, currency, need, setting, today, verifyAuditChain, type Ctx } from './context.ts';
-import { appRoutes, type AppLink } from './app-admin.ts';
+import { appCall, appRoutes, type AppLink } from './app-admin.ts';
 import { createRow, updateRow, type Resource } from './lib/crud.ts';
 import { parseCsv, toCsv } from './lib/csv.ts';
 import { FUNCTIONS, validateFormula } from './lib/formula.ts';
@@ -347,7 +347,7 @@ export function buildRouter(cfg: AppConfig) {
     const { from, to } = range(req, ctx);
     return { rows: drill(ctx.db, reqStr(req.query.get('metric'), 'metric', 60), from, to) };
   });
-  r.get('/api/dashboard/live', (_req, ctx) => {
+  r.get('/api/dashboard/live', async (_req, ctx) => {
     need(ctx, 'dashboard.view');
     const { db } = ctx;
     const day = today(ctx);
@@ -359,8 +359,32 @@ export function buildRouter(cfg: AppConfig) {
     // Ledger-derived figures are real recorded data; they are only as fresh as the last ingested event.
     const live = (value: unknown, source: string) => ({ value, source: connected ? source : `${source} — canlı akış yok, son kayıtlı veri`, available: true });
     const na = (why: string) => ({ value: null, source: why, available: false });
+    // Right now, from the app itself (its GET /api/admin/live-now; the page asks again every 30 s).
+    const ask = async (): Promise<any> => {
+      if (!cfg.appLink) return { error: 'Uygulama bağlantısı kurulmamış (FC_APP_URL)' };
+      try {
+        return await appCall(ctx, cfg.appLink, 'GET', '/api/admin/live-now', undefined, { raw: true, timeoutMs: 5_000 });
+      } catch (e: any) {
+        return { error: `Uygulama sunucusuna ulaşılamadı: ${String(e?.message ?? e).slice(0, 120)}` };
+      }
+    };
+    const now = await ask();
+    const app = (value: unknown, source: string) => (now.error ? na(now.error) : { value, source, available: true });
+    const pct = (x: number | null | undefined) => (x === null || x === undefined ? '—' : `%${Math.round(x)}`);
+    const sv = now.server ?? {};
+    const appMetrics = {
+      connected_users: app(now.online, `Uygulama: son ${now.onlineMinutes ?? 10} dakikada kullanan hesaplar`),
+      active_rooms: app(now.rooms, 'Uygulama: içinde en az bir kişi olan sesli odalar'),
+      active_voice_connections: app(now.voice, `${now.voiceSource === 'livekit' ? 'Ses sunucusu' : 'Oda kayıtları (ses sunucusu yanıt vermedi)'}: odalarda sesteki kişi; ${now.speakers ?? 0} mikrofon açık`),
+      active_video_calls: app(now.calls?.video, `Uygulama: süren görüntülü aramalar (sesli arama: ${now.calls?.voice ?? 0})`),
+      server_resources: app(
+        `İşlemci ${pct(sv.cpu)} · Bellek ${pct(sv.mem)} · Disk ${pct(sv.disk?.pct)}`,
+        `Oracle sunucusu: ${sv.cores ?? '?'} çekirdek, ${sv.memGb ?? '?'} GB bellek${sv.disk ? `, disk ${sv.disk.usedGb}/${sv.disk.totalGb} GB` : ''}; son dakikanın ölçümü`,
+      ),
+    };
     return {
       as_of: ctx.now().toISOString(),
+      app_as_of: now.at ?? null,
       connected,
       last_event_at: db.value<string>('SELECT MAX(recorded_at) FROM (SELECT recorded_at FROM wallet_transactions UNION ALL SELECT recorded_at FROM financial_transactions)'),
       metrics: {
@@ -369,11 +393,7 @@ export function buildRouter(cfg: AppConfig) {
         events_last_hour: live(activity.events, 'Defter kayıtları: para + cüzdan (son 1 saat)'),
         voice_call_minutes_today: live(minutes('voice'), 'Arama olayları'),
         video_call_minutes_today: live(minutes('video'), 'Arama olayları'),
-        connected_users: na('Similar Club canlı bağlantı API’si bağlı değil'),
-        active_rooms: na('Similar Club oda API’si bağlı değil'),
-        active_voice_connections: na('Ses altyapısı API’si bağlı değil'),
-        active_video_calls: na('Video altyapısı API’si bağlı değil'),
-        server_resources: na('Sunucu izleme API’si bağlı değil'),
+        ...appMetrics,
       },
       month_service_costs: serviceCosts(db, day.slice(0, 7)),
       integrations,

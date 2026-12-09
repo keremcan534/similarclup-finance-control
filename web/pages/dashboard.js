@@ -1,4 +1,4 @@
-import { Badge, Card, DateRange, Kpi, Loading, MiniChart, Modal, Page, Table, dateTimeTr, html, money, monthStart, num, qs, today, useApi, useApp, useState } from '../lib.js';
+import { Badge, Card, DateRange, Kpi, Loading, MiniChart, Modal, Page, Table, dateTimeTr, html, money, monthStart, num, qs, today, useApi, useEffect, useApp, useState } from '../lib.js';
 
 const KPIS = [
   ['gross_sales', 'Brüt satışlar', 'Kullanıcı satın alımları (iade öncesi)'],
@@ -24,6 +24,11 @@ export function Dashboard() {
   const s = useApi(`/api/dashboard${qs(range)}`);
   const series = useApi(`/api/dashboard/series${qs(range)}`);
   const live = useApi('/api/dashboard/live');
+  // The live figures (people on, rooms, voice, calls, the server) are asked again every 30 seconds.
+  useEffect(() => {
+    const t = setInterval(() => live.reload(), 30_000);
+    return () => clearInterval(t);
+  }, []);
   const [drill, setDrill] = useState(null);
   return html`<${Page} title="Ana panel" subtitle="Tüm tutarlar ${cur} cinsinden; her kart, hesaplandığı işlemlere tıklanarak açılır." actions=${html`<${DateRange} value=${range} onChange=${setRange} />`}>
     <${Loading} state=${s}>${(d) => html`
@@ -103,7 +108,7 @@ function DataQuality({ d }) {
 function Live({ state, cur }) {
   return html`<${Card} title="Canlı operasyon göstergeleri">
     <${Loading} state=${state}>${(l) => html`
-      <p class="muted">Son veri: ${dateTimeTr(l.last_event_at)} · Yalnız bağlı kaynaklardan gelen değerler gösterilir; bağlı olmayan alanlar boş bırakılır.</p>
+      <p class="muted">Anlık değerler her 30 saniyede yenilenir (son: ${dateTimeTr(l.app_as_of ?? l.as_of)}) · Defter verisi: ${dateTimeTr(l.last_event_at)}</p>
       <${Table}
         dense
         columns=${[
@@ -114,7 +119,7 @@ function Live({ state, cur }) {
         rows=${Object.entries(l.metrics).map(([k, m]) => ({
           id: k,
           k: { active_users_today: 'Bugün aktif kullanıcı (alan, veren, harcayan)', events_last_hour: 'Son 1 saatte defter kaydı', voice_call_minutes_today: 'Sesli görüşme dakikası (bugün)', video_call_minutes_today: 'Görüntülü görüşme dakikası (bugün)', connected_users: 'Anlık bağlı kullanıcı', active_rooms: 'Aktif oda', active_voice_connections: 'Aktif sesli bağlantı', active_video_calls: 'Aktif görüntülü görüşme', server_resources: 'Sunucu kaynak kullanımı' }[k] ?? k,
-          v: m.available ? num(m.value) : html`<span class="muted">—</span>`,
+          v: !m.available ? html`<span class="muted">—</span>` : typeof m.value === 'string' ? m.value : num(m.value),
           src: m.available ? m.source : html`<${Badge} s="not_connected" label=${m.source} />`,
         }))}
       />

@@ -72,6 +72,13 @@ const fakeApp = createServer(async (req, res) => {
     const b = JSON.parse(body.toString('utf8'));
     return json(200, { url: `${appBase}/api/media/f/stickerart/u1/linked.png`, link: b.url, kind: 'image', type: 'image/png', bytes: 2000 });
   }
+  // Ana sayfa › Canlı (the app's server-load.mjs GET /api/admin/live-now).
+  if (req.method === 'GET' && url.pathname === '/api/admin/live-now') {
+    return json(200, {
+      at: '2026-12-10T10:00:00.000Z', onlineMinutes: 10, online: 37, rooms: 4, voice: 21, speakers: 9, voiceSource: 'livekit',
+      calls: { voice: 2, video: 3 }, server: { cores: 2, memGb: 12, cpu: 18.4, mem: 41.2, sampledAt: null, disk: { pct: 23.5, usedGb: 10.6, totalGb: 45 } },
+    });
+  }
   if (req.method === 'POST' && url.pathname.startsWith('/api/admin/gifts')) return json(200, { gift: { id: 'a2', ...JSON.parse(body.toString('utf8') || '{}') } });
   // Bağ işaretleri (the app's bond-looks.mjs): Çift's Lv3 design, and an SVGA turned into its two pictures.
   if (req.method === 'GET' && url.pathname === '/api/admin/bond-looks') {
@@ -1881,4 +1888,21 @@ test('API oyunları: yalnız app.games yetkisiyle (hiçbir rolde hazır değil);
   assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.games.provider'"));
   assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.games.provider.secret'"));
   assert.ok(env.db.get("SELECT 1 FROM audit_logs WHERE action = 'app.games.game'"));
+});
+
+test('Ana sayfa › Canlı: bağlı kişi, oda, ses, görüntülü arama ve sunucu uygulamadan gelir', async () => {
+  env.as('read_only', 'ro-canli@test.local');
+  const ro = await loginAs('ro-canli@test.local');
+  const r = await call('GET', '/api/dashboard/live', undefined, ro);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const m = r.json.metrics;
+  assert.deepEqual(
+    [m.connected_users.value, m.active_rooms.value, m.active_voice_connections.value, m.active_video_calls.value, m.server_resources.value],
+    [37, 4, 21, 3, 'İşlemci %18 · Bellek %41 · Disk %24'],
+  );
+  assert.ok(['connected_users', 'active_rooms', 'active_voice_connections', 'active_video_calls', 'server_resources'].every((k) => m[k].available));
+  assert.match(m.active_voice_connections.source, /9 mikrofon açık/);
+  assert.match(m.active_video_calls.source, /sesli arama: 2/);
+  assert.equal(r.json.app_as_of, '2026-12-10T10:00:00.000Z');
+  assert.ok(seen.some((x) => x.path === '/api/admin/live-now' && x.key === KEY), 'panelin anahtarıyla sorulur');
 });
