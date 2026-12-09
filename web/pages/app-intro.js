@@ -293,7 +293,16 @@ function IntroEditor({ screen, onClose, onSaved }) {
             ${s.imageUrl && !file && html`<button type="button" class="on" title="Yüklenmiş görsel"><img src=${s.imageUrl} alt="" /></button>`}
             <label class="bm-upload"><input type="file" accept="image/jpeg,image/png,image/webp" onChange=${pick} />${file ? '✓ Yeni görsel' : '⬆ Görsel yükle'}</label>
           </div>
-          <small class="muted">Dikey görsel, telefon ekranı gibi (en iyisi 1080 × 1920), JPEG/PNG/WebP, en çok 5 MB. Üst sağ köşede Atla düğmesi durur; oraya önemli yazı koymayın. Kendi yazısı olan görselde “Yazıları göster”i kapatın.</small>
+          <div class="ie-sizes" style="margin-top:6px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:12px;line-height:1.5">
+            <strong>Görsel ölçüleri: 1080 × 1920 piksel önerilir</strong> (dikey, telefon ekranı gibi; uygulamanın hazır afişleri de bu ölçüde).
+            <ul style="margin:4px 0 0;padding-left:18px">
+              <li>JPEG, PNG ya da WebP; en çok 5 MB.</li>
+              <li>Genişlik en az 540, en çok 4096 piksel; yükseklik genişliğin 1,6 ile 2,45 katı arası (ör. 1080 × 1728 ile 1080 × 2646).</li>
+              <li>Görsel ekranı doldurur, taşan kesilir: uzun ekranlı telefonlarda iki yandan yaklaşık 100'er piksel gider. Önemli şeyleri ortada tutun.</li>
+              <li>Sağ üst köşede “Atla” düğmesi durur; oraya önemli bir şey koymayın.</li>
+              <li>“Yazıları göster” açıksa başlık, günler ve geri sayım görselin üst kısmına (üstten yaklaşık 260 piksel) yazılır ve orası biraz kararır. Kendi yazısı olan görselde bunu kapatın.</li>
+            </ul>
+          </div>
         </div>
         <div class="field"><span>Yazıları göster (başlık ve günler)</span><label class="bm-switch"><input type="checkbox" checked=${s.showText} onChange=${(e) => set({ showText: e.target.checked })} /><span></span></label></div>
         <label class="field"><span>Ekranda kalma süresi</span><select value=${String(s.seconds)} onChange=${(e) => set({ seconds: Number(e.target.value), skipAfter: Math.min(s.skipAfter, Number(e.target.value)) })}>${[3, 4, 5, 6, 7, 8, 10, 12, 15].map((n) => html`<option value=${n}>${n} saniye</option>`)}</select></label>
