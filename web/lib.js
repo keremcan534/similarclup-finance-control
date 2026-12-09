@@ -345,7 +345,7 @@ export function Form({ fields, initial = {}, onSubmit, submitLabel = 'Kaydet', o
     }
   };
   return html`<form class="form" onSubmit=${submit}>
-    <div class="grid2">${fields.filter((f) => !f.show || f.show(v)).map((f) => html`<${Field} f=${typeof f.label === 'function' ? { ...f, label: f.label(v) } : f} value=${v[f.name]} set=${(x) => set(f.name, x)} />`)}</div>
+    <div class="grid2">${fields.filter((f) => !f.show || f.show(v)).map((f) => html`<${Field} key=${f.name} f=${typeof f.label === 'function' ? { ...f, label: f.label(v) } : f} value=${v[f.name]} set=${(x) => set(f.name, x)} />`)}</div>
     ${typeof children === 'function' ? children(v, set) : children}
     <div class="row gap end">
       ${onCancel && html`<${Button} onClick=${onCancel}>Vazgeç</${Button}>`}
