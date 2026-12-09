@@ -436,6 +436,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/sanctions/search', ['app.sanctions', 'app.sanctions_full']],
   ['GET', '/api/admin/sanctions/user', ['app.sanctions', 'app.sanctions_full']],
   ['GET', '/api/admin/sanctions/pending', ['app.sanctions', 'app.sanctions_full']],
+  ['GET', '/api/admin/sanctions/evasion', ['app.sanctions', 'app.sanctions_full']],
+  ['POST', '/api/admin/sanctions/evasion/seen', ['app.sanctions', 'app.sanctions_full']],
   ['POST', '/api/admin/sanctions', ['app.sanctions', 'app.sanctions_full']],
   ['POST', '/api/admin/sanctions/lift', ['app.sanctions', 'app.sanctions_full']],
   ['POST', '/api/admin/sanctions/approve', 'app.sanctions_full'],

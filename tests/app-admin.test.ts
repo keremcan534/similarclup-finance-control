@@ -406,6 +406,7 @@ test('para sayfaları: her biri kendi yetkisiyle; operasyon yöneticisi yalnız 
   // Only the listed routes: anything else of the app's is not reachable from here; a listed one needs its permission.
   assert.equal((await call('GET', '/api/app/ledger', undefined, fin)).status, 404);
   assert.equal((await call('GET', '/api/app/sanctions/pending', undefined, fin)).status, 403);
+  assert.equal((await call('GET', '/api/app/sanctions/evasion', undefined, fin)).status, 403, 'kaçak şüphesi yalnızca yaptırım yetkisiyle');
   assert.equal((await call('POST', '/api/app/withdrawals/decide', { id: 3, approve: true }, ro)).status, 403);
 });
 
@@ -627,7 +628,7 @@ test('Yönetim\'in kalanı: yaptırımlar, ajans personeli, mağaza eşyaları, 
   const get = async (p: string, who: Record<string, string>) => (await call('GET', p, undefined, who)).status;
   const post = async (p: string, body: unknown, who: Record<string, string>) => (await call('POST', p, body, who)).status;
   // A moderator: the sanctions with a moderator's permissions and support, nothing else.
-  for (const p of ['/api/app/sanctions/meta', '/api/app/sanctions/search?q=Ayşe', '/api/app/sanctions/pending', '/api/app/appeals?status=open', '/api/app/support']) assert.equal(await get(p, mod), 200, `mod ${p}`);
+  for (const p of ['/api/app/sanctions/meta', '/api/app/sanctions/search?q=Ayşe', '/api/app/sanctions/pending', '/api/app/sanctions/evasion', '/api/app/appeals?status=open', '/api/app/support']) assert.equal(await get(p, mod), 200, `mod ${p}`);
   assert.equal(await post('/api/app/sanctions', { user: 'u', type: 'mute_global_text', minutes: 60, reason: 'spam', description: 'Spam' }, mod), 200);
   assert.deepEqual(seen.at(-1)!.user.perms, ['app.sanctions', 'app.support'], 'uygulama yaptırım yetkisini buradan çıkarır');
   for (const [p, b] of [['/api/app/sanctions/approve', { id: 1, approve: true, note: 'Onay' }], ['/api/app/sanction-policies', { reason: 'spam', steps: [] }], ['/api/app/devices/risk', { device: 1, status: 'normal' }], ['/api/app/sanction-permissions', { user: 'u', permission: 'sanction.ban', grant: true }]] as const)
