@@ -44,6 +44,7 @@ export async function api(method, path, body) {
 export const get = (p) => api('GET', p);
 export const post = (p, b = {}) => api('POST', p, b);
 export const put = (p, b = {}) => api('PUT', p, b);
+export const del = (p, b = {}) => api('DELETE', p, b);
 
 export function useApi(path, deps = []) {
   const [state, set] = useState({ data: null, error: null, loading: true });
@@ -344,7 +345,7 @@ export function Form({ fields, initial = {}, onSubmit, submitLabel = 'Kaydet', o
     }
   };
   return html`<form class="form" onSubmit=${submit}>
-    <div class="grid2">${fields.filter((f) => !f.show || f.show(v)).map((f) => html`<${Field} f=${f} value=${v[f.name]} set=${(x) => set(f.name, x)} />`)}</div>
+    <div class="grid2">${fields.filter((f) => !f.show || f.show(v)).map((f) => html`<${Field} f=${typeof f.label === 'function' ? { ...f, label: f.label(v) } : f} value=${v[f.name]} set=${(x) => set(f.name, x)} />`)}</div>
     ${typeof children === 'function' ? children(v, set) : children}
     <div class="row gap end">
       ${onCancel && html`<${Button} onClick=${onCancel}>Vazgeç</${Button}>`}
