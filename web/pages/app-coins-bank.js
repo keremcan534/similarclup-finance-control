@@ -541,7 +541,7 @@ function Settings({ ask, send, rights }) {
           ${Object.keys(s.company).map((k) => input(`company.${k}`, COMPANY_TR[k] ?? k))}
           ${Object.keys(s.texts).map((k) => input(`texts.${k}`, TEXTS_TR[k] ?? k, { hint: k === 'providerName' ? 'Sağlayıcıyla sözleşme imzalanınca; o zamana kadar boş kalsın' : undefined }))}
           ${input('legal.version', 'Sözleşme sürümü (YYYY-AA-GG)', { hint: 'Metin değişince yeni tarih: kişiler yeni sürümü onaylar' })}
-          ${input('legal.approved', 'Avukat onayladı', { type: 'checkbox', hint: 'Açılana kadar her yasal sayfa “taslak” der' })}
+          ${input('legal.approved', 'Avukat onayladı', { type: 'checkbox', hint: 'Yalnız kayıt: sayfalarda taslak uyarısı yok' })}
         </div></div>
       </${Card}>
       <${Card} title="WhatsApp">
