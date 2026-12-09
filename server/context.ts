@@ -70,6 +70,12 @@ export const PERMISSIONS = {
   // Also the Süper yönetici's alone (audit panel#3, Dec 2026): a centre role or a centre staff member can hold the app's
   // payout approval and commission ledger powers, used outside this panel with that account's own session.
   'app.agency_roles': 'Uygulama: Ajans merkezi rolleri ve merkez personeli atama (ödeme onayı, komisyon defteri gibi merkez yetkileri verir; kritik, yalnız Süper yönetici)',
+  // Coins Bank (web mağaza), the app's web-store-admin.mjs (cix docs/WEB_MAGAZA.md): looking, managing, money. The app
+  // checks them again (and the super admin for anything that lets more money in); every change asks for a fresh
+  // proof of who you are (stepUp, auth.ts). Managing and money: no role but the Süper yönetici by default.
+  'app.store': 'Uygulama › Coins Bank (web mağaza): satışları, siparişleri, paketleri, ayarları ve kayıtları görme; acil durdurmayı açma',
+  'app.store_manage': 'Uygulama › Coins Bank (web mağaza): paket, fiyat, limit, şirket ve yasal metin ayarları (gevşetmeler yalnız Süper yönetici; kritik)',
+  'app.store_money': 'Uygulama › Coins Bank (web mağaza): iade, ters ibraz, bekleyen ödemeyi yükleme, harcanmış jetonu geri alma (iki kişi onayı; kritik)',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
@@ -87,6 +93,8 @@ export type User = {
   mfa?: boolean;
   /** The person's own Similar Club accounts, sent to the app as appUsers (app-admin.ts panelHeaders). */
   app_accounts?: string[];
+  /** When this session last proved who they are (ms): its login or a step-up (auth.ts stepUp); sent as stepUpAt. */
+  step_up_at?: number;
 };
 
 export type Ctx = {

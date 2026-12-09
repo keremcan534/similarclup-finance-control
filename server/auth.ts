@@ -195,15 +195,34 @@ export async function login(ctx: Ctx, email: string, password: string, code?: st
   const u = await checkCredentials(ctx, email, password, code, from);
   const now = ctx.now();
   const token = randomBytes(32).toString('base64url');
-  db.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256(token), u.id, new Date(now.getTime() + SESSION_HOURS * 3600_000).toISOString());
+  // Signing in (password and, once set up, the phone's code) is itself a proof of who they are: step_up_at (stepUp below).
+  db.run('INSERT INTO sessions (token_hash, user_id, expires_at, step_up_at) VALUES (?, ?, ?, ?)', sha256(token), u.id, new Date(now.getTime() + SESSION_HOURS * 3600_000).toISOString(), now.toISOString());
   db.run('DELETE FROM sessions WHERE expires_at < ?', now.toISOString());
-  return { token, user: loadUser(db, u.id)! };
+  return { token, user: { ...loadUser(db, u.id)!, step_up_at: now.getTime() } };
 }
 
 export function userForToken(db: Db, token: string, now: Date): User | null {
-  const s = db.get('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?', sha256(token));
+  const s = db.get('SELECT user_id, expires_at, step_up_at FROM sessions WHERE token_hash = ?', sha256(token));
   if (!s || new Date(s.expires_at) < now) return null;
-  return loadUser(db, s.user_id);
+  const u = loadUser(db, s.user_id);
+  const at = s.step_up_at ? Date.parse(s.step_up_at) : NaN;
+  return u && Number.isFinite(at) ? { ...u, step_up_at: at } : u;
+}
+
+/**
+ * Proving who they are again, on this session (Coins Bank's changes ask for it: the app's web-store-admin.mjs stepUp,
+ * at most STORE_STEP_UP_MIN, 10 minutes, old): the password and, once set up, the phone's code, checked and counted as
+ * a login's. The time goes to the app with every request (app-admin.ts panelHeaders stepUpAt).
+ */
+export async function stepUp(ctx: Ctx, token: string, password: string, code?: string, from: LoginFrom = {}): Promise<number> {
+  const u = ctx.user;
+  if (!u || !token) throw new HttpError(401, 'Oturum açmanız gerekiyor', 'unauthenticated');
+  await checkCredentials(ctx, u.email, password, code, from);
+  const now = ctx.now();
+  const r = ctx.db.run('UPDATE sessions SET step_up_at = ? WHERE token_hash = ? AND user_id = ?', now.toISOString(), sha256(token), u.id);
+  if (!r.changes) throw new HttpError(401, 'Oturum açmanız gerekiyor', 'unauthenticated');
+  audit(ctx, 'auth.step_up', 'users', u.id, null, { ip: from.ip ?? null });
+  return now.getTime();
 }
 
 export function logout(db: Db, token: string) {

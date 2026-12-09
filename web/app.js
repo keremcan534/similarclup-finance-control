@@ -33,6 +33,7 @@ import { AppVerify } from './pages/app-verify.js';
 import { AppBondList } from './pages/app-bond-list.js';
 import { AppBonds } from './pages/app-bond-looks.js';
 import { AppJetonLoad } from './pages/app-jeton-load.js';
+import { AppCoinsBank } from './pages/app-coins-bank.js';
 import { AppHostBonus } from './pages/app-host-bonus.js';
 import { AppBanners } from './pages/app-banners.js';
 import { AppCalendar } from './pages/app-calendar.js';
@@ -91,6 +92,7 @@ export const PAGES = [
   ['app-refunds', 'İadeler ve cüzdan', 'app.refunds', AppRefunds, 'iade cüzdan bakiye jeton coin satın alma google play'],
   ['app-jeton-load', 'Yönetim jeton yükleme', 'app.jeton_load', AppJetonLoad, 'jeton yükle yükleme üret üretim kişiye coin bakiye tl hesapla geri al'],
   ['app-jeton', 'Jeton Noktası', 'app.jeton', AppJeton, 'jeton noktası coins bank bayi toptan satış'],
+  ['app-coins-bank', 'Coins Bank (web mağaza)', ['app.store', 'app.store_manage', 'app.store_money'], AppCoinsBank, 'coins bank web mağaza site sipariş ödeme sağlayıcı iade ters ibraz chargeback paket fiyat limit whatsapp bağlantı acil durdurma inceleme'],
   ['ledger', 'İşlem defteri', 'ledger.view', Ledger, 'işlem defter kayıt gelir satış'],
   ['channels', 'Ödeme kanalları', 'ledger.view', Channels, 'ödeme kanal google apple'],
   ['reports', 'Raporlar', 'reports.view', Reports, 'rapor gelir gider kâr'],

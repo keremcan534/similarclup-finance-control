@@ -47,6 +47,40 @@ export function shopFieldsAllowed(ctx: Ctx, body: unknown) {
 }
 const SHOP_UPDATES = new Set(['/api/admin/shop/update', '/api/admin/room-bgs/update']);
 
+/** Who may look at Coins Bank (web mağaza): any of its permissions. */
+export const STORE_SEE: Permission[] = ['app.store', 'app.store_manage', 'app.store_money'];
+/**
+ * Coins Bank (web mağaza), the app's web-store-admin.mjs: [method, path, permission]. The app checks the same
+ * permissions again from X-Panel-User perms, a fresh step-up for every change (stepUpAt), the super admin for anything
+ * that lets more money in, and two different people for every money action.
+ */
+export const STORE_ROUTES: [string, string, Permission | Permission[]][] = [
+  ['GET', '/api/admin/store/summary', STORE_SEE],
+  ['GET', '/api/admin/store/orders', STORE_SEE],
+  ['GET', '/api/admin/store/order', STORE_SEE],
+  // Every sale with names: a step-up in the app too.
+  ['GET', '/api/admin/store/orders-csv', STORE_SEE],
+  ['GET', '/api/admin/store/user', STORE_SEE],
+  ['GET', '/api/admin/store/packages', STORE_SEE],
+  ['POST', '/api/admin/store/packages', 'app.store_manage'],
+  ['GET', '/api/admin/store/settings', STORE_SEE],
+  ['POST', '/api/admin/store/settings', 'app.store_manage'],
+  ['GET', '/api/admin/store/settings-history', STORE_SEE],
+  // Acil durdurma: anyone who sees the store pulls it at once; only the super admin lifts it (the app checks).
+  ['POST', '/api/admin/store/emergency', STORE_SEE],
+  ['GET', '/api/admin/store/providers', STORE_SEE],
+  ['GET', '/api/admin/store/actions', STORE_SEE],
+  ['POST', '/api/admin/store/actions/request', 'app.store_money'],
+  ['POST', '/api/admin/store/actions/decide', 'app.store_money'],
+  ['POST', '/api/admin/store/actions/withdraw', 'app.store_money'],
+  ['GET', '/api/admin/store/reviews', STORE_SEE],
+  ['POST', '/api/admin/store/reviews/resolve', 'app.store_money'],
+  ['POST', '/api/admin/store/reconcile', 'app.store_money'],
+  ['GET', '/api/admin/store/webhooks', STORE_SEE],
+  ['GET', '/api/admin/store/audit', STORE_SEE],
+  ['GET', '/api/admin/store/links', STORE_SEE],
+];
+
 export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Hediyeler: the admins' own and the app's own (?builtin=1 lists them, reset takes one back to the app's values).
   ['GET', '/api/admin/gifts', 'app.gifts'],
@@ -429,6 +463,7 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Jeton Noktası figures for a period (sales to people, loads with what was paid, diamonds bought from hosts, stock
   // made, balances now): read-only, on the Jeton Noktası page.
   ['GET', '/api/admin/jeton/summary', ['app.jeton', 'app.jeton_load']],
+  ...STORE_ROUTES,
 ];
 /** POSTs that only compute (nothing changes in the app): no row in this panel's audit log. */
 const COMPUTE_ONLY = new Set(['/api/admin/agency/simulate', '/api/admin/levels/preview']);
@@ -474,7 +509,8 @@ function panelHeaders(ctx: Ctx, link: NonNullable<AppLink>) {
   // perms: this user's Uygulama permissions, for the app's rules that go finer than a page (sanctions.mjs permsOf).
   const perms = [...u.permissions].filter((p) => p.startsWith('app.')).sort();
   // appUsers: the person's own app accounts (Panel kullanıcıları), so the app can refuse a decision on their own request.
-  const who = Buffer.from(JSON.stringify({ id: u.id, email: u.email, name: u.name, role: u.role_key, perms, appUsers: u.app_accounts ?? [] }), 'utf8').toString('base64url');
+  // stepUpAt: when this session last proved who they are (login or Kimliğimi doğrula); the app's Coins Bank changes ask for it.
+  const who = Buffer.from(JSON.stringify({ id: u.id, email: u.email, name: u.name, role: u.role_key, perms, appUsers: u.app_accounts ?? [], ...(u.step_up_at && { stepUpAt: u.step_up_at }) }), 'utf8').toString('base64url');
   return { 'x-panel-key': link.key, 'x-panel-user': who };
 }
 

@@ -126,6 +126,7 @@ Menü konulara göre gruplu: Ana sayfa, Kullanıcılar ve güvenlik, Hediye ve m
 | Uygulama › Mağaza eşyaları | Bir kişinin mağaza eşyaları: eşya verme ve geri alma, iadeden sonra elinde kalan eşyalar. Her eşyanın nereden geldiği (satın alma, yönetim, etkinlik, görev ya da seviye ödülü; ödülde hangisi: "VIP 5", etkinliğin adı). |
 | Uygulama › Jeton Noktası | Jeton Noktası hesaplarını açma ve kapama, dekont numarasıyla toptan jeton satışı. **Rakamlar:** seçilen dönemde (bugün, bu hafta, bu ay… ya da iki tarih) banka banka ve toplam kullanıcıya satılan jeton, yönetim yüklemeleri ve alınan TL, geri alınan yüklemeler (TL payı ve bankada kalan net TL ile), yayıncılardan alınan elmas ve ödenecek TL, alınan stok ve fiyatı; bankaların bugünkü jeton ve elmas bakiyesi. Bu aktarımlar finans defterine olay olarak gelmez; rakamları burada (uygulamanın `GET /api/admin/jeton/summary`, `app.jeton` ya da `app.jeton_load`). |
 | Uygulama › Yönetim jeton yükleme | Süper yönetici: yönetimin Jeton Noktası hesabına jeton üretme, kişiye yükleme ve yanlış yüklemeyi geri alma. 0 TL'lik üretim yapılabilir; form ve onay jetonların ücretsiz verilmiş sayıldığını söyler, finansa satış değil promosyon (`toptan_ucretsiz`) olarak gelir. **Üretimler** tablosunda yanlış üretim nedenle geri alınır: hesapta hâlâ duran kısmı düşer, satılmış ya da yüklenmiş olan alıcıda kalır; finansa o satışın payı kadar iadesi gelir (`POST /api/admin/jeton/wholesale/reverse`, `app.jeton_load`). |
+| Uygulama › Coins Bank (web mağaza) | Uygulamanın web jeton mağazası (uygulama deposunda `docs/WEB_MAGAZA.md`). **Özet:** bugün, 7 ve 30 günlük satış, iade ve ters ibraz (gerçek para ve test ayrı), bekleyen ve bekletilen ödemeler, mağazanın açık ya da kapalı olduğu ve nedeni, acil durdurma. **Siparişler:** süzgeçler, kişiye göre arama, bir siparişin bütün geçmişi (sağlayıcı bildirimleri, personel işlemleri, defter satırları), CSV raporu. **Onay bekleyenler:** iade, ters ibraz, bekletilen ödemeyi yükleme ve harcanmış jetonu geri alma iki kişiyle yapılır: biri ister, başka biri onaylar. **İncelemeler, Paketler, Ayarlar, Bağlantılar** (WhatsApp için paket bağlantıları) ve **Kayıtlar** (sağlayıcı bildirimleri, denetim). Her değişiklikte uygulama son 10 dakika içinde kimlik doğrulaması ister: sayfa parola ve kodu sorar (`POST /api/auth/step-up`), zamanı uygulamaya `stepUpAt` olarak gider. Bir güvenlik sınırını gevşeten değişikliği uygulama yalnız süper yöneticiden ve onayla alır. Uygulamadan web mağazasına bağlantı (Google Play ve App Store kuralları) panelden açılamaz. |
 
 **Sıralama** (Hediyeler, Emojiler, Mağaza): telefonlar listeyi panelin sırasıyla gösterir. Satır, kart ya da çıkartma fareyle tutulup başka birinin yerine bırakılır; oklar bir adım kaydırır; **Sırala** düğmeleri bir rafı, paket listesini ya da mağazanın bir türünü tek seferde dizer (ucuzdan pahalıya, pahalıdan ucuza, en çok gönderilen / alınan, VIP seviyesi, ada göre; önce sorar). Hediyelerde sıra raf içindedir (Tümü'nde her raf kendi içinde dizilir); başka rafın satırına bırakmak bir şey yapmaz.
 
@@ -239,6 +240,9 @@ Hangi panel kullanıcısının hangi sayfayı kullanacağını bu panelin roller
 | `app.agency_roles` | Uygulama › Ajans personeli › rol oluşturma ve merkez personeline rol verme (kritik: ödeme onayı, komisyon defteri gibi yetkiler verir) | Yalnız süper yönetici |
 | `app.economy` | Uygulama › Mağaza eşyaları | Süper yönetici, operasyon yöneticisi |
 | `app.jeton` | Uygulama › Jeton Noktası | Süper yönetici, finans yöneticisi |
+| `app.store` | Uygulama › Coins Bank (web mağaza): satışlar, siparişler, paketler, ayarlar, kayıtlar; acil durdurmayı açma | Süper yönetici, finans yöneticisi |
+| `app.store_manage` | Uygulama › Coins Bank: paket, fiyat, limit, şirket ve yasal metin ayarları (kritik; gevşetmeler yalnız süper yönetici) | Yalnız süper yönetici |
+| `app.store_money` | Uygulama › Coins Bank: iade, ters ibraz, bekletilen ödemeyi yükleme, harcanmış jetonu geri alma (kritik; iki kişi) | Yalnız süper yönetici |
 
 **Kişinin ID'si:** bir hesap isteyen her alan, kişinin uygulamada profilinde görünen 12 haneli ID'sini alır.
 Bu alanlar şunlar: yayıncı, ajans yöneticisi, BD, personel, Jeton Noktası, cüzdan denetimi, duyuru hedefi ve yaptırım
@@ -394,6 +398,9 @@ Veri büyüdüğünde PostgreSQL'e geçmek mümkündür. Bunun için `db.ts` ve 
   1 MB'tır (giriş 16 KB, CSV ve olay aktarımı 10 MB).
 - Uygulamaya gönderilen bir değişikliğin cevabı gelmezse panel "işlem yapılmış olabilir" der (504) ve denemeyi denetim
   kaydına yazar. Para formları aynı işlemi yeniden gönderirken aynı `ref`'i kullanır, uygulama onu bir kez yapar.
+- **Kimliğimi doğrula:** Coins Bank'ta her değişiklik için uygulama, son 10 dakika içinde parola ve kodla kimlik
+  doğrulanmış olmasını ister. Giriş de bir doğrulamadır; sonrası için sayfa parolayı ve kodu yeniden sorar
+  (`POST /api/auth/step-up`, yalnız o oturum için, denetim kaydına `auth.step_up`). Yanlış parola oturumu kapatmaz.
 - `FC_NO_LOGIN=1` yalnız kendi bilgisayarınızda çalışır: `FC_COOKIE_SECURE=1` ile başlamaz, vekilden gelen isteği yönetici
   saymaz.
 - CSP ve diğer güvenlik başlıkları gönderilir.
