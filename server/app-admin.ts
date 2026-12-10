@@ -30,6 +30,8 @@ export function appLink(env: NodeJS.ProcessEnv = process.env): AppLink {
  * /api/app/<the rest after /api/admin/>.
  */
 /** Who may look at Mağaza (its items, their pictures and videos): the full permission or any of its parts. */
+/** Hediyeler page: seeing it (list, play, preview); changing it is app.gifts alone. */
+export const GIFT_SEE: Permission[] = ['app.gifts', 'app.gifts_view'];
 export const SHOP_SEE: Permission[] = ['app.shop', 'app.shop_view', 'app.shop_price', 'app.shop_publish'];
 /** What a part of the shop's permission may change in an item (owners, 7 Dec 2026); `id` always goes. */
 export const SHOP_FIELDS: Partial<Record<Permission, string[]>> = {
@@ -83,7 +85,7 @@ export const STORE_ROUTES: [string, string, Permission | Permission[]][] = [
 
 export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Hediyeler: the admins' own and the app's own (?builtin=1 lists them, reset takes one back to the app's values).
-  ['GET', '/api/admin/gifts', 'app.gifts'],
+  ['GET', '/api/admin/gifts', GIFT_SEE],
   ['POST', '/api/admin/gifts', 'app.gifts'],
   ['POST', '/api/admin/gifts/update', 'app.gifts'],
   ['POST', '/api/admin/gifts/reset', 'app.gifts'],
@@ -92,13 +94,13 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // İz türleri (the app's mark-kinds.mjs, Muzip hediyeler): the kinds of profile mark a gift leaves or cleans, each with
   // its name, overlay picture (upload markart, checked by the app when saved), minutes, what the same kind again does,
   // on/off; deleting one no gift uses. Hediyeler's own: a gift's rule names one of these.
-  ['GET', '/api/admin/mark-kinds', 'app.gifts'],
+  ['GET', '/api/admin/mark-kinds', GIFT_SEE],
   ['POST', '/api/admin/mark-kinds', 'app.gifts'],
   ['POST', '/api/admin/mark-kinds/update', 'app.gifts'],
   ['POST', '/api/admin/mark-kinds/delete', 'app.gifts'],
   // Bağ işaretleri (the app's bond-looks.mjs): each bond kind's mark, level by level (its pictures uploaded as
   // shopframe, an SVGA as giftsource and turned into both by POST /api/app/bond-looks/svga below).
-  ['GET', '/api/admin/bond-looks', 'app.gifts'],
+  ['GET', '/api/admin/bond-looks', GIFT_SEE],
   ['POST', '/api/admin/bond-looks/save', 'app.gifts'],
   ['POST', '/api/admin/bond-looks/clear', 'app.gifts'],
   // Emojiler: the emoji panel's packs and stickers, the app's and the admins' own
@@ -502,7 +504,7 @@ const UPLOADS: Record<string, Permission[]> = {
 // The app serves these files to anyone with the address (media.mjs GET /api/media/f/…); the panel still asks for a
 // page that shows them: gift art and a mark kind's overlay, a reported post's or room's picture, a ticket's photo, a
 // notice's or event's picture, a Dans Pisti song (played).
-const FILE_PERMS: Permission[] = ['app.gifts', 'app.dance', 'app.emojis', ...SHOP_SEE, 'app.complaints', 'app.support', 'app.notices', 'app.events', 'app.sanctions', 'app.sanctions_full'];
+const FILE_PERMS: Permission[] = [...GIFT_SEE, 'app.dance', 'app.emojis', ...SHOP_SEE, 'app.complaints', 'app.support', 'app.notices', 'app.events', 'app.sanctions', 'app.sanctions_full'];
 
 const off = () => new HttpError(503, 'Uygulama bağlantısı ayarlı değil: sunucuda FC_APP_API_URL ve FC_APP_API_KEY gerekli', 'app_off');
 

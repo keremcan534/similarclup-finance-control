@@ -1375,7 +1375,7 @@ test('Ses tanıtımı: Kullanıcılar yetkisiyle dinlenir ve kaldırılır; kald
 
 test('İz türleri: Hediyeler yetkisiyle; dört uç uygulamaya aynen gider ve denetim kaydına yazılır; iz resmi (markart) aynı yetkiyle yüklenir; ret cümlesi aynen', async () => {
   for (const [method, path] of [['GET', '/api/admin/mark-kinds'], ['POST', '/api/admin/mark-kinds'], ['POST', '/api/admin/mark-kinds/update'], ['POST', '/api/admin/mark-kinds/delete']]) {
-    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.gifts', `${method} ${path}`);
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], method === 'GET' ? ['app.gifts', 'app.gifts_view'] : 'app.gifts', `${method} ${path}`);
   }
   env.as('operations_manager', 'ops@test.local');
   env.as('finance_manager', 'fin@test.local');
@@ -1450,7 +1450,7 @@ test('İz türleri: Hediyeler yetkisiyle; dört uç uygulamaya aynen gider ve de
 
 test('Bağ işaretleri: Hediyeler yetkisiyle; uçlar uygulamaya aynen gider, denetime yazılır; resimler shopframe olarak aynı yetkiyle yüklenir; SVGA çevrilir', async () => {
   for (const [method, path] of [['GET', '/api/admin/bond-looks'], ['POST', '/api/admin/bond-looks/save'], ['POST', '/api/admin/bond-looks/clear']]) {
-    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], 'app.gifts', `${method} ${path}`);
+    assert.deepEqual(APP_ROUTES.find(([m, p]) => m === method && p === path)?.[2], method === 'GET' ? ['app.gifts', 'app.gifts_view'] : 'app.gifts', `${method} ${path}`);
   }
   env.as('operations_manager', 'ops2@test.local');
   env.as('read_only', 'ro2@test.local');
