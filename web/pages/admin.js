@@ -1,4 +1,5 @@
-import { Badge, Button, Card, Form, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, dateTr, html, personOf, post, put, qs, today, useApi, useApp, useState } from '../lib.js';
+import { Badge, Button, Card, Form, Loading, Modal, Page, Table, Tabs, act, dateTimeTr, dateTr, html, personOf, post, put, qs, searchable, today, useApi, useApp, useState } from '../lib.js';
+import { PERM_TREE, isCritical, permText } from '../perm-groups.js';
 
 // ---- integrations ------------------------------------------------------------------------
 export function Integrations() {
@@ -115,22 +116,65 @@ export function Users() {
 
 function RoleEditor({ role, perms, onClose, onSaved }) {
   const [v, setV] = useState({ key: role.key ?? '', name: role.name ?? '', scope: role.scope ?? 'platform', permissions: new Set(role.permissions ?? []) });
+  const set = (keys, on) => {
+    const p = new Set(v.permissions);
+    for (const k of keys) on ? p.add(k) : p.delete(k);
+    setV({ ...v, permissions: p });
+  };
   return html`<${Modal} title=${role.id ? `${role.name} yetkileri` : 'Yeni rol'} wide onClose=${onClose}>
     <div class="form"><div class="grid2">
       ${!role.id && html`<label class="field"><span>Anahtar</span><input value=${v.key} onInput=${(e) => setV({ ...v, key: e.target.value })} /></label>`}
       <label class="field"><span>Ad</span><input value=${v.name} onInput=${(e) => setV({ ...v, name: e.target.value })} /></label>
       ${!role.id && html`<label class="field"><span>Kapsam</span><select value=${v.scope} onChange=${(e) => setV({ ...v, scope: e.target.value })}><option value="platform">Platform</option><option value="agency">Yalnız kendi ajansı</option></select></label>`}
     </div></div>
-    <div class="grid cols2" style="margin-top:10px">${Object.entries(perms).map(([k, label]) => html`<label class="field inline"><span>${label} <code class="muted">${k}</code></span><input type="checkbox" checked=${v.permissions.has(k)} onChange=${(e) => {
-      const p = new Set(v.permissions);
-      e.target.checked ? p.add(k) : p.delete(k);
-      setV({ ...v, permissions: p });
-    }} /></label>`)}</div>
+    <${PermPicker} perms=${perms} chosen=${v.permissions} onSet=${set} />
     <div class="row end gap"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" onClick=${async () => {
       const body = { ...v, permissions: [...v.permissions] };
       (await act(() => (role.id ? put(`/api/roles/${role.id}`, body) : post('/api/roles', body)), 'Rol kaydedildi')) && onSaved();
     }}>Kaydet</${Button}></div>
   </${Modal}>`;
+}
+
+/** The permissions as the menu groups them (web/perm-groups.js): a search, then main categories with their subcategories. */
+export function PermPicker({ perms, chosen, onSet }) {
+  const [q, setQ] = useState('');
+  const [onlyOn, setOnlyOn] = useState(false);
+  const placed = new Set(PERM_TREE.flatMap((m) => m.subs.flatMap((s) => s.keys)));
+  const rest = Object.keys(perms).filter((k) => !placed.has(k));
+  const tree = [...PERM_TREE, ...(rest.length ? [{ icon: '•', name: 'Diğer', subs: [{ name: 'Diğer', keys: rest }] }] : [])];
+  const words = searchable(q).split(/\s+/).filter(Boolean);
+  const hit = (m, s, k) => (!onlyOn || chosen.has(k)) && words.every((w) => searchable(`${m.name} ${s.name} ${perms[k]} ${k}`).includes(w));
+  const shown = tree
+    .map((m) => ({ ...m, subs: m.subs.map((s) => ({ ...s, keys: s.keys.filter((k) => perms[k] && hit(m, s, k)) })).filter((s) => s.keys.length) }))
+    .filter((m) => m.subs.length);
+  const total = Object.keys(perms).length;
+  const allOf = (m) => m.subs.flatMap((s) => s.keys);
+  return html`<div class="perm-picker">
+    <div class="row gap perm-top">
+      <input type="search" class="list-search" style="margin-left:0;flex:1" placeholder="Yetki ara: ör. hediye, mağaza, ban, ödeme" aria-label="Yetki ara" value=${q} onInput=${(e) => setQ(e.target.value)} />
+      <label class="field inline"><span>Yalnız seçilenler</span><input type="checkbox" checked=${onlyOn} onChange=${(e) => setOnlyOn(e.target.checked)} /></label>
+      <span class="muted">${chosen.size} / ${total} yetki seçili</span>
+    </div>
+    ${!shown.length && html`<p class="muted">“${q}” ile eşleşen yetki yok.</p>`}
+    ${shown.map((m) => {
+      const keys = allOf(tree.find((t) => t.name === m.name));
+      const on = keys.filter((k) => chosen.has(k)).length;
+      return html`<details class="perm-main" open=${words.length > 0 || onlyOn || undefined} key=${m.name}>
+        <summary><span class="perm-icon">${m.icon}</span><b>${m.name}</b> <span class="muted">${on} / ${keys.length} seçili</span>
+          <span class="perm-all">
+            <button type="button" class="btn link" disabled=${on === keys.length} onClick=${(e) => (e.preventDefault(), onSet(keys, true))}>Hepsini seç</button>
+            <button type="button" class="btn link" disabled=${on === 0} onClick=${(e) => (e.preventDefault(), onSet(keys, false))}>Hepsini kaldır</button>
+          </span></summary>
+        ${m.subs.map((s) => html`<div class="perm-sub" key=${s.name}>
+          ${!(m.subs.length === 1 && s.name === m.name) && html`<div class="perm-sub-title">${s.name}</div>`}
+          ${s.keys.map((k) => html`<label class="perm-row" key=${k}>
+            <input type="checkbox" checked=${chosen.has(k)} onChange=${(e) => onSet([k], e.target.checked)} />
+            <span>${permText(perms[k])} ${isCritical(perms[k]) && html`<${Badge} s="error" label="Kritik" />`} <code class="muted">${k}</code></span>
+          </label>`)}
+        </div>`)}
+      </details>`;
+    })}
+  </div>`;
 }
 
 // ---- audit -------------------------------------------------------------------------------

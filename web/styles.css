@@ -593,3 +593,19 @@ a.btn { text-decoration: none; }
 @media (max-width: 900px) { .card-h, .card-h .row { flex-wrap: wrap; } }
 .side-form { grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); }
 @media (max-width: 900px) { .side-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* Rol yetkileri (admin.js PermPicker): menüdeki gibi ana kategori › alt kategori, arama. */
+.perm-picker { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.perm-top { align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 4px 0 8px; }
+.perm-main { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.perm-main > summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; list-style: none; }
+.perm-main > summary::-webkit-details-marker { display: none; }
+.perm-main > summary::before { content: '▸'; color: var(--muted); width: 12px; }
+.perm-main[open] > summary::before { content: '▾'; }
+.perm-icon { width: 20px; text-align: center; }
+.perm-all { margin-left: auto; display: flex; gap: 12px; }
+.perm-sub { padding: 0 12px 8px 40px; }
+.perm-sub-title { font-weight: 600; font-size: 13px; color: var(--muted); margin: 8px 0 4px; }
+.perm-row { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; }
+.perm-row input { margin-top: 3px; }
+.perm-row code { font-size: 11px; }
