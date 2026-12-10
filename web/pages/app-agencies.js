@@ -478,7 +478,7 @@ function Transfers({ s }) {
   const who = (x) => (x ? x.name ?? short(x.id) : '—');
   return html`${prompt}
     <div style="margin:12px 0"><${Chips} value=${status} options=${Object.entries(TRANSFER_STATUS).map(([k, [, l]]) => [k, l])} onChange=${setStatus} /></div>
-    ${s?.transfer_policy && html`<p class="muted">Kural: ${num(s.transfer_policy.decision_days)} gün içinde karar; ${dia(s.transfer_policy.free_below_diamonds)} elmasın altı ücretsiz, üstü %${num(s.transfer_policy.fee_rate * 100)} ücret.${s.transfer_policy.require_center ? ' Her transfer merkez onayı ister.' : ''}</p>`}
+    ${s?.transfer_policy && html`<p class="muted">Kural: ${transferText(s.transfer_policy)}.</p>`}
     <${Loading} state=${list}>${(d) => html`<${Table}
       empty="Bu listede transfer yok"
       columns=${[
@@ -988,6 +988,7 @@ const ruleText = (k, v) =>
   : k === 'referral_policy' ? referralText(v)
   : k === 'bd_policy' ? bdText(v)
   : k === 'payout_policy' ? payoutText(v)
+  : k === 'transfer_policy' ? transferText(v)
   : k === 'assistant_policy' ? `Ajans başına en fazla ${num(v?.max ?? 1)} asistan`
   : typeof v === 'boolean' ? (v ? 'Evet' : 'Hayır')
   : json(v);
@@ -1002,6 +1003,56 @@ const referralText = (v) =>
 const payoutText = (v) =>
   `Ödeme talebi en az ${num(v?.min_diamonds ?? 0)} elmas (${(v?.currencies ?? []).join(', ') || '—'}), ${v?.two_person ? 'iki kişili onay' : 'tek kişi onaylar ve öder'}; ` +
   (v?.bank_sale === false ? "Jeton Noktası'na aktarım kapalı" : "ajans sahibi hak edişi Jeton Noktası'na aktarabilir");
+
+const FEE_PAYER = { to_agency: 'yeni ajans', streamer: 'yayıncı', none: 'kimse (ücret yok)' };
+const FEE_ACCOUNT = { from_agency: 'yayıncının eski ajansına', platform: 'platforma' };
+/** Transfer kuralları in words (the app's agency-ops.mjs feeRule / chargeFee and the timeout job). */
+const transferText = (v) =>
+  `${num(v?.decision_days ?? 7)} gün içinde karar (eski ajans cevap vermezse onaylamış sayılır)` +
+  (v?.require_center ? ', her transfer merkez onayı ister' : '') +
+  (v?.fee_payer === 'none'
+    ? '; transfer ücretsiz'
+    : `; yayıncının son 30 gün kazancı ${num(v?.free_below_diamonds ?? 0)} elmasın altındaysa ücretsiz, üstündeyse %${num(Math.round((v?.fee_rate ?? 0) * 10000) / 100)} ücret; ücreti ${FEE_PAYER[v?.fee_payer] ?? v?.fee_payer} öder, ${FEE_ACCOUNT[v?.fee_account] ?? v?.fee_account} gider` +
+      (v?.owner_choice ? '; eski ajans ücretsiz bırakabilir' : ''));
+
+/** Transfer kuralları: picked rather than written as JSON (owners, 10 Dec 2026: the fee goes to the old agency). */
+function TransferEditor({ value, onClose, onSaved }) {
+  const [days, setDays] = useState(String(value?.decision_days ?? 7));
+  const [center, setCenter] = useState(!!value?.require_center);
+  const [free, setFree] = useState(String(value?.free_below_diamonds ?? 50000));
+  const [rate, setRate] = useState(String(Math.round((value?.fee_rate ?? 0.1) * 10000) / 100));
+  const [agencyRate, setAgencyRate] = useState(String(Math.round((value?.agency_fee_rate ?? 0.1) * 10000) / 100));
+  const [payer, setPayer] = useState(value?.fee_payer ?? 'to_agency');
+  const [account, setAccount] = useState(value?.fee_account ?? 'from_agency');
+  const [choice, setChoice] = useState(value?.owner_choice !== false);
+  const [reason, setReason] = useState('');
+  const pct = (x) => Number(String(x).replace(',', '.'));
+  const save = async () => {
+    const d = Number(days), f = Number(free), r = pct(rate), ar = pct(agencyRate);
+    if (!Number.isInteger(d) || d < 1 || d > 60) return showError(new Error('Karar süresi 1–60 gün olmalı'));
+    if (!Number.isInteger(f) || f < 0) return showError(new Error('Ücretsiz sınırı tam sayı olarak yazın'));
+    if (!(r >= 0 && r <= 100) || !(ar >= 0 && ar <= 100)) return showError(new Error('Oranlar 0 ile 100 arasında olmalı'));
+    if (reason.trim().length < 3) return showError(new Error('Gerekçe yazın'));
+    const v = { decision_days: d, require_center: center, free_below_diamonds: f, fee_rate: r / 100, agency_fee_rate: ar / 100, fee_payer: payer, fee_account: account, owner_choice: choice };
+    if (!confirm(`${transferText(v)}. Kaydedilsin mi?`)) return;
+    if (await act(() => post('/api/app/agency/settings', { key: 'transfer_policy', value: v, reason: reason.trim() }))) onSaved();
+  };
+  return html`<${Modal} title="Transfer kuralları" onClose=${onClose}>
+    <p class="muted">Yayıncı başka ajansa geçmek isteyince eski ve yeni ajans onaylar. Ücret yayıncının son 30 gün kazandığı elmasa göre hesaplanır; yeni kural bundan sonra açılan transferlere uygulanır.</p>
+    <div class="grid2">
+      <label class="field"><span>Karar süresi (gün)</span><input inputmode="numeric" value=${days} onInput=${(e) => setDays(e.target.value)} /></label>
+      <label class="field"><span>Bu kazancın altı ücretsiz (elmas, son 30 gün)</span><input inputmode="numeric" value=${free} onInput=${(e) => setFree(e.target.value)} /></label>
+      <label class="field"><span>Yayıncı transfer ücreti (%)</span><input inputmode="decimal" value=${rate} onInput=${(e) => setRate(e.target.value)} /></label>
+      <label class="field"><span>Ajans (üst ajans değiştirme) ücreti (%)</span><input inputmode="decimal" value=${agencyRate} onInput=${(e) => setAgencyRate(e.target.value)} /></label>
+      <label class="field"><span>Ücreti kim öder</span><select value=${payer} onChange=${(e) => setPayer(e.target.value)}>${Object.entries(FEE_PAYER).map(([k, l]) => html`<option value=${k}>${l[0].toLocaleUpperCase('tr') + l.slice(1)}</option>`)}</select></label>
+      <label class="field"><span>Ücret nereye gider</span><select value=${account} onChange=${(e) => setAccount(e.target.value)}><option value="from_agency">Yayıncının eski ajansına</option><option value="platform">Platforma</option></select></label>
+    </div>
+    <label class="row gap" style="margin-top:8px"><input type="checkbox" checked=${choice} onChange=${(e) => setChoice(e.target.checked)} /> Eski ajans onaylarken ücretsiz bırakabilir</label>
+    <label class="row gap" style="margin-top:8px"><input type="checkbox" checked=${center} onChange=${(e) => setCenter(e.target.checked)} /> Her transfer merkez onayı da ister</label>
+    <label class="field" style="margin-top:10px"><span>Gerekçe (3–300) *</span><input value=${reason} maxlength="300" onInput=${(e) => setReason(e.target.value)} /></label>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" onClick=${save}>Kaydet</${Button}></div>
+  </${Modal}>`;
+}
 
 /** Ödeme kuralları: picked rather than written as JSON; the Jeton Noktası switch (owners, 6 Dec 2026) among them. */
 function PayoutEditor({ value, onClose, onSaved }) {
@@ -1040,6 +1091,7 @@ function SettingEditor({ k, value, onClose, onSaved }) {
   if (k === 'weekly_levels') return html`<${LevelsEditor} value=${value} onClose=${onClose} onSaved=${onSaved} />`;
   if (k === 'referral_policy') return html`<${ReferralEditor} value=${value} onClose=${onClose} onSaved=${onSaved} />`;
   if (k === 'bd_policy') return html`<${BdEditor} value=${value} onClose=${onClose} onSaved=${onSaved} />`;
+  if (k === 'transfer_policy') return html`<${TransferEditor} value=${value} onClose=${onClose} onSaved=${onSaved} />`;
   const [text, setText] = useState(JSON.stringify(value, null, 2));
   const [reason, setReason] = useState('');
   // Ajans asistanı: how many assistants an agency may have at once, picked rather than written as JSON.
