@@ -1234,7 +1234,7 @@ export function buildRouter(cfg: AppConfig) {
   const isSuper = (ctx: Ctx) => ctx.user!.role_key === 'super_admin';
   const holdsAll = (ctx: Ctx, perms: string[]) => isSuper(ctx) || perms.every((p) => ctx.user!.permissions.has(p));
   /** The role gives nothing the person lacks: its powers are theirs, and an agency-wide person gives agency-wide roles only. */
-  const withinMe = (ctx: Ctx, role: { key: string; scope: string; permissions: string }) =>
+  const withinMe = (ctx: Ctx, role: Record<string, any>) =>
     isSuper(ctx) || (role.key !== 'super_admin' && holdsAll(ctx, JSON.parse(role.permissions)) && (ctx.user!.scope === 'platform' || role.scope === 'agency'));
   /** An agency-wide person only reaches people of their own agency. */
   const myAgencyOnly = (ctx: Ctx, agencyId: number | null) => ctx.user!.scope !== 'agency' || agencyId === ctx.user!.agency_id;
