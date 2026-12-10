@@ -37,6 +37,7 @@ export const PERMISSIONS = {
   'app.emojis': 'Uygulama: emoji paketleri ve çıkartmaları (uygulamanınkiler de) ekle, düzenle, sırala, kaldır, orijinaline döndür',
   'app.shop': 'Uygulama: mağazanın çerçeveleri ve giriş efektleri (uygulamanınkiler de): ekle, resim ve video yükle, isim plakası, fiyat, gün, VIP, sıra, kaldır',
   // Mağaza in parts (owners, 7 Dec 2026): staff who only look, or only change prices, or only put items on sale.
+  'app.gifts_view': 'Uygulama › Hediyeler: bütün hediyeleri, iz türlerini ve bağ işaretlerini görme, videoyu oynatma ve önizleme (değiştiremez)',
   'app.shop_view': 'Uygulama › Mağaza: bütün ürünleri görme, videoyu oynatma ve önizleme (değiştiremez)',
   'app.shop_price': 'Uygulama › Mağaza: fiyat, süre, VIP ve oda seviyesi değiştirme (görmeyi de içerir)',
   'app.shop_publish': 'Uygulama › Mağaza: satışa çıkarma ve kaldırma (yayına alma), Yakında, sıralama (görmeyi de içerir)',
