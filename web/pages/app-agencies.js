@@ -5,7 +5,7 @@
 // request to leave her agency: the centre lowers the fee, lets her go free or closes it), Performans, Rapor,
 // Simülasyon, Denetim and, with its own permission, the commission ledger and the network's rules. Staff roles and
 // permissions, BD assignment, operations score, violations, appeals and the background jobs stay in the app.
-import { Badge, Button, Card, DateRange, Form, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, dateTr, get, html, monthStart, num, post, showError, toast, today, useApi, useApp, useEffect, usePrompt, useState } from '../lib.js';
+import { Badge, Button, Card, DateRange, Form, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, dateTr, get, html, monthStart, num, post, showError, toast, today, useApi, useApp, useEffect, usePrompt, useRef, useState } from '../lib.js';
 import { Chips } from './app-finance.js';
 import { intentRef } from '../intent-ref.js';
 import { levelPendingText, platformFigures } from '../agency-money.js';
@@ -50,10 +50,12 @@ const json = (v) => (v === null || v === undefined ? '—' : typeof v === 'objec
 
 export function AppAgencies() {
   const { can } = useApp();
-  const [tab, setTab] = useState('overview');
-  const settings = useApi('/api/app/agency/settings');
+  const [tab, setTab] = useState(can('app.agencies') ? 'overview' : 'leaves');
+  // A role with only the leave permissions sees only Ayrılma talepleri (and calls nothing else).
+  const centre = can('app.agencies');
   const leaves = can('app.agency_leaves') || can('app.agency_leaves_manage');
-  const tabs = [
+  const settings = useApi(centre || can('app.agency_ledger') ? '/api/app/agency/settings' : null);
+  const tabs = !centre ? [['leaves', 'Ayrılma talepleri']] : [
     ['overview', 'Özet'],
     ['agencies', 'Ajanslar'],
     ['applications', 'Başvurular'],
@@ -71,15 +73,15 @@ export function AppAgencies() {
     subtitle=${`Uygulamanın ajans ağı, merkezin gözünden: ağaç, başvurular, durum, haftalık seviyeler (komisyon her ajansın kendi yayıncılarının haftasından), transferler, ayrılma talepleri, yayıncı cezaları, rapor ve simülasyon${can('app.agency_ledger') ? ', komisyon defteri ve ağ kuralları' : ''}. Her adımı uygulama denetler ve ajansa bildirir; geçmiş kazançlar hiçbir değişiklikle değişmez. Personel rolleri, BD atama, ihlal ve itirazlar uygulamada.`}
   >
     <${Tabs} tabs=${tabs} value=${tab} onChange=${setTab} />
-    ${tab === 'overview' && html`<${Overview} onTab=${(k) => (k === 'levels' ? (location.hash = '#/app-agency-levels') : setTab(k))} />`}
-    ${tab === 'agencies' && html`<${Agencies} s=${s} />`}
-    ${tab === 'applications' && html`<${Applications} />`}
-    ${tab === 'transfers' && html`<${Transfers} s=${s} />`}
+    ${tab === 'overview' && centre && html`<${Overview} onTab=${(k) => (k === 'levels' ? (location.hash = '#/app-agency-levels') : setTab(k))} />`}
+    ${tab === 'agencies' && centre && html`<${Agencies} s=${s} />`}
+    ${tab === 'applications' && centre && html`<${Applications} />`}
+    ${tab === 'transfers' && centre && html`<${Transfers} s=${s} />`}
     ${tab === 'leaves' && leaves && html`<${Leaves} s=${s} />`}
-    ${tab === 'fines' && html`<${StreamerFines} />`}
-    ${tab === 'report' && html`<${Report} />`}
-    ${tab === 'simulate' && html`<${Simulate} s=${s} />`}
-    ${tab === 'audit' && html`<${Audit} />`}
+    ${tab === 'fines' && centre && html`<${StreamerFines} />`}
+    ${tab === 'report' && centre && html`<${Report} />`}
+    ${tab === 'simulate' && centre && html`<${Simulate} s=${s} />`}
+    ${tab === 'audit' && centre && html`<${Audit} />`}
     ${tab === 'ledger' && can('app.agency_ledger') && html`<${Ledger} settings=${settings} />`}
     ${tab === 'rules' && can('app.agency_ledger') && html`<${Rules} settings=${settings} />`}
   </${Page}>`;
@@ -540,7 +542,7 @@ function Leaves({ s }) {
         { key: 'agency', label: 'Ajans', render: (l) => html`${l.agency?.name ?? '—'}<br /><small class="muted num">${l.agency?.code ?? ''}</small>` },
         { key: 'status', label: 'Durum', render: (l) => html`<${Badge} s=${LEAVE_STATUS[l.status]?.[0] ?? 'pending'} label=${LEAVE_STATUS[l.status]?.[1] ?? l.status} />${l.outcome ? html`<br /><small class="muted">${LEAVE_OUTCOME[l.outcome] ?? l.outcome}</small>` : ''}` },
         { key: 'fee', label: 'Ücret', align: 'right', render: (l) => (l.fee ? `${dia(l.fee)} elmas` : '—') },
-        { key: 'note', label: 'Not', render: (l) => html`${l.note || '—'}${l.decisionNote ? html`<br /><small class="muted">${l.decisionNote}</small>` : ''}` },
+        { key: 'note', label: 'Not', render: (l) => html`${l.note || '—'}` },
         { key: 'x', label: '', render: (l) => manage && open(l) && html`<span class="row gap">${l.status === 'awaiting_payment' && html`<${Button} onClick=${() => setDoing({ leave: l, action: 'lower' })}>Ücreti düşür</${Button}>`}<${Button} kind="primary" onClick=${() => setDoing({ leave: l, action: 'free' })}>Ücretsiz ayır</${Button}><${Button} kind="danger" onClick=${() => setDoing({ leave: l, action: 'close' })}>Kapat</${Button}></span>` },
       ]}
       rows=${d.leaves}
@@ -552,18 +554,24 @@ function Leaves({ s }) {
 function LeaveAct({ leave, action, onClose, onDone }) {
   const [reason, setReason] = useState('');
   const [fee, setFee] = useState('');
+  const [busy, setBusy] = useState(false);
+  const going = useRef(false); // set at once, so a second click in the same moment is ignored
   const n = Number(fee);
   const feeOk = action !== 'lower' || (Number.isSafeInteger(n) && n >= 1 && n < leave.fee);
   const ready = reason.trim().length >= 3 && feeOk;
   const save = async () => {
+    if (going.current) return;
+    going.current = true;
+    setBusy(true);
     const body = { leaveId: leave.id, action, reason: reason.trim(), ...(action === 'lower' ? { fee: n } : {}) };
     if (await act(() => post('/api/app/agency/leaves/act', body))) onDone();
+    else (going.current = false, setBusy(false));
   };
   return html`<${Modal} title=${LEAVE_ACTION[action]} onClose=${onClose}>
     <p>${leave.streamer?.name} (ID ${leave.streamer?.publicNo}) için ${LEAVE_DOES[action]}. Yayıncıya ve ajansa bildirilir.</p>
     ${action === 'lower' && html`<label class="field"><span>Yeni ücret (elmas; şimdiki ${dia(leave.fee)}, daha az olmalı) *</span><input type="number" step="1" min="1" id="leave_fee" value=${fee} onInput=${(e) => setFee(e.target.value)} /></label>`}
     <label class="field"><span>Gerekçe (3–300) *</span><textarea id="leave_reason" rows="3" maxlength="300" value=${reason} onInput=${(e) => setReason(e.target.value)}></textarea></label>
-    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind=${action === 'close' ? 'danger' : 'primary'} disabled=${!ready} onClick=${save}>Onayla</${Button}></div>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind=${action === 'close' ? 'danger' : 'primary'} disabled=${!ready || busy} onClick=${save}>Onayla</${Button}></div>
   </${Modal}>`;
 }
 
@@ -1072,7 +1080,7 @@ const FEE_PAYER = { to_agency: 'yeni ajans', streamer: 'yayıncı', none: 'kimse
 const FEE_ACCOUNT = { from_agency: 'yayıncının eski ajansına', platform: 'platforma' };
 /** Transfer kuralları in words (the app's agency-ops.mjs feeRule / chargeFee and the timeout job). */
 const transferText = (v) =>
-  v?.enabled === false ? 'Transfer kapalı' :
+  !v?.enabled ? 'Transfer kapalı' :
   `${num(v?.decision_days ?? 7)} gün içinde karar (eski ajans cevap vermezse onaylamış sayılır)` +
   (v?.require_center ? ', her transfer merkez onayı ister' : '') +
   (v?.fee_payer === 'none'

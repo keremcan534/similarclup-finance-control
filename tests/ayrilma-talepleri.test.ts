@@ -93,7 +93,7 @@ test('Ücretsiz ayır: gerekçe dolmadan pasif, doluysa uygulamaya gider', async
 
 test('kural metinleri: ayrılma kuralı sözle, transfer kapalıyken "Transfer kapalı"', async () => {
   const { AppAgencies } = await import('../web/pages/app-agencies.js' as string);
-  have('app.agency_ledger');
+  have('app.agencies', 'app.agency_ledger');
   const page = openPage(AppAgencies);
   (await page.find('Ağ kuralları sekmesi', button('Ağ kuralları'))).props.onClick();
   const rules = await page.find('kural tablosu', (x) => x.type === 'table' && textOf(x).includes('Transfer kapalı'));
@@ -103,4 +103,66 @@ test('kural metinleri: ayrılma kuralı sözle, transfer kapalıyken "Transfer k
   (await p2.find('Transferler sekmesi', button('Transferler'))).props.onClick();
   await p2.find('transfer kuralı', (x) => x.type === 'p' && textOf(x) === 'Kural: Transfer kapalı.');
   p2.close();
+  // A policy without the key is off, as in the app.
+  VALUES.transfer_policy = { ...VALUES.transfer_policy } as any;
+  delete (VALUES.transfer_policy as any).enabled;
+  const p3 = openPage(AppAgencies);
+  (await p3.find('Transferler sekmesi', button('Transferler'))).props.onClick();
+  await p3.find('transfer kuralı', (x) => x.type === 'p' && textOf(x) === 'Kural: Transfer kapalı.');
+  p3.close();
+});
+
+test('yalnız ayrılma yetkisi olan rol: sayfa açık, tek sekme, başka uç çağrılmaz', async () => {
+  const { AppAgencies } = await import('../web/pages/app-agencies.js' as string);
+  const app: any = await import('../web/app.js' as string).catch(() => null);
+  if (app) assert.deepEqual(app.PAGES.find((x: any) => x[0] === 'app-agencies')[2], ['app.agencies', 'app.agency_leaves', 'app.agency_leaves_manage']);
+  have('app.agency_leaves');
+  calls.length = 0;
+  const page = openPage(AppAgencies);
+  await page.find('talep tablosu', (x) => x.type === 'table' && textOf(x).includes('Yayıncı Deniz'));
+  const tabs = page.all().filter((x) => x.type === 'button' && ['Özet', 'Ajanslar', 'Transferler', 'Ayrılma talepleri'].includes(textOf(x)));
+  assert.deepEqual(tabs.map(textOf), ['Ayrılma talepleri']);
+  assert.ok(calls.every((c) => c.path.startsWith('/api/app/agency/leaves')), calls.map((c) => c.path).join());
+  page.close();
+});
+
+async function openAct(action: string) {
+  const { AppAgencies } = await import('../web/pages/app-agencies.js' as string);
+  have('app.agency_leaves_manage');
+  const page = openPage(AppAgencies);
+  (await page.find('Ayrılma talepleri sekmesi', button('Ayrılma talepleri'))).props.onClick();
+  (await page.find(action, button(action))).props.onClick();
+  const ok = () => page.all().find((x) => x.type === 'button' && textOf(x) === 'Onayla')!;
+  const put = (id: string, value: string) => page.all().find((x) => x.props.id === id)!.props.onInput({ target: { value } });
+  return { page, ok, put };
+}
+
+test('Ücreti düşür: yeni ücret tam sayı, 1 veya daha çok ve şimdikinden az olmalı', async () => {
+  const { page, ok, put } = await openAct('Ücreti düşür');
+  put('leave_reason', 'Yayıncı itiraz etti');
+  for (const bad of ['', '0', '1.5', '120000', '130000']) {
+    put('leave_fee', bad);
+    assert.ok(ok().props.disabled, `ücret ${bad} pasif`);
+  }
+  put('leave_fee', '50000');
+  assert.ok(!ok().props.disabled);
+  calls.length = 0;
+  const press = ok().props.onClick;
+  await Promise.all([press(), press()]);
+  for (let i = 0; i < 200 && !calls.some((c) => c.path === '/api/app/agency/leaves/act'); i++, page.all()) await new Promise((r) => setTimeout(r, 5));
+  const sent = calls.filter((c) => c.path === '/api/app/agency/leaves/act');
+  assert.equal(sent.length, 1, 'çift tıklama tek istek');
+  assert.deepEqual(sent[0].body, { leaveId: LEAVE.id, action: 'lower', reason: 'Yayıncı itiraz etti', fee: 50000 });
+  page.close();
+});
+
+test('Kapat: gerekçeyle talebi kapatır', async () => {
+  const { page, ok, put } = await openAct('Kapat');
+  assert.ok(ok().props.disabled);
+  put('leave_reason', 'Yayıncı vazgeçti');
+  calls.length = 0;
+  await ok().props.onClick();
+  for (let i = 0; i < 200 && !calls.some((c) => c.path === '/api/app/agency/leaves/act'); i++, page.all()) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(calls.find((c) => c.path === '/api/app/agency/leaves/act')!.body, { leaveId: LEAVE.id, action: 'close', reason: 'Yayıncı vazgeçti' });
+  page.close();
 });
