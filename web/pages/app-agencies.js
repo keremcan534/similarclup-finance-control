@@ -1,7 +1,8 @@
 // Uygulama › Ajans merkezi: the Similar Club app's agency network from the centre's side, through its admin API
 // (server/app-admin.ts passes each call on as the signed-in panel user; the app checks and records every step as the
 // Finance Control account). Özet, Ajanslar (the tree with rates, tiers and 30-day figures; status, rate, tier,
-// parent, a streamer's agency, transition commission, a new agency), Başvurular, Transferler, Performans, Rapor,
+// parent, a streamer's agency, transition commission, a new agency), Başvurular, Transferler, Ayrılma talepleri (a streamer's
+// request to leave her agency: the centre lowers the fee, lets her go free or closes it), Performans, Rapor,
 // Simülasyon, Denetim and, with its own permission, the commission ledger and the network's rules. Staff roles and
 // permissions, BD assignment, operations score, violations, appeals and the background jobs stay in the app.
 import { Badge, Button, Card, DateRange, Form, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, dateTr, get, html, monthStart, num, post, showError, toast, today, useApi, useApp, useEffect, usePrompt, useState } from '../lib.js';
@@ -51,11 +52,13 @@ export function AppAgencies() {
   const { can } = useApp();
   const [tab, setTab] = useState('overview');
   const settings = useApi('/api/app/agency/settings');
+  const leaves = can('app.agency_leaves') || can('app.agency_leaves_manage');
   const tabs = [
     ['overview', 'Özet'],
     ['agencies', 'Ajanslar'],
     ['applications', 'Başvurular'],
     ['transfers', 'Transferler'],
+    ...(leaves ? [['leaves', 'Ayrılma talepleri']] : []),
     ['fines', 'Yayıncı cezaları'],
     ['report', 'Rapor'],
     ['simulate', 'Simülasyon'],
@@ -65,13 +68,14 @@ export function AppAgencies() {
   const s = settings.data?.values ?? null;
   return html`<${Page}
     title="Ajans merkezi"
-    subtitle=${`Uygulamanın ajans ağı, merkezin gözünden: ağaç, başvurular, durum, haftalık seviyeler (komisyon her ajansın kendi yayıncılarının haftasından), transferler, yayıncı cezaları, rapor ve simülasyon${can('app.agency_ledger') ? ', komisyon defteri ve ağ kuralları' : ''}. Her adımı uygulama denetler ve ajansa bildirir; geçmiş kazançlar hiçbir değişiklikle değişmez. Personel rolleri, BD atama, ihlal ve itirazlar uygulamada.`}
+    subtitle=${`Uygulamanın ajans ağı, merkezin gözünden: ağaç, başvurular, durum, haftalık seviyeler (komisyon her ajansın kendi yayıncılarının haftasından), transferler, ayrılma talepleri, yayıncı cezaları, rapor ve simülasyon${can('app.agency_ledger') ? ', komisyon defteri ve ağ kuralları' : ''}. Her adımı uygulama denetler ve ajansa bildirir; geçmiş kazançlar hiçbir değişiklikle değişmez. Personel rolleri, BD atama, ihlal ve itirazlar uygulamada.`}
   >
     <${Tabs} tabs=${tabs} value=${tab} onChange=${setTab} />
     ${tab === 'overview' && html`<${Overview} onTab=${(k) => (k === 'levels' ? (location.hash = '#/app-agency-levels') : setTab(k))} />`}
     ${tab === 'agencies' && html`<${Agencies} s=${s} />`}
     ${tab === 'applications' && html`<${Applications} />`}
     ${tab === 'transfers' && html`<${Transfers} s=${s} />`}
+    ${tab === 'leaves' && leaves && html`<${Leaves} s=${s} />`}
     ${tab === 'fines' && html`<${StreamerFines} />`}
     ${tab === 'report' && html`<${Report} />`}
     ${tab === 'simulate' && html`<${Simulate} s=${s} />`}
@@ -505,6 +509,64 @@ function Transfers({ s }) {
     </${Card}>`;
 }
 
+// ---- Ayrılma talepleri ----------------------------------------------------------------------------------
+/**
+ * Ayrılma talepleri (owners, 10 Dec 2026; the app's agency-leave.mjs): a streamer asks to leave her agency, the agency
+ * answers (free, or a fee in diamonds she pays) within the rule's days or she goes free. The centre sees them all and may
+ * lower the fee, let her go free or close the request, each with a reason (critical: app.agency_leaves_manage).
+ */
+const LEAVE_STATUS = { all: ['passive', 'Tümü'], pending: ['pending', 'Karar bekliyor'], awaiting_payment: ['warning', 'Ücret bekleniyor'], completed: ['resolved', 'Tamamlandı'], withdrawn: ['cancelled', 'Vazgeçti'], cancelled: ['cancelled', 'Kapatıldı'] };
+const LEAVE_OUTCOME = { free: 'Ajans ücretsiz bıraktı', paid: 'Ücret ödendi', timeout: 'Süre doldu, ücretsiz ayrıldı', admin_free: 'Merkez ücretsiz ayırdı' };
+const LEAVE_ACTION = { lower: 'Ücreti düşür', free: 'Ücretsiz ayır', close: 'Kapat' };
+const LEAVE_DOES = { lower: 'ücreti düşürülecek', free: 'ücretsiz ayrılacak', close: 'talebi kapatılacak (ajansında kalır)' };
+
+function Leaves({ s }) {
+  const { can } = useApp();
+  const manage = can('app.agency_leaves_manage');
+  const [status, setStatus] = useState('all');
+  const [doing, setDoing] = useState(null);
+  const q = status === 'attention' ? '?attention=1' : status === 'all' ? '' : `?status=${status}`;
+  const list = useApi(`/api/app/agency/leaves${q}`);
+  const open = (l) => l.status === 'pending' || l.status === 'awaiting_payment';
+  return html`
+    <div style="margin:12px 0"><${Chips} value=${status} options=${[...Object.entries(LEAVE_STATUS).map(([k, [, l]]) => [k, l]), ['attention', 'Yönetim kararı']]} onChange=${setStatus} /></div>
+    ${status === 'attention' && html`<p class="muted">Ücret ödemesi bekleyenler ve son 30 günde süresi dolup ücretsiz ayrılanlar.</p>`}
+    ${s?.leave_policy && html`<p class="muted">Kural: ${leaveText(s.leave_policy)}.</p>`}
+    <${Loading} state=${list}>${(d) => html`<${Table}
+      empty="Bu listede talep yok"
+      columns=${[
+        { key: 'createdAt', label: 'Tarih', render: (l) => html`${dateTimeTr(l.createdAt)}${l.decidedAt ? html`<br /><small class="muted">karar ${dateTimeTr(l.decidedAt)}</small>` : ''}` },
+        { key: 'streamer', label: 'Yayıncı', render: (l) => html`${l.streamer?.name ?? '—'}<br /><small class="muted num">ID ${l.streamer?.publicNo ?? '—'}</small>` },
+        { key: 'agency', label: 'Ajans', render: (l) => html`${l.agency?.name ?? '—'}<br /><small class="muted num">${l.agency?.code ?? ''}</small>` },
+        { key: 'status', label: 'Durum', render: (l) => html`<${Badge} s=${LEAVE_STATUS[l.status]?.[0] ?? 'pending'} label=${LEAVE_STATUS[l.status]?.[1] ?? l.status} />${l.outcome ? html`<br /><small class="muted">${LEAVE_OUTCOME[l.outcome] ?? l.outcome}</small>` : ''}` },
+        { key: 'fee', label: 'Ücret', align: 'right', render: (l) => (l.fee ? `${dia(l.fee)} elmas` : '—') },
+        { key: 'note', label: 'Not', render: (l) => html`${l.note || '—'}${l.decisionNote ? html`<br /><small class="muted">${l.decisionNote}</small>` : ''}` },
+        { key: 'x', label: '', render: (l) => manage && open(l) && html`<span class="row gap">${l.status === 'awaiting_payment' && html`<${Button} onClick=${() => setDoing({ leave: l, action: 'lower' })}>Ücreti düşür</${Button}>`}<${Button} kind="primary" onClick=${() => setDoing({ leave: l, action: 'free' })}>Ücretsiz ayır</${Button}><${Button} kind="danger" onClick=${() => setDoing({ leave: l, action: 'close' })}>Kapat</${Button}></span>` },
+      ]}
+      rows=${d.leaves}
+    />`}</${Loading}>
+    ${doing && html`<${LeaveAct} leave=${doing.leave} action=${doing.action} onClose=${() => setDoing(null)} onDone=${() => (setDoing(null), toast('Talep güncellendi'), list.reload())} />`}`;
+}
+
+/** The centre's step on one request: a reason (3–300, required), and for lowering the new fee. The button waits for them. */
+function LeaveAct({ leave, action, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [fee, setFee] = useState('');
+  const n = Number(fee);
+  const feeOk = action !== 'lower' || (Number.isSafeInteger(n) && n >= 1 && n < leave.fee);
+  const ready = reason.trim().length >= 3 && feeOk;
+  const save = async () => {
+    const body = { leaveId: leave.id, action, reason: reason.trim(), ...(action === 'lower' ? { fee: n } : {}) };
+    if (await act(() => post('/api/app/agency/leaves/act', body))) onDone();
+  };
+  return html`<${Modal} title=${LEAVE_ACTION[action]} onClose=${onClose}>
+    <p>${leave.streamer?.name} (ID ${leave.streamer?.publicNo}) için ${LEAVE_DOES[action]}. Yayıncıya ve ajansa bildirilir.</p>
+    ${action === 'lower' && html`<label class="field"><span>Yeni ücret (elmas; şimdiki ${dia(leave.fee)}, daha az olmalı) *</span><input type="number" step="1" min="1" id="leave_fee" value=${fee} onInput=${(e) => setFee(e.target.value)} /></label>`}
+    <label class="field"><span>Gerekçe (3–300) *</span><textarea id="leave_reason" rows="3" maxlength="300" value=${reason} onInput=${(e) => setReason(e.target.value)}></textarea></label>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind=${action === 'close' ? 'danger' : 'primary'} disabled=${!ready} onClick=${save}>Onayla</${Button}></div>
+  </${Modal}>`;
+}
+
 // ---- Yayıncı cezaları ------------------------------------------------------------------------------------
 /**
  * Yayıncı cezaları (owners, 5 Dec 2026; the app's streamer-penalty.mjs): a fine in diamonds. What may leave of her
@@ -794,6 +856,7 @@ const SETTING_TEXT = {
   period_close_days: 'Dönem kapanış günü',
   payout_policy: 'Ödeme kuralları',
   transfer_policy: 'Transfer kuralları',
+  leave_policy: 'Ajanstan ayrılma kuralları',
   performance: 'Performans değerlendirmesi',
   weights: 'Performans ağırlıkları',
   tiers: 'Kademeler',
@@ -989,6 +1052,7 @@ const ruleText = (k, v) =>
   : k === 'bd_policy' ? bdText(v)
   : k === 'payout_policy' ? payoutText(v)
   : k === 'transfer_policy' ? transferText(v)
+  : k === 'leave_policy' ? leaveText(v)
   : k === 'assistant_policy' ? `Ajans başına en fazla ${num(v?.max ?? 1)} asistan`
   : typeof v === 'boolean' ? (v ? 'Evet' : 'Hayır')
   : json(v);
@@ -1008,6 +1072,7 @@ const FEE_PAYER = { to_agency: 'yeni ajans', streamer: 'yayıncı', none: 'kimse
 const FEE_ACCOUNT = { from_agency: 'yayıncının eski ajansına', platform: 'platforma' };
 /** Transfer kuralları in words (the app's agency-ops.mjs feeRule / chargeFee and the timeout job). */
 const transferText = (v) =>
+  v?.enabled === false ? 'Transfer kapalı' :
   `${num(v?.decision_days ?? 7)} gün içinde karar (eski ajans cevap vermezse onaylamış sayılır)` +
   (v?.require_center ? ', her transfer merkez onayı ister' : '') +
   (v?.fee_payer === 'none'
@@ -1015,8 +1080,42 @@ const transferText = (v) =>
     : `; yayıncının son 30 gün kazancı ${num(v?.free_below_diamonds ?? 0)} elmasın altındaysa ücretsiz, üstündeyse %${num(Math.round((v?.fee_rate ?? 0) * 10000) / 100)} ücret; ücreti ${FEE_PAYER[v?.fee_payer] ?? v?.fee_payer} öder, ${FEE_ACCOUNT[v?.fee_account] ?? v?.fee_account} gider` +
       (v?.owner_choice ? '; eski ajans ücretsiz bırakabilir' : ''));
 
+/** Ajanstan ayrılma kuralı in words (the app's agency-leave.mjs: one request per cooldown, the agency's days, then free). */
+const leaveText = (v) =>
+  v?.enabled === false
+    ? 'Ajanstan ayrılma talebi kapalı'
+    : `${num(v?.cooldown_hours ?? 48)} saatte 1 talep, ${num(v?.decision_days ?? 7)} gün içinde karar verilmezse ücretsiz ayrılır`;
+
+/** Ajanstan ayrılma kuralları: picked rather than written as JSON (owners, 10 Dec 2026). */
+function LeaveEditor({ value, onClose, onSaved }) {
+  const [on, setOn] = useState(value?.enabled !== false);
+  const [hours, setHours] = useState(String(value?.cooldown_hours ?? 48));
+  const [days, setDays] = useState(String(value?.decision_days ?? 7));
+  const [reason, setReason] = useState('');
+  const save = async () => {
+    const h = Number(hours), d = Number(days);
+    if (!Number.isInteger(h) || h < 0 || h > 720) return showError(new Error('Bekleme süresi 0–720 saat olmalı'));
+    if (!Number.isInteger(d) || d < 1 || d > 60) return showError(new Error('Karar süresi 1–60 gün olmalı'));
+    if (reason.trim().length < 3) return showError(new Error('Gerekçe yazın'));
+    const v = { enabled: on, cooldown_hours: h, decision_days: d };
+    if (!confirm(`${leaveText(v)}. Kaydedilsin mi?`)) return;
+    if (await act(() => post('/api/app/agency/settings', { key: 'leave_policy', value: v, reason: reason.trim() }))) onSaved();
+  };
+  return html`<${Modal} title="Ajanstan ayrılma kuralları" onClose=${onClose}>
+    <p class="muted">Yayıncı ajansından ayrılmak için talep açar; ajans ücretsiz bırakır ya da elmas olarak ücret koyar. Süre içinde karar verilmezse yayıncı ücretsiz ayrılır. Yeni kural bundan sonra açılan taleplere uygulanır.</p>
+    <label class="row gap"><input type="checkbox" checked=${on} onChange=${(e) => setOn(e.target.checked)} /> Ayrılma talebi açık</label>
+    <div class="grid2" style="margin-top:8px">
+      <label class="field"><span>İki talep arası bekleme (saat, 0–720)</span><input inputmode="numeric" value=${hours} onInput=${(e) => setHours(e.target.value)} /></label>
+      <label class="field"><span>Ajansın karar süresi (gün, 1–60)</span><input inputmode="numeric" value=${days} onInput=${(e) => setDays(e.target.value)} /></label>
+    </div>
+    <label class="field" style="margin-top:10px"><span>Gerekçe (3–300) *</span><input value=${reason} maxlength="300" onInput=${(e) => setReason(e.target.value)} /></label>
+    <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" onClick=${save}>Kaydet</${Button}></div>
+  </${Modal}>`;
+}
+
 /** Transfer kuralları: picked rather than written as JSON (owners, 10 Dec 2026: the fee goes to the old agency). */
 function TransferEditor({ value, onClose, onSaved }) {
+  const [on, setOn] = useState(value?.enabled === true);
   const [days, setDays] = useState(String(value?.decision_days ?? 7));
   const [center, setCenter] = useState(!!value?.require_center);
   const [free, setFree] = useState(String(value?.free_below_diamonds ?? 50000));
@@ -1033,12 +1132,13 @@ function TransferEditor({ value, onClose, onSaved }) {
     if (!Number.isInteger(f) || f < 0) return showError(new Error('Ücretsiz sınırı tam sayı olarak yazın'));
     if (!(r >= 0 && r <= 100) || !(ar >= 0 && ar <= 100)) return showError(new Error('Oranlar 0 ile 100 arasında olmalı'));
     if (reason.trim().length < 3) return showError(new Error('Gerekçe yazın'));
-    const v = { decision_days: d, require_center: center, free_below_diamonds: f, fee_rate: r / 100, agency_fee_rate: ar / 100, fee_payer: payer, fee_account: account, owner_choice: choice };
+    const v = { enabled: on, decision_days: d, require_center: center, free_below_diamonds: f, fee_rate: r / 100, agency_fee_rate: ar / 100, fee_payer: payer, fee_account: account, owner_choice: choice };
     if (!confirm(`${transferText(v)}. Kaydedilsin mi?`)) return;
     if (await act(() => post('/api/app/agency/settings', { key: 'transfer_policy', value: v, reason: reason.trim() }))) onSaved();
   };
   return html`<${Modal} title="Transfer kuralları" onClose=${onClose}>
     <p class="muted">Yayıncı başka ajansa geçmek isteyince eski ve yeni ajans onaylar. Ücret yayıncının son 30 gün kazandığı elmasa göre hesaplanır; yeni kural bundan sonra açılan transferlere uygulanır.</p>
+    <label class="row gap" style="margin-bottom:8px"><input type="checkbox" checked=${on} onChange=${(e) => setOn(e.target.checked)} /> Transfer açık (kapalıyken yeni transfer açılmaz; ajanstan ayrılma Ayrılma talepleri ile yürür)</label>
     <div class="grid2">
       <label class="field"><span>Karar süresi (gün)</span><input inputmode="numeric" value=${days} onInput=${(e) => setDays(e.target.value)} /></label>
       <label class="field"><span>Bu kazancın altı ücretsiz (elmas, son 30 gün)</span><input inputmode="numeric" value=${free} onInput=${(e) => setFree(e.target.value)} /></label>
@@ -1091,6 +1191,7 @@ function SettingEditor({ k, value, onClose, onSaved }) {
   if (k === 'weekly_levels') return html`<${LevelsEditor} value=${value} onClose=${onClose} onSaved=${onSaved} />`;
   if (k === 'referral_policy') return html`<${ReferralEditor} value=${value} onClose=${onClose} onSaved=${onSaved} />`;
   if (k === 'bd_policy') return html`<${BdEditor} value=${value} onClose=${onClose} onSaved=${onSaved} />`;
+  if (k === 'leave_policy') return html`<${LeaveEditor} value=${value} onClose=${onClose} onSaved=${onSaved} />`;
   if (k === 'transfer_policy') return html`<${TransferEditor} value=${value} onClose=${onClose} onSaved=${onSaved} />`;
   const [text, setText] = useState(JSON.stringify(value, null, 2));
   const [reason, setReason] = useState('');
