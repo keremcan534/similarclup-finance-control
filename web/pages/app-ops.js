@@ -6,6 +6,7 @@
 // system (evidence, approvals, appeals, staff permissions) is Uygulama › Yaptırımlar (app-sanctions.js).
 import { Badge, Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, accountOf, act, dateTimeTr, get, html, num, post, showError, toast, useApi, useApp, usePrompt, useState } from '../lib.js';
 import { Chips } from './app-finance.js';
+import { JOIN_METHOD } from './app-agencies.js';
 import { Record as SanctionRecord, applySanctionFlow } from './app-sanctions.js';
 
 /** The app's ban lengths (admin-format.ts BAN_OPTIONS); 'Süresiz' is a lifetime ban. */
@@ -135,6 +136,8 @@ export function AppUsers() {
           { key: 'role', label: 'Rol', render: (u) => (STAFF(u.role) ? html`<${Badge} s="info" label=${ROLE[u.role]} />` : ROLE[u.role] ?? u.role) },
           { key: 'signIn', label: 'Giriş', render: (u) => u.signIn.map((p) => SIGN_IN[p] ?? p).join(', ') || 'Cihaz (deneme girişi)' },
           { key: 'room', label: 'Oda', render: (u) => (u.room ? html`<span class="num">${u.room.code}</span> · Lv.${u.roomLevel}` : `Lv.${u.roomLevel ?? 1}`) },
+          // The agency they are in now (owners, 11 Dec 2026), how and when they joined; "—" when in none.
+          { key: 'agency', label: 'Ajans', render: (u) => (u.agency ? html`<strong>${u.agency.name}</strong> <small class="muted num">${u.agency.code}</small><br /><small class="muted">${JOIN_METHOD[u.agency.method] ?? u.agency.method} · ${dateTimeTr(u.agency.joinedAt)}</small>` : html`<span class="muted">—</span>`) },
           { key: 'createdAt', label: 'Kayıt', render: (u) => dateTimeTr(u.createdAt) },
           {
             key: 'a',
