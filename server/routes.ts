@@ -1245,7 +1245,7 @@ export function buildRouter(cfg: AppConfig) {
     return {
       rows: ctx.db
         .all('SELECT u.id, u.email, u.name, u.role_id, r.name AS role, u.agency_id, u.active, (u.mfa_secret IS NOT NULL) AS mfa, u.app_accounts, u.created_at FROM users u JOIN roles r ON r.id = u.role_id ORDER BY u.id')
-        .map((u) => ({ ...u, app_accounts: JSON.parse(u.app_accounts), can_edit: withinMe(ctx, byId.get(u.role_id)) && myAgencyOnly(ctx, u.agency_id) })),
+        .map((u) => ({ ...u, app_accounts: JSON.parse(u.app_accounts), can_edit: withinMe(ctx, byId.get(u.role_id)!) && myAgencyOnly(ctx, u.agency_id) })),
       roles: roles.map((x) => ({
         ...x,
         permissions: JSON.parse(x.permissions),
