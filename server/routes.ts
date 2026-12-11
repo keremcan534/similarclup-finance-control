@@ -1227,20 +1227,49 @@ export function buildRouter(cfg: AppConfig) {
   });
 
   // ---- users & roles -----------------------------------------------------------------------
+  // Who may hand out what (owners, Dec 2026): a person with users.manage only gives, makes or changes roles whose powers
+  // they hold themselves, never their own role, and never touches someone whose role is wider than theirs. An agency-wide
+  // person stays in their own agency. The Süper yönetici may do all of it.
+  const deny = (msg: string) => new HttpError(403, msg, 'forbidden');
+  const isSuper = (ctx: Ctx) => ctx.user!.role_key === 'super_admin';
+  const holdsAll = (ctx: Ctx, perms: string[]) => isSuper(ctx) || perms.every((p) => ctx.user!.permissions.has(p));
+  /**
+   * "Alt seviye" (owners, 11 Dec 2026): a role sits below the person when all its powers are theirs and it is narrower:
+   * fewer powers, or the same powers kept to one agency. Their own role, a role equal to theirs and the Süper yönetici's
+   * are not below. An agency-wide person only reaches agency-wide roles.
+   */
+  const belowMe = (ctx: Ctx, perms: string[], key: string, scope: string) => {
+    if (isSuper(ctx)) return true;
+    const me = ctx.user!;
+    if (key === 'super_admin' || key === me.role_key || !holdsAll(ctx, perms)) return false;
+    if (me.scope === 'agency' && scope !== 'agency') return false;
+    return new Set(perms).size < me.permissions.size || (me.scope === 'platform' && scope === 'agency');
+  };
+  const withinMe = (ctx: Ctx, role: Record<string, any>) => belowMe(ctx, JSON.parse(role.permissions), role.key, role.scope);
+  /** An agency-wide person only reaches people of their own agency. */
+  const myAgencyOnly = (ctx: Ctx, agencyId: number | null) => ctx.user!.scope !== 'agency' || agencyId === ctx.user!.agency_id;
   r.get('/api/users', (_req, ctx) => {
     need(ctx, 'users.manage');
+    const roles = ctx.db.all('SELECT * FROM roles ORDER BY id');
+    const byId = new Map(roles.map((x) => [x.id, x]));
     return {
       rows: ctx.db
         .all('SELECT u.id, u.email, u.name, u.role_id, r.name AS role, u.agency_id, u.active, (u.mfa_secret IS NOT NULL) AS mfa, u.app_accounts, u.created_at FROM users u JOIN roles r ON r.id = u.role_id ORDER BY u.id')
-        .map((u) => ({ ...u, app_accounts: JSON.parse(u.app_accounts) })),
-      roles: ctx.db.all('SELECT * FROM roles ORDER BY id').map((x) => ({ ...x, permissions: JSON.parse(x.permissions) })),
+        .map((u) => ({ ...u, app_accounts: JSON.parse(u.app_accounts), can_edit: u.id === ctx.user!.id || (withinMe(ctx, byId.get(u.role_id)!) && myAgencyOnly(ctx, u.agency_id)) })),
+      roles: roles.map((x) => ({
+        ...x,
+        permissions: JSON.parse(x.permissions),
+        can_assign: withinMe(ctx, x),
+        can_edit: x.key !== 'super_admin' && withinMe(ctx, x),
+      })),
     };
   });
   r.post('/api/users', (req, ctx) => {
     need(ctx, 'users.manage');
     const role = ctx.db.get('SELECT * FROM roles WHERE id = ?', reqInt(req.body?.role_id, 'role_id'));
     if (!role) throw notFound('Rol');
-    const agency = int(req.body?.agency_id, 'agency_id');
+    if (!withinMe(ctx, role)) throw deny('Bu rolü atama yetkin yok');
+    const agency = ctx.user!.scope === 'agency' ? ctx.user!.agency_id : int(req.body?.agency_id, 'agency_id');
     if (role.scope === 'agency' && !agency) throw bad('Ajans kapsamlı rol için agency_id zorunlu');
     const email = reqStr(req.body?.email, 'email', 200).toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Geçerli bir e-posta girin');
@@ -1261,14 +1290,22 @@ export function buildRouter(cfg: AppConfig) {
     need(ctx, 'users.manage');
     const u = ctx.db.get('SELECT id, email, name, role_id, agency_id, active, app_accounts FROM users WHERE id = ?', Number(req.params.id));
     if (!u) throw notFound('Kullanıcı');
+    const current = ctx.db.get('SELECT * FROM roles WHERE id = ?', u.role_id)!;
+    // Their own name and password stay theirs to change; anyone else must sit below them.
+    if (u.id !== ctx.user!.id && (!withinMe(ctx, current) || !myAgencyOnly(ctx, u.agency_id))) throw deny('Bu kişiyi düzenleme yetkin yok');
     if (u.id === ctx.user!.id && (req.body?.active === false || (req.body?.role_id && req.body.role_id !== u.role_id))) throw bad('Kendi rolünüzü veya durumunuzu değiştiremezsiniz');
     const next = {
       name: str(req.body?.name ?? u.name, 'name', { max: 200 }),
       role_id: int(req.body?.role_id ?? u.role_id, 'role_id'),
-      agency_id: req.body?.agency_id === undefined ? u.agency_id : int(req.body.agency_id, 'agency_id'),
+      agency_id: ctx.user!.scope === 'agency' || req.body?.agency_id === undefined ? u.agency_id : int(req.body.agency_id, 'agency_id'),
       active: req.body?.active === undefined ? u.active : bool(req.body.active) ? 1 : 0,
       app_accounts: req.body?.app_accounts === undefined ? JSON.parse(u.app_accounts) : appAccounts(req.body.app_accounts),
     };
+    if (next.role_id !== u.role_id) {
+      const role = ctx.db.get('SELECT * FROM roles WHERE id = ?', next.role_id);
+      if (!role) throw notFound('Rol');
+      if (!withinMe(ctx, role)) throw deny('Bu rolü atama yetkin yok');
+    }
     const password = req.body?.password ? hashPassword(String(req.body.password)) : null;
     const resetMfa = bool(req.body?.reset_mfa);
     ctx.db.run('UPDATE users SET name = ?, role_id = ?, agency_id = ?, active = ?, app_accounts = ? WHERE id = ?', next.name, next.role_id, next.agency_id, next.active, JSON.stringify(next.app_accounts), u.id);
@@ -1286,11 +1323,15 @@ export function buildRouter(cfg: AppConfig) {
     const perms = (req.body?.permissions ?? []) as string[];
     const bad2 = perms.filter((p) => !ALL_PERMISSIONS.includes(p as any));
     if (bad2.length) throw bad(`Bilinmeyen yetki: ${bad2.join(', ')}`);
+    if (!holdsAll(ctx, perms)) throw deny('Sende olmayan yetkiyi role ekleyemezsin');
+    const scope = oneOf(req.body?.scope, 'scope', ['platform', 'agency'] as const, 'platform');
+    if (scope === 'platform' && ctx.user!.scope === 'agency') throw deny('Yalnız ajans kapsamlı rol açabilirsin');
+    if (!belowMe(ctx, perms, String(req.body?.key ?? ''), scope)) throw deny('Rol senden alt seviyede olmalı');
     const id = ctx.db.run(
       'INSERT INTO roles (key, name, scope, permissions) VALUES (?,?,?,?)',
       reqStr(req.body?.key, 'key', 60),
       reqStr(req.body?.name, 'name', 200),
-      oneOf(req.body?.scope, 'scope', ['platform', 'agency'] as const, 'platform'),
+      scope,
       JSON.stringify(perms),
     ).id;
     audit(ctx, 'role.create', 'roles', id, null, req.body);
@@ -1301,9 +1342,13 @@ export function buildRouter(cfg: AppConfig) {
     const role = ctx.db.get('SELECT * FROM roles WHERE id = ?', Number(req.params.id));
     if (!role) throw notFound('Rol');
     if (role.key === 'super_admin') throw bad('Süper yönetici rolü değiştirilemez');
+    if (!isSuper(ctx) && role.key === ctx.user!.role_key) throw deny('Kendi rolünü düzenleyemezsin');
+    if (!withinMe(ctx, role)) throw deny('Bu rolü düzenleme yetkin yok');
     const perms = (req.body?.permissions ?? JSON.parse(role.permissions)) as string[];
     const bad2 = perms.filter((p) => !ALL_PERMISSIONS.includes(p as any));
     if (bad2.length) throw bad(`Bilinmeyen yetki: ${bad2.join(', ')}`);
+    if (!holdsAll(ctx, perms)) throw deny('Sende olmayan yetkiyi role ekleyemezsin');
+    if (!belowMe(ctx, perms, role.key, role.scope)) throw deny('Rol senden alt seviyede olmalı');
     ctx.db.run('UPDATE roles SET name = ?, permissions = ? WHERE id = ?', reqStr(req.body?.name ?? role.name, 'name', 200), JSON.stringify(perms), role.id);
     audit(ctx, 'role.update', 'roles', role.id, { permissions: JSON.parse(role.permissions) }, { permissions: perms });
     return { ok: true };
