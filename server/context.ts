@@ -48,6 +48,7 @@ export const PERMISSIONS = {
   'app.host_bonus': 'Uygulama: yayıncı haftalık bonusu (haftalar, ödenenler, atlanan haftayı öde, bonusu geri al; kritik)',
   'app.refunds': 'Uygulama: mağaza iadesi ve cüzdan denetimi',
   'app.games': 'Uygulama: API oyunları (sağlayıcı ve oyun ekleme, açma/kapama, gizli anahtar, rapor; kritik: şans oyunu ve jeton)',
+  'app.lucky': 'Uygulama: Şanslı hediye paketleri, olasılıklar, alıcı payı, ikon ve video (açıp kapatmak Canlı ayarlar yetkisiyle)',
   'app.rocket': 'Uygulama: Oda roketi (açık/kapalı, seviye hedefleri, şansla dağıtılan ödüller)',
   'app.calendar': 'Uygulama: Takvim ve Özel Günler (burç sezonları ve özel günler, tarihleri, bağlı ürünleri, hazır / duraklat / arşiv; ürün yalnız döneminde satılır)',
   'app.dance': 'Uygulama: Dans Pisti hazır müzikleri (dinle, ekle, düzenle, kapat, kaldır; yayın hakkı şirkette olan şarkılar)',

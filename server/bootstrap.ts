@@ -44,6 +44,7 @@ export const SYSTEM_ROLES: { key: string; name: string; scope: 'platform' | 'age
       'app.payouts',
       'app.host_bonus',
       'app.refunds',
+      'app.lucky',
       'app.rocket',
       'app.dance',
       'app.calendar',

@@ -14,6 +14,7 @@ export const PERM_TREE = [
     sub('Emojiler', ['app.emojis']),
     sub('Mağaza', ['app.shop_view', 'app.shop_price', 'app.shop_publish', 'app.shop', 'app.refunds']),
     sub('Sezonluk', ['app.calendar']),
+    sub('Şanslı hediye', ['app.lucky']),
   ]),
   main('⭐', 'Seviye ve VIP', [sub('Seviye ve rütbe', ['app.levels', 'app.ranks'])]),
   main('📣', 'Duyuru ve afiş', [sub('Duyuru', ['app.notices'])]),

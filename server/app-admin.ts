@@ -144,6 +144,14 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/games/provider/secret', 'app.games'],
   ['POST', '/api/admin/games/game', 'app.games'],
   ['GET', '/api/admin/games/report', 'app.games'],
+  // Şanslı hediyeler (the app's lucky.mjs, back on 11 Dec 2026): the packages (a new one too: up to 20, each with its
+  // odds), the daily limit, the recipient's share; each package's own icon and video (the app's lucky-art.mjs; uploads
+  // and a link as a gift's: gifticon, giftvideo, giftsource, POST /api/app/lucky/fetch below). The feature's on/off is
+  // a Canlı ayar (lucky_gifts_on, app.settings).
+  ['GET', '/api/admin/lucky', 'app.lucky'],
+  ['POST', '/api/admin/lucky/config', 'app.lucky'],
+  ['POST', '/api/admin/lucky/art', 'app.lucky'],
+  ['POST', '/api/admin/lucky/art/remove', 'app.lucky'],
   ['GET', '/api/admin/rocket', 'app.rocket'],
   ['POST', '/api/admin/rocket/config', 'app.rocket'],
   ['POST', '/api/admin/rocket/video', 'app.rocket'],
@@ -483,12 +491,12 @@ const PLAYED = new Set(['/api/admin/dance', '/api/admin/dance/track']);
 export const localPath = (appPath: string) => `/api/app${appPath.slice('/api/admin'.length)}`;
 /** Upload kinds and the permission each needs (the app's media.mjs kinds). */
 const UPLOADS: Record<string, Permission[]> = {
-  // A gift's icon.
-  gifticon: ['app.gifts'],
-  // A gift's video, a shop entry effect's, a frame's SVGA and a room rocket level's (the app's converter makes them
-  // all).
-  giftvideo: ['app.gifts', 'app.shop', 'app.rocket'],
-  giftsource: ['app.gifts', 'app.shop', 'app.rocket'],
+  // A gift's icon, and a Şanslı package's (the app checks it as a gift's).
+  gifticon: ['app.gifts', 'app.lucky'],
+  // A gift's video, a shop entry effect's, a frame's SVGA, a room rocket level's and a Şanslı package's (the app's
+  // converter makes them all).
+  giftvideo: ['app.gifts', 'app.shop', 'app.rocket', 'app.lucky'],
+  giftsource: ['app.gifts', 'app.shop', 'app.rocket', 'app.lucky'],
   stickerart: ['app.emojis'],
   // A profile mark kind's overlay (Hediyeler › İz türleri): checked pixel by pixel by the app when the kind is saved.
   markart: ['app.gifts'],
@@ -506,9 +514,9 @@ const UPLOADS: Record<string, Permission[]> = {
 };
 /** The permissions that may open the app's stored files through here (every page that shows them). */
 // The app serves these files to anyone with the address (media.mjs GET /api/media/f/…); the panel still asks for a
-// page that shows them: gift art and a mark kind's overlay, a reported post's or room's picture, a ticket's photo, a
-// notice's or event's picture, a Dans Pisti song (played).
-const FILE_PERMS: Permission[] = [...GIFT_SEE, 'app.dance', 'app.emojis', ...SHOP_SEE, 'app.complaints', 'app.support', 'app.notices', 'app.events', 'app.sanctions', 'app.sanctions_full'];
+// page that shows them: gift art and a mark kind's overlay, a Şanslı package's icon and video, a reported post's or
+// room's picture, a ticket's photo, a notice's or event's picture, a Dans Pisti song (played).
+const FILE_PERMS: Permission[] = [...GIFT_SEE, 'app.lucky', 'app.dance', 'app.emojis', ...SHOP_SEE, 'app.complaints', 'app.support', 'app.notices', 'app.events', 'app.sanctions', 'app.sanctions_full'];
 
 const off = () => new HttpError(503, 'Uygulama bağlantısı ayarlı değil: sunucuda FC_APP_API_URL ve FC_APP_API_KEY gerekli', 'app_off');
 
@@ -607,6 +615,14 @@ export function appRoutes(r: Router<Ctx>, link: AppLink) {
     // The app's server gives a video's link up to 10 minutes (a source up to 500 MB from the client's site).
     const out = await appCall(ctx, link, 'POST', '/api/admin/gifts/fetch', req.body, { raw: true, timeoutMs: 630_000 });
     audit(ctx, 'app.gifts.fetch', 'app', null, null, { method: 'POST', path: '/api/admin/gifts/fetch', body: req.body });
+    return { ...out, preview: localFiles(out.url) };
+  });
+  // A Şanslı package's icon or video from a link (Şanslı hediye ayarı): the app's server fetches it as a gift's (the
+  // same checks and time); the address to save, and its preview through this server.
+  r.add('POST', '/api/app/lucky/fetch', async (req, ctx) => {
+    need(ctx, 'app.lucky');
+    const out = await appCall(ctx, link, 'POST', '/api/admin/lucky/fetch', req.body, { raw: true, timeoutMs: 630_000 });
+    audit(ctx, 'app.lucky.fetch', 'app', null, null, { method: 'POST', path: '/api/admin/lucky/fetch', body: req.body });
     return { ...out, preview: localFiles(out.url) };
   });
   // A frame's SVGA (Mağaza): the app's server turns it into the still picture and the moving WebP while this waits.
