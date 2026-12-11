@@ -123,11 +123,36 @@ test('liste: atanabilir ve düzenlenebilir olanlar işaretli (panel kilitleri)',
   assert.equal(role('moderator').can_edit, true);
   assert.equal(role('super_admin').can_assign, false);
   assert.equal(role('finance_manager').can_assign, false);
-  assert.equal(role('operations_manager').can_assign, true);
+  assert.equal(role('operations_manager').can_assign, false);
   assert.equal(role('operations_manager').can_edit, false);
   assert.equal(row('admin@test.local').can_edit, false);
   assert.equal(row('fin@test.local').can_edit, false);
   assert.equal(row('mod@test.local').can_edit, true);
+  assert.equal(row('ops@test.local').can_edit, true, 'kendi adı ve parolası');
+});
+
+test('alt seviye: eşit rol yok; kendi altına rol açıp kendi yetkilerinden verebilir', async () => {
+  const ops = await loginAs('ops@test.local');
+  const all = permsOf('operations_manager');
+  // A role equal to theirs (same powers under another name) is not below them.
+  const eq = await call('POST', '/api/roles', { key: 'ops_ikiz', name: 'Ops ikiz', permissions: all }, ops);
+  assert.equal(eq.status, 403);
+  assert.match(eq.json.error, /alt seviyede olmalı/);
+  // One power fewer is below: they may open it, give it to someone, and give it more of their own powers later.
+  const sub = all.filter((p) => p !== 'users.manage');
+  const made = await call('POST', '/api/roles', { key: 'ops_ekip', name: 'Ops ekibi', permissions: ['dashboard.view'] }, ops);
+  assert.equal(made.status, 200);
+  assert.equal((await call('PUT', `/api/roles/${made.json.id}`, { permissions: sub }, ops)).status, 200);
+  assert.equal((await call('PUT', `/api/roles/${made.json.id}`, { permissions: all }, ops)).status, 403);
+  assert.equal((await call('POST', '/api/users', newUser('ops_ekip'), ops)).status, 200);
+  // The same role kept to one agency is below too.
+  assert.equal((await call('POST', '/api/roles', { key: 'ops_ajans', name: 'Ops ajans', scope: 'agency', permissions: all }, ops)).status, 200);
+  // Another Operasyon yöneticisi is their equal: not theirs to give or to edit; their own name is.
+  env.as('operations_manager', 'ops2@test.local');
+  assert.equal((await call('POST', '/api/users', newUser('operations_manager'), ops)).status, 403);
+  assert.equal((await call('PUT', `/api/users/${userId('ops2@test.local')}`, { name: 'X' }, ops)).status, 403);
+  assert.equal((await call('PUT', `/api/users/${userId('ops@test.local')}`, { name: 'Operasyon' }, ops)).status, 200);
+  assert.equal((await call('PUT', `/api/users/${userId('ops@test.local')}`, { role_id: roleId('super_admin') }, ops)).status, 400);
 });
 
 test('ajans kapsamlı yönetici yalnız kendi ajansında, ajans rolleriyle çalışır', async () => {

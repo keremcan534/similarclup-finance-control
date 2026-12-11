@@ -75,7 +75,7 @@ export function Users() {
       </${Card}>
       <${Card} title="Roller">
         <${Table} onRow=${(r) => r.can_edit && setRole(r)} columns=${[{ key: 'name', label: 'Rol' }, { key: 'scope', label: 'Kapsam', render: (r) => (r.scope === 'agency' ? 'Kendi ajansı' : 'Platform') }, { key: 'permissions', label: 'Yetkiler', render: (r) => html`<span style="white-space:normal">${r.permissions.length} yetki</span>` }, { key: 'system', label: '', render: (r) => html`${r.system ? html`<${Badge} s="info" label="Sistem" />` : ''} ${!r.can_edit && html`<${Badge} s="passive" label="Kilitli" />`}` }]} rows=${d.roles} />
-        <p class="muted">Yalnız kendi yetkilerinin içinde kalan rolleri atayabilir ve düzenleyebilirsin; kendi rolün ve senden geniş roller kilitli.</p>
+        <p class="muted">Senden alt seviyedeki rolleri (yetkileri seninkilerin içinde, en az biri eksik) atayabilir ve düzenleyebilirsin; kendi rolün, senin seviyendeki ve senden üst roller kilitli.</p>
       </${Card}>
       ${edit && html`<${Modal} title=${edit.id ? 'Kullanıcıyı düzenle' : 'Yeni kullanıcı'} onClose=${() => setEdit(null)}>
         <${Form}
@@ -131,6 +131,7 @@ function RoleEditor({ role, perms, me, onClose, onSaved }) {
       ${!role.id && html`<label class="field"><span>Kapsam</span><select value=${v.scope} onChange=${(e) => setV({ ...v, scope: e.target.value })}>${me.scope !== 'agency' && html`<option value="platform">Platform</option>`}<option value="agency">Yalnız kendi ajansı</option></select></label>`}
     </div></div>
     ${locked.size > 0 && html`<p class="muted">Sende olmayan ${locked.size} yetki kilitli: bu role ekleyemez, çıkaramazsın.</p>`}
+    ${me.role !== 'super_admin' && v.scope !== 'agency' && me.permissions.every((k) => v.permissions.has(k)) && html`<p class="note bad">Rol senden alt seviyede olmalı: senin bütün yetkilerini alamaz, en az birini kaldır.</p>`}
     <${PermPicker} perms=${perms} chosen=${v.permissions} onSet=${set} locked=${locked} />
     <div class="row end gap"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" onClick=${async () => {
       const body = { ...v, permissions: [...v.permissions] };
