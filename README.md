@@ -158,6 +158,7 @@ Content-Type: application/json
 | `call` | Sesli veya görüntülü arama (dakika ve jeton) |
 | `game` | Oyun girişi ve sonucu |
 | `bonus_grant`, `promotion`, `coin_spend` | Jeton verme ve harcama |
+| `coin_transfer` | Jetonun parasız el değiştirmesi: Jeton Noktası'nın bir kişiye jeton yüklemesi (`from_ref` → `user_ref`). Gelir ve komisyon yok; yalnız iki kişinin jeton bakiyesi değişir |
 | `usage` | Servis kullanımı |
 | `publisher` | Yayıncı ile ajans eşleştirmesi |
 | `payout` | Uygulamada yapılan ödeme: yayıncının para çekmesi ya da ajans ödemesi |

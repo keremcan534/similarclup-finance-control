@@ -60,7 +60,7 @@ const TYPE_LABEL = {
   purchase: 'Satın alma', refund: 'İade', chargeback: 'Ters ibraz', payout: 'Hakediş ödemesi', expense_payment: 'Gider ödemesi', adjustment: 'Düzeltme',
   coin_credit: 'Jeton yükleme', bonus_grant: 'Bonus jeton', promotion: 'Promosyon', coin_spend: 'Jeton harcama', gift_send: 'Hediye gönderme', gift_receive: 'Hediye alma',
   call_charge: 'Arama ücreti', call_earning: 'Arama kazancı', game_entry: 'Oyun girişi', game_result: 'Oyun sonucu', reversal: 'Ters kayıt',
-  publisher_earning: 'Yayıncı kazancı', commission_reversal: 'Komisyon geri alma (iade)', commission_move: 'Komisyon taşıma (yayıncı eski ajansına döndü)', agency_move: 'Yayıncı eski ajansına döndü', admin_adjustment: 'Yönetici düzeltmesi', channel_settlement: 'Kanal ödemesi (mağaza aktarımı)',
+  publisher_earning: 'Yayıncı kazancı', commission_reversal: 'Komisyon geri alma (iade)', commission_move: 'Komisyon taşıma (yayıncı eski ajansına döndü)', agency_move: 'Yayıncı eski ajansına döndü', coin_transfer: 'Jeton aktarımı (Jeton Noktası → kişi)', admin_adjustment: 'Yönetici düzeltmesi', channel_settlement: 'Kanal ödemesi (mağaza aktarımı)',
 };
 export const typeLabel = (t) => TYPE_LABEL[t] ?? t;
 
