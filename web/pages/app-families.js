@@ -1,6 +1,6 @@
 // Aileler (the app's families.mjs and family-admin.mjs; Aile Faz 1, 29 Nov 2026). Genel bakış: the families at a glance
 // and the minute's count now. Aileler: the open families (searched on the app's server by name, Aile ID or the
-// leader's 12-digit ID; by status; only the ones with a problem), 100 at a time. A family's window: its profile,
+// leader's 8-digit ID; by status; only the ones with a problem), 100 at a time. A family's window: its profile,
 // members with rank and last seen, its history (who sees each row in the app), a handover waiting for an answer, its
 // reports; staff change its status or rewrite what it wrote (Şikâyetler's staff, app.complaints) and name its leader
 // (app.users). A family founded by staff for a person, free (no founding fee): the founder leads it. Aile Faz 2: the
@@ -13,12 +13,12 @@
 // disputed result kept or voided, a challenge stopped, each with a reason).
 // Aile Faz 5 (the app's family-eco.mjs), with the page's permission too: the page's Koleksiyon tab (the collection's
 // pieces, the family's and the members': added, changed, on or off) and the window's Koleksiyon ve Anıt tab (the pieces
-// the family and its members hold or held, one given or taken back with a reason, a member's by their 12-digit ID; its
+// the family and its members hold or held, one given or taken back with a reason, a member's by their 8-digit ID; its
 // Birlik Anıtı months and when each stage came).
 // Aile Faz 6 (the app's family-guard.mjs), with the page's permission too: the page's Şüpheli tab (the hourly scan's
 // flags: what was seen, who, which family, the person's appeal; held, released, points taken back or cleared, each
 // with a reason; the scan run now) and the overview's count of them.
-// The words and the checks are web/family-view.js's. People by their 12-digit ID, never the account's internal id.
+// The words and the checks are web/family-view.js's. People by their 8-digit ID, never the account's internal id.
 import { Button, Card, ID_HINT, Kpi, Loading, Modal, Page, Table, Tabs, Form, accountOf, act, get, html, num, post, showError, toast, useApi, useApp, useEffect, useRef, useState } from '../lib.js';
 import {
   CHALLENGE_FILTERS,
@@ -648,13 +648,13 @@ function FamilyScore({ family, members, live, onChanged }) {
   }}</${Loading}>`;
 }
 
-/** Staff's correction: the family's AXP and ABP, a member's AKP (by their 12-digit ID), up or down, with a reason. */
+/** Staff's correction: the family's AXP and ABP, a member's AKP (by their 8-digit ID), up or down, with a reason. */
 function ScoreCorrect({ family, score, members, onClose, onDone }) {
   const [v, setV] = useState({ axp: '', abp: '', user: '', akp: '', reason: '' });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
   const typed = String(v.user).replace(/\D/g, '');
-  const member = typed.length === 12 ? members.find((m) => m.no === typed) : null;
+  const member = typed.length === 8 ? members.find((m) => m.no === typed) : null;
   const after = afterCorrect(score, { axp: intOf(v.axp) || 0, abp: intOf(v.abp) || 0 });
   const save = async () => {
     const body = correctBody(family.id, v);
@@ -669,9 +669,9 @@ function ScoreCorrect({ family, score, members, onClose, onDone }) {
     <div class="form"><div class="grid2">
       <label class="field"><span>AXP: ailenin deneyimi (şimdi ${num(score.xp)})</span><input inputmode="numeric" value=${v.axp} onInput=${set('axp')} placeholder="ör. 500 ya da −500" /></label>
       <label class="field"><span>ABP: birlik puanı (şimdi ${num(score.abp)})</span><input inputmode="numeric" value=${v.abp} onInput=${set('abp')} placeholder="ör. 50" /></label>
-      <label class="field"><span>Üyenin ID’si (AKP için; isteğe bağlı)</span><input list="family-score-members" value=${v.user} onInput=${set('user')} placeholder="1005 7925 9012" title=${ID_HINT} />
+      <label class="field"><span>Üyenin ID’si (AKP için; isteğe bağlı)</span><input list="family-score-members" value=${v.user} onInput=${set('user')} placeholder="1010 0042" title=${ID_HINT} />
         <datalist id="family-score-members">${members.filter((m) => m.no).map((m) => html`<option value=${m.no}>${m.name} · ${rankText(m.rank)}</option>`)}</datalist>
-        <small class=${typed.length === 12 && !member ? '' : 'muted'} style=${typed.length === 12 && !member ? 'color:var(--warn)' : ''}>${member ? `${member.name} · ${rankText(member.rank)}` : typed.length === 12 ? 'Bu ID ailenin üyeleri arasında yok' : '12 haneli ID; listeden de seçilir'}</small>
+        <small class=${typed.length === 8 && !member ? '' : 'muted'} style=${typed.length === 8 && !member ? 'color:var(--warn)' : ''}>${member ? `${member.name} · ${rankText(member.rank)}` : typed.length === 8 ? 'Bu ID ailenin üyeleri arasında yok' : '8 haneli ID; listeden de seçilir'}</small>
       </label>
       <label class="field"><span>AKP: üyenin katkısı</span><input inputmode="numeric" value=${v.akp} onInput=${set('akp')} placeholder="ör. 20 ya da −20" /></label>
       <label class="field wide"><span>Gerekçe * (3–300 karakter; denetim kaydına yazılır)</span><textarea rows="3" maxLength="300" value=${v.reason} onInput=${set('reason')} placeholder="Ör. Etkinlik ödülü elle yazıldı"></textarea></label>
@@ -787,7 +787,7 @@ function LeaderForm({ family, no, onClose, onDone }) {
     if (r) onDone(`${r.family?.leader?.name ?? 'Yeni reis'} artık ${family.name} ailesinin reisi`);
   };
   return html`<${Modal} title=${`${family.name}: reis ata`} onClose=${onClose}>
-    <label class="field"><span>Yeni reisin ID’si</span><input value=${text} onInput=${(e) => setText(e.target.value)} placeholder="1005 7925 9012" title=${ID_HINT} /><small class="muted">${ID_HINT}</small></label>
+    <label class="field"><span>Yeni reisin ID’si</span><input value=${text} onInput=${(e) => setText(e.target.value)} placeholder="1010 0042" title=${ID_HINT} /><small class="muted">${ID_HINT}</small></label>
     <p class="muted">Yeni reis bu ailenin üyesi olmalı. Şimdiki reis (varsa) boş olan en yüksek rütbeye iner (${RANKS.slice(1).map(([, l]) => l).join(', ')}); bekleyen devir teklifi geri alınır, liderlik sorunu kapanır. Yeni reis uygulamada bildirim alır.</p>
     <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" disabled=${busy || !text.trim()} onClick=${save}>${busy ? 'Kaydediliyor…' : 'Reis yap'}</${Button}></div>
   </${Modal}>`;
@@ -1075,7 +1075,7 @@ const SuspicionBadge = ({ s }) => {
 
 /**
  * The app's hourly scan's flags as Kullanıcılar' staff see them (its newest 200: held ones with an appeal first), by
- * state: what was seen, who (name and 12-digit ID), in which family, when, the person's appeal, staff's decision. A
+ * state: what was seen, who (name and 8-digit ID), in which family, when, the person's appeal, staff's decision. A
  * decision with a reason on each, only the ones the app allows in its state; "Şimdi tara" runs the scan now. A family
  * opens in its window.
  */
@@ -1477,7 +1477,7 @@ function PieceGrant({ family, owned, onClose, onDone }) {
 
 /**
  * Gives one of the family's members a member's piece with a reason (3–300 characters): the member picked from the
- * window's members (name and 12-digit ID; the ID is sent as `member`), the piece one they don't hold now.
+ * window's members (name and 8-digit ID; the ID is sent as `member`), the piece one they don't hold now.
  */
 function MemberPieceGrant({ family, members, memberOwned, onClose, onDone }) {
   const list = useApi('/api/app/families/items');
@@ -1534,7 +1534,7 @@ function MemberPieceGrant({ family, members, memberOwned, onClose, onDone }) {
 }
 
 /**
- * Takes a piece back with a reason (3–300 characters): the family's, or a member's (`owned.person`: their 12-digit ID
+ * Takes a piece back with a reason (3–300 characters): the family's, or a member's (`owned.person`: their 8-digit ID
  * is sent as `member`); the app takes it off too where it is worn.
  */
 function PieceRevoke({ family, owned, onClose, onDone }) {
