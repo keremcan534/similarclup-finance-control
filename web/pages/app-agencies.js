@@ -10,6 +10,9 @@ import { Chips } from './app-finance.js';
 import { intentRef } from '../intent-ref.js';
 import { levelPendingText, platformFigures } from '../agency-money.js';
 
+/** How a streamer joined an agency (the app's agency_streamers.method). Kullanıcılar shows it too. */
+export const JOIN_METHOD = { code: 'Ajans kodu', link: 'Davet bağlantısı', invite: 'Ajansın daveti', application: 'Başvuru', admin: 'Merkez bağladı' };
+
 // The app's words (app/src/lib/agency-net.ts).
 const STATUS = { draft: ['draft', 'Taslak'], pending: ['pending', 'Onay bekliyor'], approved: ['active', 'Aktif'], rejected: ['rejected', 'Reddedildi'], suspended: ['warning', 'Askıda'], closed: ['closed', 'Kapatıldı'] };
 const AStatus = ({ s }) => html`<${Badge} s=${STATUS[s]?.[0] ?? 'passive'} label=${STATUS[s]?.[1] ?? s} />`;
@@ -208,12 +211,12 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
     if (v) done('Kayıt düzeltildi')(await act(() => post('/api/app/agency/parent', { id: a.id, parentId: v.parent || null, reason: v.reason })));
   };
   const assign = async (link) => {
-    const v = await ask(link ? 'Yayıncıyı bu ajansa transfer et' : 'Yayıncıyı ajansından çıkar', {
-      text: link ? 'Yayıncı bulunduğu ajanstan çıkıp bu ajansa geçer (merkez kararı; transfer ücreti yok). Transferler › Merkezin taşıdığı yayıncılar listesinde görünür.' : 'Yayıncı bağlı olduğu ajanstan çıkar ve ajanssız kalır.',
+    const v = await ask(link ? 'Yayıncıyı bu ajansa bağla' : 'Yayıncıyı ajansından çıkar', {
+      text: link ? 'Ajansı olmayan kişi doğrudan bu ajansa bağlanır; başka ajanstaysa oradan çıkıp bu ajansa geçer (merkez kararı; transfer ücreti yok). Transferler › Merkezin taşıdığı yayıncılar listesinde görünür.' : 'Yayıncı bağlı olduğu ajanstan çıkar ve ajanssız kalır.',
       fields: [{ name: 'streamer', label: 'Yayıncının ID’si', type: 'text', required: true, wide: true, hint: ID_HINT }, reason],
-      ok: link ? 'Transfer et' : 'Çıkar',
+      ok: link ? 'Bağla' : 'Çıkar',
     });
-    if (v) done(link ? 'Yayıncı bu ajansa transfer edildi' : 'Yayıncı ajansından çıktı')(await act(async () => post('/api/app/agency/assign', { streamer: await accountOf(v.streamer), ...(link ? { agencyId: a.id } : {}), reason: v.reason })));
+    if (v) done(link ? 'Yayıncı bu ajansa bağlandı' : 'Yayıncı ajansından çıktı')(await act(async () => post('/api/app/agency/assign', { streamer: await accountOf(v.streamer), ...(link ? { agencyId: a.id } : {}), reason: v.reason })));
   };
   // Yayıncıyı geri al (owners, 5 Dec 2026): a streamer who joined another agency with another account, proven by the
   // agencies, comes back as of a day with what she earned since (the app's agency-admin.mjs reclaim).
@@ -300,6 +303,7 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
     done('Aile kuruldu')(await act(async () => post('/api/app/families/create', { name: v.name.trim(), founder: await accountOf(no) })));
   };
   const bdReport = useApi(bd === 'open' && a.bd ? `/api/app/agency/bd-report?bd=${encodeURIComponent(a.bd)}` : null);
+  const members = useApi(`/api/app/agency/members?id=${encodeURIComponent(a.id)}`);
   return html`<${Modal} title=${a.name} wide onClose=${onClose}>
     ${prompt}
     <div class="kpis">
@@ -317,6 +321,13 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
       ]} rows=${split.shares} />
       <p class="muted">Toplam ${pct(split.totalRate)} · havuz ${dia(split.pool)} elmas · platforma kalan ${dia(split.platformKeeps)} elmas</p>
     </${Card}>`}
+    <${Card} title="Yayıncıları">
+      <${Loading} state=${members}>${(m) => html`<${Table} dense empty="Bu ajansta şu an yayıncı yok" columns=${[
+        { key: 'name', label: 'Yayıncı', render: (x) => html`<strong>${x.name}</strong> <small class="muted num">ID ${x.publicNo ?? '—'}</small>` },
+        { key: 'method', label: 'Nasıl katıldı', render: (x) => html`${JOIN_METHOD[x.method] ?? x.method}${x.invitedBy ? html`<br /><small class="muted">davet eden ${x.invitedBy.name}</small>` : ''}` },
+        { key: 'joinedAt', label: 'Katıldı', render: (x) => dateTimeTr(x.joinedAt) },
+      ]} rows=${m.members} />`}</${Loading}>
+    </${Card}>
     <${Card} title="Ajansın odası" actions=${can('app.agencies') && (a.status === 'approved' || a.status === 'suspended') && html`<div class="row gap">${a.room && html`<${Button} kind="ghost" onClick=${() => room(true)}>Ayır</${Button}>`}<${Button} onClick=${() => room(false)}>${a.room ? 'Değiştir' : 'Oda bağla'}</${Button}>${!a.room && html`<${Button} kind="primary" onClick=${createRoom}>Oda oluştur</${Button}>`}</div>`}>
       <p>${a.room ? html`<strong>${a.room.title}</strong> <span class="muted num">· Oda ID ${a.room.no ?? '—'}</span>` : html`<span class="muted">Bağlı oda yok. Odalar’da ajansın adı, sahibinin ya da yayıncılarının odalarında görünür.</span>`}</p>
     </${Card}>
@@ -339,7 +350,7 @@ function AgencyDetail({ a, nodes, s, onClose, onChanged }) {
       ${a.status === 'suspended' && html`<${Button} kind="primary" onClick=${() => status('approved')}>Yeniden aç</${Button}>`}
       ${live && html`<${Button} kind="danger" onClick=${() => status('closed')}>Kapat</${Button}>`}
       ${a.status === 'approved' && html`<${Button} onClick=${parent}>Getiren ajansı düzelt</${Button}>`}
-      ${live && html`<${Button} onClick=${() => assign(true)}>Yayıncıyı bu ajansa transfer et</${Button}>`}
+      ${live && html`<${Button} onClick=${() => assign(true)}>Yayıncıyı bu ajansa bağla</${Button}>`}
       ${a.status === 'approved' && can('app.agency_ledger') && html`<${Button} onClick=${reclaim}>Yayıncıyı geri al</${Button}>`}
       ${a.status !== 'closed' && can('app.agency_ledger') && html`<${Button} kind="danger" onClick=${penalty}>Ceza kes</${Button}>`}
       <${Button} kind="ghost" onClick=${() => assign(false)}>Yayıncıyı ajanstan çıkar</${Button}>
@@ -470,7 +481,7 @@ function Transfers({ s }) {
       rows=${d.transfers}
     />`}</${Loading}>
     <${Card} title="Merkezin taşıdığı yayıncılar">
-      <${Loading} state=${moves}>${(d) => html`<${Table} dense empty="Kayıt yok. Ajanslar › ajans › Yayıncıyı bu ajansa transfer et ile yapılır." columns=${[
+      <${Loading} state=${moves}>${(d) => html`<${Table} dense empty="Kayıt yok. Ajanslar › ajans › Yayıncıyı bu ajansa bağla ile yapılır." columns=${[
         { key: 'at', label: 'Zaman', render: (m) => dateTimeTr(m.at) },
         { key: 'streamer', label: 'Yayıncı', render: (m) => html`${m.streamerName ?? '—'}<br /><small class="muted num">ID ${m.streamerNo ?? '—'}</small>` },
         { key: 'route', label: 'Nereden → nereye', render: (m) => `${m.from?.name ?? 'Ajanssız'} → ${m.to?.name ?? 'Ajanssız'}` },

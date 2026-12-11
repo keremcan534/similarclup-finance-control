@@ -375,6 +375,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/agency/overview', 'app.agencies'],
   // The list also serves Ajans personeli's agency search (BD, operations score, violations).
   ['GET', '/api/admin/agency/list', ['app.agencies', 'app.agency_staff']],
+  // An agency's streamers now (owners, 11 Dec 2026: the panel showed only how many).
+  ['GET', '/api/admin/agency/members', ['app.agencies', 'app.agency_staff']],
   ['POST', '/api/admin/agency/create', 'app.agencies'],
   ['POST', '/api/admin/agency/decide', 'app.agencies'],
   ['POST', '/api/admin/agency/status', 'app.agencies'],
