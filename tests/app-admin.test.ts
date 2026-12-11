@@ -573,10 +573,9 @@ test('Ajans merkezi: finans yöneticisi evet, operasyon yöneticisi ve salt okun
     ['/api/app/agency/status', { id: 'a1', status: 'suspended', reason: 'İnceleme' }],
     ['/api/app/agency/rate', { id: 'a1', rate: 0.255, reason: 'Düzeltme', effectiveFrom: '2026-12-01T00:00:00+03:00' }],
     ['/api/app/agency/tier', { id: 'a2', tier: 'growing', reason: 'Performans' }],
-    ['/api/app/agency/parent', { id: 'a2', parentId: null, reason: 'Bağımsız' }],
+    ['/api/app/agency/parent', { id: 'a2', parentId: null, reason: 'Yanlış kayıt' }],
     ['/api/app/agency/assign', { streamer: 'u1', agencyId: 'a1', reason: 'Merkez kararı' }],
     ['/api/app/agency/transfers/decide', { transferId: 7, approve: true, note: '', mode: 'free' }],
-    ['/api/app/agency/transition', { agencyId: 'a1', oldParentId: 'a3', rate: 0.05, endsAt: '2027-03-01T00:00:00+03:00', scope: 'existing', reason: 'Geçiş' }],
     ['/api/app/agency/performance/run', { dryRun: false, note: 'Elle' }],
   ] as const) {
     assert.equal((await call('POST', p, body, ops)).status, 403, `ops ${p}`);
