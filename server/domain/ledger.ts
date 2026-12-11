@@ -11,7 +11,7 @@ import { dec, divRound, fromMinor, mul, parseMinor, pctOf, toMinor } from '../li
 import { AGENCY_SIDE, applyCommissions, moveCommissions, reverseCommissions } from './commission.ts';
 import { bookingDate, channelFeeVersion, convertMinor, taxConfig, unitValuation } from './rates.ts';
 
-export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'gift_reversal', 'call', 'game', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend', 'payout', 'publisher_bonus', 'commission_reversal', 'agency_move'] as const;
+export const EVENT_TYPES = ['purchase', 'refund', 'chargeback', 'gift', 'gift_reversal', 'call', 'game', 'bonus_grant', 'promotion', 'usage', 'publisher', 'coin_spend', 'payout', 'publisher_bonus', 'commission_reversal', 'agency_move', 'coin_transfer'] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 export type EventResult = { key: string; status: 'created' | 'duplicate' | 'error'; ids?: number[]; error?: string; details?: unknown };
 
@@ -399,6 +399,26 @@ function takeCommissionBack(db: Db, b: Base, key: string, orig: Row, n: number, 
  * a commission_reversal row (the old agency's shares come back, as for a late refund) and a commission_move row of 0
  * units under the new agency, with the shares the rules give that agency on the same coins. Her earning stays.
  */
+/**
+ * Coins changing hands with no money in it: a Jeton Noktası loading a user's coins (the app's jeton.mjs; the coins were
+ * sold to the Jeton Noktası first, the purchase it sent then). Two coin_transfer rows, out of from_ref and into
+ * user_ref, at no value: no revenue, no commission, only each one's coin balance (Bakiyeler, the negative balance
+ * alert) follows the coins.
+ */
+function coinTransfer(ctx: Ctx, e: any, b: Base): number[] {
+  const { db } = ctx;
+  const n = coins(e.coins, 'coins');
+  if (n <= 0) throw bad('coins 0 olamaz');
+  const from = reqStr(e.from_ref, 'from_ref', 100);
+  const to = reqStr(e.user_ref, 'user_ref', 100);
+  if (from === to) throw bad('Jeton aynı kişiye aktarılamaz');
+  const unit = setting(db, 'coin_unit');
+  const via = str(e.channel_ref, 'channel_ref', { max: 100 });
+  const row = (key: string, user: string, units: number) =>
+    insertWallet(db, b, { key, type: 'coin_transfer', user_ref: user, unit, units, item_ref: via, value_currency: null, value_minor: 0n, meta: { from_ref: from, to_ref: to } });
+  return [row(`${b.key}:out`, from, -n), row(`${b.key}:in`, to, n)];
+}
+
 function agencyMove(ctx: Ctx, e: any, b: Base): number[] {
   const { db } = ctx;
   const pub = publisherFor(ctx, reqStr(e.publisher_ref, 'publisher_ref', 100));
@@ -625,7 +645,7 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
     const { db } = ctx;
     if (type === 'publisher') return { key, status: 'created', ids: db.tx(() => publisherEvent(ctx, e)) };
     const table = ['purchase', 'refund', 'chargeback', 'payout'].includes(type) ? 'financial_transactions' : 'wallet_transactions';
-    const probeKey = { gift: `${key}:send`, call: `${key}:charge`, game: `${key}:entry`, agency_move: `${key}:move` }[type as string] ?? key;
+    const probeKey = { gift: `${key}:send`, call: `${key}:charge`, game: `${key}:entry`, agency_move: `${key}:move`, coin_transfer: `${key}:in` }[type as string] ?? key;
     if (type !== 'usage') {
       const dup = existing(db, table, probeKey, hash);
       if (dup) return { key, status: 'duplicate', ids: [dup.id] };
@@ -649,6 +669,8 @@ export function ingestEvent(ctx: Ctx, e: any, source: string, sourceRef: string 
           return commissionReversal(ctx, e, b);
         case 'agency_move':
           return agencyMove(ctx, e, b);
+        case 'coin_transfer':
+          return coinTransfer(ctx, e, b);
         case 'payout':
           return payout(ctx, e, b);
         case 'call':
