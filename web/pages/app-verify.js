@@ -3,7 +3,7 @@
 // photo, its face is on no other account and the AI read the photo as female; when the AI can't say so, or the same
 // face may be on another account, staff decide here. "Reddet ve cinsiyeti Erkek yap" also marks the account so its
 // later checks always come here. Fields a server without them doesn't send are simply not shown.
-import { Button, Card, Loading, Page, Table, act, dateTimeTr, html, post, useApi, useApp, usePrompt, useState } from '../lib.js';
+import { Button, Card, Loading, Modal, Page, Table, act, dateTimeTr, html, post, useApi, useApp, usePrompt, useState } from '../lib.js';
 
 const STATUS = [
   ['review', 'İncelemede'],
@@ -40,6 +40,38 @@ function CheckPhoto({ c }) {
   </span>`;
 }
 
+/**
+ * The pictures Didit took during a check (its selfie, the face it compared, a document's sides): the app reads them
+ * from Didit on each open (cix GET /api/admin/verify/photos, audited) and nothing is kept here.
+ */
+function DiditPhotos({ c, onClose }) {
+  const data = useApi(`/api/app/verify/photos?id=${c.id}`, [c.id]);
+  const who = `${c.user?.name ?? 'Kişi'}${c.user?.publicNo ? ` (ID ${c.user.publicNo})` : ''}`;
+  const photos = data.data?.photos ?? [];
+  return html`<${Modal} title=${`Didit fotoğrafları · ${who}`} onClose=${onClose} wide>
+    ${data.loading
+      ? html`<${Loading} />`
+      : data.error
+        ? html`<div class="empty">Fotoğraflar alınamadı: ${data.error.message ?? String(data.error)}</div>`
+        : !photos.length
+          ? html`<div class="empty">Didit'te bu doğrulamanın fotoğrafı kalmamış (süresi dolunca silinir).</div>`
+          : html`<div style="display:flex;flex-wrap:wrap;gap:16px">
+              ${c.avatarUrl || c.currentAvatarUrl
+                ? html`<figure style="margin:0;text-align:center">
+                    <img src=${c.photoChanged ? c.currentAvatarUrl : c.avatarUrl} alt="Profil fotoğrafı" style="width:200px;height:200px;object-fit:cover;border-radius:8px" />
+                    <figcaption class="muted" style="font-size:12px;margin-top:4px">${c.photoChanged ? 'Şimdiki profil fotoğrafı' : 'Profil fotoğrafı'}</figcaption>
+                  </figure>`
+                : ''}
+              ${photos.map(
+                (p) => html`<figure style="margin:0;text-align:center">
+                  <img src=${p.src} alt=${p.label} style="width:200px;height:200px;object-fit:cover;border-radius:8px" />
+                  <figcaption class="muted" style="font-size:12px;margin-top:4px">${p.label}</figcaption>
+                </figure>`,
+              )}
+            </div>`}
+  </${Modal}>`;
+}
+
 export function AppVerify() {
   const { can, meta } = useApp();
   const [status, setStatus] = useState('review');
@@ -47,6 +79,7 @@ export function AppVerify() {
   const data = useApi(meta?.app_link ? `/api/app/verify${status ? `?status=${status}` : ''}` : null, [status]);
   if (!meta?.app_link) return html`<${Page} title="Doğrulamalar"><div class="empty">Uygulama bağlantısı ayarlı değil (FC_APP_URL, FC_APP_API_KEY).</div></${Page}>`;
   const edit = can('app.verify');
+  const [shown, setShown] = useState(null);
 
   /** A woman's face check: approving it also says she is a woman (cix verify.mjs syncWoman). */
   const asWoman = (c) => c.kind === 'face' && c.user?.gender === 'Kadın';
@@ -83,6 +116,7 @@ export function AppVerify() {
     actions=${html`<select value=${status} onChange=${(e) => setStatus(e.target.value)}>${STATUS.map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>`}
   >
     ${prompt}
+    ${shown && html`<${DiditPhotos} c=${shown} onClose=${() => setShown(null)} />`}
     <${Card}>
       ${data.loading
         ? html`<${Loading} />`
@@ -101,12 +135,14 @@ export function AppVerify() {
                 key: 'act',
                 label: '',
                 render: (c) =>
-                  edit &&
                   html`<div class="row gap">
+                    ${c.sessionId && html`<${Button} onClick=${() => setShown(c)}>Didit fotoğrafları</${Button}>`}
+                    ${edit && html`<span class="row gap">
                     ${c.status !== 'pending' && c.status !== 'approved' && html`<${Button} kind="primary" onClick=${() => decide(c, 'approve')}>${asWoman(c) ? 'Kadın olarak onayla' : 'Onayla'}</${Button}>`}
                     ${c.status !== 'pending' && c.status !== 'declined' && html`<${Button} onClick=${() => decide(c, 'reject')}>Reddet</${Button}>`}
                     ${c.kind === 'face' && c.status !== 'pending' && c.user?.gender === 'Kadın' && html`<${Button} kind="danger" onClick=${() => decide(c, 'man')}>Reddet ve cinsiyeti Erkek yap</${Button}>`}
                     ${c.status === 'approved' && html`<${Button} onClick=${() => reset(c)}>Sıfırla</${Button}>`}
+                    </span>`}
                   </div>`,
               },
             ]}

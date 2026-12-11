@@ -219,6 +219,7 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/capacity', 'costs.view'],
   // Kullanıcılar: search, ban (and lifting it), room level, deleting, an invite's coins back
   ['GET', '/api/admin/verify', 'app.verify'],
+  ['GET', '/api/admin/verify/photos', 'app.verify'],
   ['POST', '/api/admin/verify/decide', 'app.verify'],
   ['POST', '/api/admin/verify/reset', 'app.verify'],
   ['GET', '/api/admin/users', 'app.users'],
