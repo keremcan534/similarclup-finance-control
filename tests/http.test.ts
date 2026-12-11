@@ -96,6 +96,10 @@ test('dashboard drill-down, CSV export and audit chain', async () => {
   const d = await call('GET', '/api/dashboard?from=2026-10-01&to=2026-10-31', undefined, h);
   assert.equal(d.status, 200);
   assert.equal(d.json.totals.gross_sales, '5000');
+  // Market yüklemeleri: the Google Play purchase above (50 TL, 500 coins).
+  assert.equal(d.json.totals.store_sales, '5000');
+  assert.deepEqual([d.json.store.count, d.json.store.coins], [1, 500]);
+  assert.equal((await call('GET', '/api/dashboard/drill?metric=store_sales&from=2026-10-01&to=2026-10-31', undefined, h)).json.rows.length, 1);
   const rows = await call('GET', '/api/dashboard/drill?metric=gross_sales&from=2026-10-01&to=2026-10-31', undefined, h);
   assert.equal(rows.json.rows.length, 1);
   const csv = await call('GET', '/api/reports/pnl?from=2026-10-01&to=2026-10-31&format=csv', undefined, h);
