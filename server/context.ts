@@ -60,6 +60,8 @@ export const PERMISSIONS = {
   'app.notices': 'Uygulama: Similar Ekibi duyuruları ve bannerları',
   'app.events': 'Uygulama: etkinlik başvuruları, türleri ve raporu',
   'app.agencies': 'Uygulama: Ajans merkezi (ajanslar, başvurular, oran, kademe, transfer, performans, rapor)',
+  'app.agency_leaves': 'Ajans merkezi › Ayrılma talepleri: talepleri görme',
+  'app.agency_leaves_manage': 'Ajans merkezi › Ayrılma talepleri: ücreti düşürme, ücretsiz ayırma, kapatma (kritik)',
   'app.agency_ledger': 'Uygulama: ajans komisyon defteri, ağ kuralları ve ajansın BD sorumlusu (kritik)',
   'app.agency_staff': 'Uygulama: Ajans merkezi personeli ve rolleri, operasyon puanı, ihlal ve itirazlar, arka plan işleri',
   'app.sanctions': 'Uygulama: yaptırımlar ve itirazlar, moderatör yetkisiyle (susturma, süreli ban, kaldırma, itiraz inceleme)',

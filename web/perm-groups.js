@@ -18,7 +18,7 @@ export const PERM_TREE = [
   main('⭐', 'Seviye ve VIP', [sub('Seviye ve rütbe', ['app.levels', 'app.ranks'])]),
   main('📣', 'Duyuru ve afiş', [sub('Duyuru', ['app.notices'])]),
   main('🏢', 'Ajans ve yayıncı', [
-    sub('Ajanslar', ['app.agencies', 'app.agency_staff', 'app.agency_roles']),
+    sub('Ajanslar', ['app.agencies', 'app.agency_leaves', 'app.agency_leaves_manage', 'app.agency_staff', 'app.agency_roles']),
     sub('Ajans ödemeleri', ['app.payouts', 'app.agency_ledger']),
     sub('Yayıncı bonusu', ['app.host_bonus']),
     sub('Hakediş ve komisyon', ['parties.view', 'parties.edit', 'rules.view', 'rules.edit', 'rules.activate', 'statements.view', 'statements.calculate', 'statements.approve', 'payouts.record']),

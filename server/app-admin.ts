@@ -366,6 +366,9 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/events/categories', 'app.events'],
   ['POST', '/api/admin/events/categories/remove', 'app.events'],
   ['GET', '/api/admin/events/report', 'app.events'],
+  // Ayrılma talepleri (owners, 10 Dec 2026): seeing, and stepping in (lower the fee, free, close) as a critical permission
+  ['GET', '/api/admin/agency/leaves', ['app.agency_leaves', 'app.agency_leaves_manage']],
+  ['POST', '/api/admin/agency/leaves/act', 'app.agency_leaves_manage'],
   // Ajans merkezi: the tree and list, applications, status, rate, tier, parent, a streamer's agency, transfers and
   // transition commission, performance runs, reports, the simulator, the centre's audit log
   ['GET', '/api/admin/agency/tree', 'app.agencies'],

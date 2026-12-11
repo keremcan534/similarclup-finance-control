@@ -17,7 +17,7 @@ const LEVELS = {
     { key: 'l1', name: 'Gümüş', rate: 0.55, from: 1_500_000, shown: true },
   ],
 };
-const VALUES = { weekly_levels: LEVELS, referral_policy: { pct: 0.05, free_weeks: 1, weeks: 4 }, bd_policy: { rate: 0, basis: 'pool' }, assistant_policy: { max: 1 }, parent_sees_subs: true, pool_cap: 0.4, transfer_policy: { decision_days: 7, require_center: false, free_below_diamonds: 50000, fee_rate: 0.1, fee_payer: 'to_agency', fee_account: 'from_agency', agency_fee_rate: 0.1, owner_choice: true } };
+const VALUES = { weekly_levels: LEVELS, referral_policy: { pct: 0.05, free_weeks: 1, weeks: 4 }, bd_policy: { rate: 0, basis: 'pool' }, assistant_policy: { max: 1 }, parent_sees_subs: true, pool_cap: 0.4, transfer_policy: { enabled: true, decision_days: 7, require_center: false, free_below_diamonds: 50000, fee_rate: 0.1, fee_payer: 'to_agency', fee_account: 'from_agency', agency_fee_rate: 0.1, owner_choice: true } };
 globalThis.fetch = (async (path: any) => {
   const p = String(path);
   const body = p.startsWith('/api/app/agency/settings')
