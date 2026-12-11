@@ -25,9 +25,9 @@ const range = (n) => Array.from({ length: n }, (_, i) => i + 1);
 
 export const SECTIONS = [
   // ---- Kullanıcılar
-  section('kimlik', 'users', 'Kimlik doğrulama', 'Para çekmede kimlik şartı ve kadın hesapların yüz doğrulaması.', [
+  section('kimlik', 'users', 'Kimlik doğrulama', 'Para çekmede yüz doğrulaması şartı ve kadın hesapların yüz doğrulaması.', [
     part('', [
-      crit('Para çekmede kimlik şartı', { on: 'verify_payout_required' }),
+      crit('Para çekmede yüz doğrulaması şartı', { on: 'verify_payout_required' }),
       crit('Kadın doğrulaması', { main: 'woman_verify_from|Başlangıç günü' }),
       crit('Doğrulama bütçesi', { main: 'verify_monthly_usd|Ayda en çok|USD' }),
     ]),
