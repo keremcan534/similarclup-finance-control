@@ -12,13 +12,13 @@ after(() => void (globalThis.fetch = realFetch));
 const calls: { method: string; path: string; body?: any }[] = [];
 const OLD = { id: '11111111-1111-4111-8111-111111111111', name: 'Eski Ajans', code: 'ESK1', status: 'approved', level: 1, parentId: null, rate: 0.3, streamers: 4, volume30: 0, orgVolume30: 0, earned30: 0 };
 const STREAMER = '22222222-2222-4222-8222-222222222222';
-const ROW = { id: 1, streamer: STREAMER, streamerName: 'Yayıncı Deniz', streamerNo: '104829301457', fromName: 'Yeni Ajans', toName: 'Eski Ajans', since: '2026-11-30T21:00:00.000Z', moved: 3, diamonds: 15_000, fromAmount: '4500', toAmount: '4500', reason: 'İki ajans kanıt gönderdi', at: '2026-12-05T10:00:00.000Z' };
+const ROW = { id: 1, streamer: STREAMER, streamerName: 'Yayıncı Deniz', streamerNo: '10482930', fromName: 'Yeni Ajans', toName: 'Eski Ajans', since: '2026-11-30T21:00:00.000Z', moved: 3, diamonds: 15_000, fromAmount: '4500', toAmount: '4500', reason: 'İki ajans kanıt gönderdi', at: '2026-12-05T10:00:00.000Z' };
 const answer = (path: string, method: string): unknown => {
   if (path.startsWith('/api/app/agency/tree')) return { nodes: [OLD], poolCap: 0.4, topRate: 0.3 };
   if (path.startsWith('/api/app/agency/settings')) return { values: {}, defaults: {}, history: [] };
   if (path.startsWith('/api/app/agency/reclaims')) return { reclaims: [ROW] };
   if (path.startsWith('/api/app/agency/simulate')) return { shares: [], totalRate: 0.3, pool: 0, platformKeeps: 0 };
-  if (path.startsWith('/api/app/lookup')) return { user: { id: STREAMER, name: 'Yayıncı Deniz', publicNo: '104829301457' } };
+  if (path.startsWith('/api/app/lookup')) return { user: { id: STREAMER, name: 'Yayıncı Deniz', publicNo: '10482930' } };
   if (path === '/api/app/agency/reclaim' && method === 'POST') return { id: 1, moved: 3, diamonds: 15_000, fromAmount: '4500', toAmount: '4500' };
   return {};
 };
@@ -52,7 +52,7 @@ test('Yayıncıyı geri al: yayıncının ID’si, gün ve kanıtla uygulamaya g
   const since = page.all().find((x) => x.type === 'input' && x.props.id === 'f_since')!;
   assert.match(since.props.value, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(new Date(`${since.props.value}T12:00:00Z`).getUTCDay(), 1);
-  type(page, 'streamer', '104829301457');
+  type(page, 'streamer', '10482930');
   type(page, 'since', '2026-12-01');
   type(page, 'reason', 'İki ajans ekran görüntüsü gönderdi');
   const form = page.all().find((x) => x.type === 'form')!;
@@ -69,7 +69,7 @@ test('Yayıncıyı geri al: yayıncının ID’si, gün ve kanıtla uygulamaya g
   const ledger = openPage(AppAgencies);
   (await ledger.find('Defter sekmesi', button('Defter'))).props.onClick();
   const table = await ledger.find('geri alma tablosu', (x) => x.type === 'table' && textOf(x).includes('Yayıncı Deniz'));
-  for (const s of ['ID 104829301457', 'Yeni Ajans → Eski Ajans', '3 · 15.000 elmas', '4.500 → 4.500', 'İki ajans kanıt gönderdi']) assert.ok(textOf(table).includes(s), s);
+  for (const s of ['ID 10482930', 'Yeni Ajans → Eski Ajans', '3 · 15.000 elmas', '4.500 → 4.500', 'İki ajans kanıt gönderdi']) assert.ok(textOf(table).includes(s), s);
   ledger.close();
 });
 

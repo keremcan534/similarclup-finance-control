@@ -1,6 +1,6 @@
 // İlişkiler (the owners' "Master Relationship System v1.0", 29 Nov 2026; cix docs/ILISKI_SISTEMI_PLAN.md): the app's
 // relationships (a Çift bond with its two partners, cix server/api/relationships.mjs) to look into. People by their
-// 12-digit ID, never the server's ids. The numbers (proposal hours, ages, …) are Aile ve ilişki › İlişki kuralları; the proposal
+// 8-digit ID, never the server's ids. The numbers (proposal hours, ages, …) are Aile ve ilişki › İlişki kuralları; the proposal
 // gifts are marked in Hediyeler ("İlişki teklifinde kullanılır"). Faz 2: each relationship's Kalp Seviyesi and İlişki
 // Deneyimi (İDP), the level distribution, and a correction of a couple's İDP with its reason (spec §28: audited on both
 // sides). The hearts' pictures are designed in Hediyeler › Bağ işaretleri › Kalp Seviyesi. Faz 3: Çift Sıralaması to
@@ -38,7 +38,7 @@ export function AppRelationships() {
   };
   return html`<${Page}
     title="İlişkiler"
-    subtitle="Uygulamadaki ilişkiler: kim kiminle, ne zamandan beri, nasıl başladı ve nasıl bitti. Kişiler uygulamadaki 12 haneli ID ile görünür."
+    subtitle="Uygulamadaki ilişkiler: kim kiminle, ne zamandan beri, nasıl başladı ve nasıl bitti. Kişiler uygulamadaki 8 haneli ID ile görünür."
     actions=${html`<a class="btn secondary" href="#/ayar/iliski">İlişki ayarları</a><a class="btn secondary" href="#/app-gifts">Teklif hediyeleri</a>`}
   >
     <${Loading} state=${stats}>${(d) => html`<div class="kpis">
@@ -73,7 +73,7 @@ export function AppRelationships() {
       title="Kayıt inceleme"
       actions=${html`<form class="row gap" onSubmit=${search}>
         <select value=${status} onChange=${(e) => (setOffset(0), setStatus(e.target.value))}>${STATUS.map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>
-        <input placeholder="12 haneli ID ya da ad" value=${typed} onInput=${(e) => setTyped(e.target.value)} style="min-width:220px" />
+        <input placeholder="8 haneli ID ya da ad" value=${typed} onInput=${(e) => setTyped(e.target.value)} style="min-width:220px" />
         <${Button} type="submit">Ara</${Button}>
         ${q && html`<${Button} onClick=${() => (setTyped(''), setQ(''), setOffset(0))}>Temizle</${Button}>`}
       </form>`}

@@ -182,7 +182,7 @@ function Person({ edit }) {
   return html`
     <${Card} title="Kişinin rütbesi">
       <div class="row gap">
-        <input value=${text} onInput=${(e) => setText(e.target.value)} placeholder="1005 7925 9012" title=${ID_HINT} onKeyDown=${(e) => e.key === 'Enter' && find()} />
+        <input value=${text} onInput=${(e) => setText(e.target.value)} placeholder="1010 0042" title=${ID_HINT} onKeyDown=${(e) => e.key === 'Enter' && find()} />
         <${Button} kind="primary" disabled=${busy || !text.trim()} onClick=${find}>${busy ? 'Aranıyor…' : 'Göster'}</${Button}>
       </div>
       <p class="muted">Tanıtım rütbesi vermek ya da süreyi gerekçeyle uzatmak: <a href="#/app-economy">Kullanıcının eşyaları</a> (ürün: rütbe kademesi, gün).</p>

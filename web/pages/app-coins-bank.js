@@ -154,7 +154,7 @@ function Orders({ ask, send, open }) {
     if (r) saveCsv(r.filename, r.csv);
   };
   const findPerson = async () => {
-    const v = await ask('Kişinin web alımları', { fields: [{ name: 'no', label: 'Kişinin 12 haneli ID’si', type: 'text', required: true }], ok: 'Göster' });
+    const v = await ask('Kişinin web alımları', { fields: [{ name: 'no', label: 'Kişinin 8 haneli ID’si', type: 'text', required: true }], ok: 'Göster' });
     if (!v) return;
     const r = await act(() => get(`/api/app/store/user?no=${encodeURIComponent(String(v.no).replace(/\s/g, ''))}`));
     if (r) setPerson(r);
@@ -177,7 +177,7 @@ function Orders({ ask, send, open }) {
             <option value="">Hepsi</option><option value="real">Gerçek</option><option value="test">Test</option>
           </select></label>
         <label class="field"><span>Sipariş no, kişi ID’si ya da ödeme no</span>
-          <input value=${f.q} onChange=${(e) => set('q', e.target.value.trim())} placeholder="SC-… / 12 haneli ID / ödeme no" /></label>
+          <input value=${f.q} onChange=${(e) => set('q', e.target.value.trim())} placeholder="SC-… / 8 haneli ID / ödeme no" /></label>
       </div>
       <${Loading} state=${d}>${(x) => html`
         <${Table}

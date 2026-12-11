@@ -9,13 +9,13 @@
 // Aile Faz 4 (the app's family-compete.mjs): Aile Mücadelesi between two families as staff see it (status, days,
 // score and its parts, a dispute and who wrote it), a result kept or voided and a challenge stopped, with a reason.
 // Aile Faz 5 (the app's family-eco.mjs): the collection's pieces (the family's and the members': where each comes from,
-// for how long, whether a member keeps it), a piece given to a family or to one of its members (by their 12-digit ID)
+// for how long, whether a member keeps it), a piece given to a family or to one of its members (by their 8-digit ID)
 // or taken back with a reason, the pieces its members hold, and a family's Birlik Anıtı months (its points and the
 // stages reached, when).
 // Aile Faz 6 (the app's family-guard.mjs): the hourly scan's flags (one device, family hopping, a gift ring, task
 // rewards in several families) and staff's decisions on them with a reason: hold the person's points in that family,
 // release them, take back their recent points, or clear the flag; the person's appeal beside it.
-// People are shown by their 12-digit ID, never by the account's internal id.
+// People are shown by their 8-digit ID, never by the account's internal id.
 
 /** The five ranks, highest first (the app's family-rules.mjs FAMILY_RANKS). */
 export const RANKS = [
@@ -129,7 +129,7 @@ export function agoText(iso, now = Date.now()) {
   if (h < 24) return `${h} saat önce`;
   return `${Math.floor(h / 24)} gün önce`;
 }
-/** A person as staff see them: name and 12-digit ID. */
+/** A person as staff see them: name and 8-digit ID. */
 export const personText = (p) => (p ? `${p.name ?? '—'}${p.no ? ` (ID ${p.no})` : ''}` : '—');
 
 /** The family's own conditions for joining, in plain words. */
@@ -284,10 +284,10 @@ export function editBody(id, field, value = '', was) {
 /** The toast after an edit. */
 export const editDone = (field, value) => (field === 'cover' ? 'Kapak kaldırıldı' : `${EDITABLE.find(([k]) => k === field)?.[1] ?? field} ${value ? 'düzeltildi' : 'temizlendi'}`);
 
-/** POST /api/app/families/leader's body from the typed ID (the 12-digit one on the profile; a special ID too). */
+/** POST /api/app/families/leader's body from the typed ID (the 8-digit one on the profile; a special ID too). */
 export function leaderBody(id, text) {
   const no = String(text ?? '').trim().replace(/^ID\s*:?\s*/i, '').replace(/[\s.-]/g, '');
-  if (!/^\d{1,12}$/.test(no)) return { error: 'Yeni reisin profilindeki ID’yi yazın (yalnızca rakamlar)' };
+  if (!/^\d{1,8}$/.test(no)) return { error: 'Yeni reisin profilindeki ID’yi yazın (yalnızca rakamlar)' };
   return { id, user: no };
 }
 
@@ -304,7 +304,7 @@ export const oldestLine = (lines) => lines.reduce((min, m) => (min === null || N
 /** A line's kind as a label; words (and Aile Asistanı's or the system's lines, named as their author) have none. */
 export const CHAT_KINDS = { announcement: 'Duyuru', image: 'Fotoğraf', voice: 'Sesli mesaj', room: 'Oda', gift: 'Hediye' };
 export const chatKindText = (k) => CHAT_KINDS[k] ?? (!k || ['text', 'assistant', 'system'].includes(k) ? '' : k);
-/** Who wrote a line: name and 12-digit ID; a line with no author is Aile Asistanı's or the system's (the app's rule). */
+/** Who wrote a line: name and 8-digit ID; a line with no author is Aile Asistanı's or the system's (the app's rule). */
 export const chatAuthor = (m) => (m?.author ? personText(m.author) : m?.kind === 'assistant' ? 'Aile Asistanı' : 'Sistem');
 /** "🎤 Sesli mesaj (12 sn)". */
 export const voiceText = (ms) => `🎤 Sesli mesaj${Number.isFinite(ms) && ms > 0 ? ` (${Math.max(1, Math.round(ms / 1000))} sn)` : ''}`;
@@ -390,7 +390,7 @@ export function scoreSummary(f) {
     off: f?.on === false ? 'Yeni seviyeler kapalı — Aile ve ilişki › Aile gelişimi' : '',
   };
 }
-/** Who a movement is for: the member (name and 12-digit ID), or the family itself (the transition, a shared task). */
+/** Who a movement is for: the member (name and 8-digit ID), or the family itself (the transition, a shared task). */
 export const scoreWho = (e) => (e?.person ? personText(e.person) : 'Aile');
 /** Its reason and who did it (a shared task's reward: who took it). */
 export function scoreNote(e) {
@@ -418,15 +418,15 @@ export function intOf(v) {
 }
 /** The app's bound for a correction (family-score.mjs): ±10.000.000. */
 export const CORRECT_MAX = 10_000_000;
-/** The 12-digit ID typed for a member ("1048 2930 1457", "ID: 104829301457"); '' for none, null when it isn't one. */
+/** The 8-digit ID typed for a member ("1048 2930", "ID: 10482930"); '' for none, null when it isn't one. */
 function memberNo(text) {
   const s = String(text ?? '').trim().replace(/^ID\s*:?\s*/i, '').replace(/[\s.-]/g, '');
   if (!s) return '';
-  return /^\d{12}$/.test(s) ? s : null;
+  return /^\d{8}$/.test(s) ? s : null;
 }
 /**
  * POST /api/app/families/score's body from the "Puan düzelt" form ({ axp, abp, user, akp, reason }, as typed): only
- * the points written (a minus lowers), the member's 12-digit ID when given (AKP needs it), the reason; or { error }
+ * the points written (a minus lowers), the member's 8-digit ID when given (AKP needs it), the reason; or { error }
  * when the app would refuse it.
  */
 export function correctBody(id, { axp = '', abp = '', user = '', akp = '', reason = '' } = {}) {
@@ -439,8 +439,8 @@ export function correctBody(id, { axp = '', abp = '', user = '', akp = '', reaso
   }
   if (!body.axp && !body.abp && !body.akp) return { error: 'Değiştirilecek bir puan yazın (AXP, ABP ya da üyenin AKP’si)' };
   const no = memberNo(user);
-  if (no === null) return { error: 'Üyenin profilindeki 12 haneli ID’yi yazın (yalnızca rakamlar)' };
-  if (body.akp && !no) return { error: 'Katkı puanı (AKP) bir üyeye yazılır: üyenin 12 haneli ID’sini yazın' };
+  if (no === null) return { error: 'Üyenin profilindeki 8 haneli ID’yi yazın (yalnızca rakamlar)' };
+  if (body.akp && !no) return { error: 'Katkı puanı (AKP) bir üyeye yazılır: üyenin 8 haneli ID’sini yazın' };
   if (no) body.user = no;
   const r = String(reason ?? '').trim();
   const bad = tooLong(r, 3, 300, 'Gerekçe');
@@ -683,7 +683,7 @@ export function partsRows(c) {
   return [...rows, { key: 'total', label: 'Toplam', how: '', from: c.from?.score ?? null, to: c.to?.score ?? null }];
 }
 
-/** "İtiraz: <text>", who wrote it (name and 12-digit ID) and when; null for none. */
+/** "İtiraz: <text>", who wrote it (name and 8-digit ID) and when; null for none. */
 export function disputeOf(c) {
   if (!c?.dispute) return null;
   return { text: String(c.dispute.text ?? ''), by: c.disputeBy ? personText(c.disputeBy) : 'bir üye', at: when(c.dispute.at) };
@@ -1017,12 +1017,12 @@ export const wornAs = (equipped, item) => Object.entries(equipped ?? {}).filter(
 export const grantOptions = (items, owned, now = Date.now()) => (items ?? []).filter((x) => x.scope === 'family' && x.active !== false && !(owned ?? []).some((o) => o.item?.id === x.id && holds(o, now)));
 /**
  * POST /api/app/families/items/grant's and …/revoke's body: { id, item, reason } (3–300 characters), and `member` (the
- * member's 12-digit ID) for a member's piece; or { error }. `member` undefined: a family's piece.
+ * member's 8-digit ID) for a member's piece; or { error }. `member` undefined: a family's piece.
  */
 export function pieceBody(id, item, reason, member) {
   const forMember = member !== undefined;
   const no = forMember ? String(member ?? '').replace(/\D/g, '') : '';
-  if (forMember && no.length !== 12) return { error: 'Üyeyi seçin (12 haneli ID)' };
+  if (forMember && no.length !== 8) return { error: 'Üyeyi seçin (8 haneli ID)' };
   if (!item) return { error: 'Bir parça seçin' };
   const r = String(reason ?? '').trim();
   const bad = tooLong(r, 3, 300, 'Gerekçe');
@@ -1031,7 +1031,7 @@ export function pieceBody(id, item, reason, member) {
 }
 
 // ---- The members' pieces (the monument answer's `memberOwned`) ---------------------------------------------------
-/** The member as staff see them: name and 12-digit ID (the app's `person.id` is the ID on their profile, never the account's). */
+/** The member as staff see them: name and 8-digit ID (the app's `person.id` is the ID on their profile, never the account's). */
 export const memberWho = (o) => ({ name: o?.person?.name ?? '—', no: o?.person?.id ?? null });
 /**
  * Whether the member holds it now, as the app's `valid`: not taken back, not run out, and given in this family or
@@ -1045,8 +1045,8 @@ export function memberState(o, now = Date.now()) {
   if (!memberHolds(o, now)) return ['Burada geçmez', '', 'Önceki ailesinden; aileden ayrılınca kalmayan parça o ailede kaldı (üye oraya dönerse geri gelir)'];
   return ['Üyede', 'ok', 'Üyenin koleksiyonunda'];
 }
-/** The members "Parça ver" may give to: the ones with a 12-digit ID (the app finds a member by it). */
-export const memberOptions = (members) => (members ?? []).filter((m) => /^\d{12}$/.test(String(m?.no ?? '')));
+/** The members "Parça ver" may give to: the ones with a 8-digit ID (the app finds a member by it). */
+export const memberOptions = (members) => (members ?? []).filter((m) => /^\d{8}$/.test(String(m?.no ?? '')));
 /** The pieces "Parça ver" offers a member (`no`): members' pieces, switched on, that they don't hold now. */
 export const memberGrantOptions = (items, memberOwned, no, now = Date.now()) =>
   (items ?? []).filter((x) => x.scope === 'member' && x.active !== false && !(memberOwned ?? []).some((o) => o.person?.id === no && o.item?.id === x.id && memberHolds(o, now)));

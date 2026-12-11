@@ -434,10 +434,10 @@ const family: any = await import(new URL('../web/family-view.js', import.meta.ur
 test('Aileler: liste sorgusu, sayfalar, uyarılar (vekil reis, dağılıyor, reis 15+ gün görünmedi), rütbe/durum/katılım adları', () => {
   assert.equal(family.listQuery({}), '/api/app/families');
   assert.equal(family.listQuery({ q: '  Kartal ', status: 'restricted', issue: true }, 100), '/api/app/families?q=Kartal&status=restricted&issue=1&offset=100');
-  assert.equal(family.listQuery({ q: '1048 2930 1457', status: 'hepsi' }), '/api/app/families?q=1048+2930+1457', 'bilinmeyen durum gönderilmez');
+  assert.equal(family.listQuery({ q: '1048 2930', status: 'hepsi' }), '/api/app/families?q=1048+2930', 'bilinmeyen durum gönderilmez');
   assert.deepEqual(family.appendRows([{ id: '1' }, { id: '2' }], [{ id: '2' }, { id: '3' }]).map((f: any) => f.id), ['1', '2', '3'], 'sayfalar kayınca aynı aile iki kez görünmez');
   const now = Date.parse('2026-11-29T12:00:00.000Z');
-  const row = { leaderIssue: 'acting', disbandAt: '2026-11-30T09:30:00.000Z', leader: { name: 'Ayşe', no: '104829301457', seenAt: '2026-11-10T12:00:00.000Z' } };
+  const row = { leaderIssue: 'acting', disbandAt: '2026-11-30T09:30:00.000Z', leader: { name: 'Ayşe', no: '10482930', seenAt: '2026-11-10T12:00:00.000Z' } };
   assert.deepEqual(family.warnings(row, now).map((w: any) => [w.key, w.label, w.tone]), [
     ['acting', 'Vekil reis', 'warn'],
     ['disband', 'Dağılıyor: 30.11.2026 12:30', 'bad'],
@@ -491,7 +491,7 @@ test('Aileler: geçmiş Türkçe; ayrıntıda hesabın iç kimliği hiç yazılm
     assert.ok(!family.logDetail(e).includes(uuid), `${e.kind}: iç kimlik yazılmaz`);
   }
   assert.deepEqual(['social', 'manage', 'staff'].map((s) => family.scopeOf(s)[0]), ['Üyeler görür', 'Yöneticiler görür', 'Yalnız yönetim']);
-  assert.equal(family.personText({ name: 'Ayşe', no: '104829301457' }), 'Ayşe (ID 104829301457)');
+  assert.equal(family.personText({ name: 'Ayşe', no: '10482930' }), 'Ayşe (ID 10482930)');
   assert.equal(family.personText(null), '—');
 });
 
@@ -549,13 +549,13 @@ test('Aileler: durum, içerik düzeltme ve reis atama gövdeleri; uygulamanın r
   assert.equal(family.editDone('name', 'Kartallar'), 'Aile adı düzeltildi');
   assert.equal(family.editDone('cover'), 'Kapak kaldırıldı');
 
-  assert.deepEqual(family.leaderBody('12', ' 1048 2930 1457 '), { id: '12', user: '104829301457' });
+  assert.deepEqual(family.leaderBody('12', ' 1048 2930 '), { id: '12', user: '10482930' });
   assert.deepEqual(family.leaderBody('12', 'ID: 777'), { id: '12', user: '777' }, 'özel ID de olur');
   assert.match(family.leaderBody('12', 'Ayşe').error, /profilindeki ID/);
   assert.match(family.leaderBody('12', '1234567890123').error, /profilindeki ID/);
 });
 
-test('Aileler sayfası: sekmeler, uçlar ve yetkiler; kişiler 12 haneli ID ile', async () => {
+test('Aileler sayfası: sekmeler, uçlar ve yetkiler; kişiler 8 haneli ID ile', async () => {
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
   assert.match(page, /<\$\{Tabs\} tabs=\$\{\[\['overview', 'Genel bakış'\], \['list', 'Aileler'\], \['tasks', 'Görevler'\], \['challenges', 'Mücadeleler'\], \['collection', 'Koleksiyon'\], \['suspicions', 'Şüpheli'\]\]\}/);
@@ -567,7 +567,7 @@ test('Aileler sayfası: sekmeler, uçlar ve yetkiler; kişiler 12 haneli ID ile'
   assert.match(page, /can\('app\.users'\) && html`<\$\{Button\} onClick=\$\{\(\) => setForm\(\{ kind: 'leader', no: '' \}\)\}>Reis ata/);
   assert.match(page, /can\('app\.users'\) && html`<\$\{Button\} onClick=\$\{recount\}/);
   assert.match(page, />\+ Aile oluştur</);
-  // A person is their name and 12-digit ID: no account id is printed.
+  // A person is their name and 8-digit ID: no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(leader|actor|target|m|p|to)\.id\}/);
   for (const label of ['Bu hafta aktif', 'Uyarılar', 'Katılım', 'Yalnız sorunlu', 'Daha fazla', 'Şimdi say', 'Kimler görür', 'Son görülme']) assert.ok(page.includes(label), label);
 });
@@ -581,11 +581,11 @@ test('Aileler › Sohbet: satır (zaman, yazan ID’siyle, tür, 📌, silinen: 
   assert.equal(family.oldestLine([]), null);
   assert.deepEqual(family.appendRows([{ id: '5' }, { id: '4' }], [{ id: '4' }, { id: '3' }]).map((m: any) => m.id), ['5', '4', '3'], 'yeni mesaj sayfaları kaydırınca aynı satır iki kez görünmez');
 
-  const ayse = { name: 'Ayşe', no: '104829301457' };
-  const mehmet = { name: 'Mehmet', no: '100579259012' };
+  const ayse = { name: 'Ayşe', no: '10482930' };
+  const mehmet = { name: 'Mehmet', no: '10057925' };
   const at = '2026-11-29T14:05:00.000Z';
   const text = family.chatLine({ id: '7', kind: 'text', text: 'Merhaba aile', media: null, at, author: ayse, pinned: false, deleted: null });
-  assert.deepEqual(text, { time: '29.11.2026 17:05', author: 'Ayşe (ID 104829301457)', kind: '', text: 'Merhaba aile', pinned: false, deleted: '', image: null, voice: null });
+  assert.deepEqual(text, { time: '29.11.2026 17:05', author: 'Ayşe (ID 10482930)', kind: '', text: 'Merhaba aile', pinned: false, deleted: '', image: null, voice: null });
   const pinned = family.chatLine({ id: '8', kind: 'announcement', text: 'Cuma PK var', media: null, at, author: ayse, pinned: true, deleted: null });
   assert.deepEqual([pinned.kind, pinned.pinned], ['Duyuru', true]);
   // A photo through this panel's file route (the app's full address is turned into it on the way; a bare path too).
@@ -609,7 +609,7 @@ test('Aileler › Sohbet: satır (zaman, yazan ID’siyle, tür, 📌, silinen: 
   // Deleted: greyed, with when and by whom (by the one who wrote it: "kendisi"); staff still read its words.
   const gone = { at: '2026-11-29T15:00:00.000Z' };
   const byManager = { id: '11', kind: 'text', text: 'Küfürlü söz', media: null, at, author: ayse, pinned: false, deleted: { ...gone, by: mehmet } };
-  assert.equal(family.chatLine(byManager).deleted, 'Silindi · 29.11.2026 18:00 · Mehmet (ID 100579259012)');
+  assert.equal(family.chatLine(byManager).deleted, 'Silindi · 29.11.2026 18:00 · Mehmet (ID 10057925)');
   assert.equal(family.chatLine(byManager).text, 'Küfürlü söz');
   assert.equal(family.deletedText({ ...byManager, deleted: { ...gone, by: ayse } }), 'Silindi · 29.11.2026 18:00 · kendisi');
   assert.equal(family.deletedText({ ...byManager, deleted: { ...gone, by: null } }), 'Silindi · 29.11.2026 18:00');
@@ -634,7 +634,7 @@ test('Aileler › Sohbet: satır (zaman, yazan ID’siyle, tür, 📌, silinen: 
 
 test('Aileler › Geçmiş: aile odası bağlama ve çıkarma (oda adıyla; odanın iç kimliği hiç yazılmaz)', () => {
   const room = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
-  const actor = { name: 'Ayşe', no: '104829301457' };
+  const actor = { name: 'Ayşe', no: '10482930' };
   const rows: [any, string, string][] = [
     [{ kind: 'room_linked', actor, detail: { room, title: 'Gece Sohbeti', kind: 'genel' } }, 'oda bağlandı', 'Ayşe, “Gece Sohbeti” odasını aile odası olarak bağladı'],
     [{ kind: 'room_linked', actor, detail: { room, title: 'Gece Sohbeti', kind: 'uyeler' } }, 'oda bağlandı', 'Ayşe, “Gece Sohbeti” odasını yalnız üyelere açık oda olarak bağladı'],
@@ -693,18 +693,18 @@ test('Aileler › Puanlar: sekmeler, seviye ve sonraki adım, hareketler (kim, k
   assert.equal(top.off, 'Yeni seviyeler kapalı — Aile ve ilişki › Aile gelişimi');
 
   assert.deepEqual([5, -500, 0, null, 12_000].map(family.signed), ['+5', '−500', '—', '—', '+12.000']);
-  const ayse = { name: 'Ayşe', no: '104829301457' };
-  const staff = { name: 'Finance Control', no: '100000000001' };
+  const ayse = { name: 'Ayşe', no: '10482930' };
+  const staff = { name: 'Finance Control', no: '10100000' };
   const chat = { id: '902', metric: 'chat', label: 'Geçerli sohbet mesajı', person: ayse, akp: 5, axp: 5, abp: 0, at: '2026-11-29T14:05:00.000Z', actor: null, reason: null, reversed: null };
-  assert.equal(family.scoreWho(chat), 'Ayşe (ID 104829301457)');
+  assert.equal(family.scoreWho(chat), 'Ayşe (ID 10482930)');
   assert.equal(family.scoreNote(chat), '');
   const fix = { id: '901', metric: 'staff', label: 'Yönetim düzeltmesi', person: null, akp: 0, axp: -500, abp: 0, at: '2026-11-29T14:00:00.000Z', actor: staff, reason: 'Hileli sohbet', reversed: { at: '2026-11-29T15:00:00.000Z', reason: 'Yanlış aile' } };
   assert.equal(family.scoreWho(fix), 'Aile', 'kişisi olmayan hareket ailenin');
-  assert.equal(family.scoreNote(fix), 'Hileli sohbet · yapan: Finance Control (ID 100000000001)');
+  assert.equal(family.scoreNote(fix), 'Hileli sohbet · yapan: Finance Control (ID 10100000)');
   assert.equal(family.reversedText(fix), 'Geri alındı · 29.11.2026 18:00 · Yanlış aile');
   assert.equal(family.reversedText(chat), '');
   const shared = { id: '903', metric: 'task', label: 'Görev tamamlama', person: null, akp: 0, axp: 0, abp: 50, actor: ayse, reason: null, reversed: null };
-  assert.equal(family.scoreNote(shared), 'ödülü alan: Ayşe (ID 104829301457)', 'ortak görevin ödülünü alan');
+  assert.equal(family.scoreNote(shared), 'ödülü alan: Ayşe (ID 10482930)', 'ortak görevin ödülünü alan');
   const seed = { id: '1', metric: 'seed', label: 'Geçiş: başlangıç deneyimi', person: null, akp: 0, axp: 15_000, abp: 0, actor: null, reason: 'Geçiş: 42 üye için başlangıç deneyimi', reversed: null };
   assert.equal(family.scoreNote(seed), 'Geçiş: 42 üye için başlangıç deneyimi');
 
@@ -721,13 +721,13 @@ test('Aileler › Puanlar: sekmeler, seviye ve sonraki adım, hareketler (kim, k
 test('Aileler › Puan düzelt: AXP, ABP, üyenin ID’si ve AKP; eksi düşürür; uygulamanın reddedeceği önce sayfada söylenir', () => {
   assert.deepEqual(['', ' ', '500', '−500', '-500', '+20', '1.000', '-1.000.000', '1.5', '1,5', 'on', '10.00'].map(family.intOf), [null, null, 500, -500, -500, 20, 1000, -1_000_000, NaN, NaN, NaN, NaN]);
   assert.deepEqual(family.correctBody('12', { axp: '−500', abp: '', user: '', akp: '', reason: ' Hileli sohbet ' }), { id: '12', axp: -500, reason: 'Hileli sohbet' }, 'yalnız yazılan puan gider');
-  assert.deepEqual(family.correctBody('12', { axp: '20', abp: '50', user: '1048 2930 1457', akp: '20', reason: 'Etkinlik ödülü' }), { id: '12', axp: 20, abp: 50, akp: 20, user: '104829301457', reason: 'Etkinlik ödülü' });
-  assert.deepEqual(family.correctBody('12', { axp: '100', user: 'ID: 104829301457', reason: 'Düzeltme' }), { id: '12', axp: 100, user: '104829301457', reason: 'Düzeltme' }, 'AKP olmadan da kişiye yazılır');
+  assert.deepEqual(family.correctBody('12', { axp: '20', abp: '50', user: '1048 2930', akp: '20', reason: 'Etkinlik ödülü' }), { id: '12', axp: 20, abp: 50, akp: 20, user: '10482930', reason: 'Etkinlik ödülü' });
+  assert.deepEqual(family.correctBody('12', { axp: '100', user: 'ID: 10482930', reason: 'Düzeltme' }), { id: '12', axp: 100, user: '10482930', reason: 'Düzeltme' }, 'AKP olmadan da kişiye yazılır');
   assert.deepEqual(family.correctBody('12', { abp: '-10.000.000', reason: 'Sınır' }), { id: '12', abp: -10_000_000, reason: 'Sınır' });
   assert.match(family.correctBody('12', { reason: 'Boş' }).error, /Değiştirilecek bir puan yazın/);
   assert.match(family.correctBody('12', { axp: '0', abp: '0', reason: 'Sıfır' }).error, /Değiştirilecek bir puan yazın/);
-  assert.equal(family.correctBody('12', { akp: '20', reason: 'Kime?' }).error, 'Katkı puanı (AKP) bir üyeye yazılır: üyenin 12 haneli ID’sini yazın');
-  assert.equal(family.correctBody('12', { akp: '20', user: '777', reason: 'Özel ID' }).error, 'Üyenin profilindeki 12 haneli ID’yi yazın (yalnızca rakamlar)', 'uygulama üyeyi 12 haneli ID ile bulur');
+  assert.equal(family.correctBody('12', { akp: '20', reason: 'Kime?' }).error, 'Katkı puanı (AKP) bir üyeye yazılır: üyenin 8 haneli ID’sini yazın');
+  assert.equal(family.correctBody('12', { akp: '20', user: '777', reason: 'Özel ID' }).error, 'Üyenin profilindeki 8 haneli ID’yi yazın (yalnızca rakamlar)', 'uygulama üyeyi 8 haneli ID ile bulur');
   assert.equal(family.correctBody('12', { axp: '10.000.001', reason: 'Çok' }).error, 'AXP −10.000.000 ile 10.000.000 arasında tam sayı olmalı');
   assert.equal(family.correctBody('12', { abp: '1,5', reason: 'Ondalık' }).error, 'ABP −10.000.000 ile 10.000.000 arasında tam sayı olmalı');
   assert.equal(family.correctBody('12', { axp: '5', reason: 'ab' }).error, 'Gerekçe 3–300 karakter olmalı');
@@ -817,13 +817,13 @@ test('Aileler › Puanlar ve Görevler sayfası: Kullanıcılar yetkisiyle sekme
   assert.ok(page.includes('taskBody(v, { taken: task ? [] : tasks.map((x) => x.id) })'), 'eklerken var olan kodun üstüne yazılmaz');
   assert.ok(page.includes('type="datetime-local" value=${v.startsAt}') && page.includes('type="datetime-local" value=${v.endsAt}') && page.includes('taskForm(task, toLocal)'), 'tarihler datetime-local');
   for (const label of ['Puan hareketleri', 'Puan düzelt', 'Daha eski', 'Gerekçe / yapan', 'Puan hareketi yok', '+ Görev ekle', 'En az üye', 'Tarihler', 'Görev yok']) assert.ok(page.includes(label), label);
-  // A person is their name and 12-digit ID: no account id is printed.
+  // A person is their name and 8-digit ID: no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event)\.id\}/);
 });
 
 // Aile Faz 4 (the app's family-compete.mjs): Aile Mücadelesi as staff see it (status, dates with the exclusive end,
 // score with the winner, both sides' parts, a dispute by name and ID) and which decision shows for which challenge.
-const ayseNo = { name: 'Ayşe', no: '104829301457' };
+const ayseNo = { name: 'Ayşe', no: '10482930' };
 const fight = {
   id: '7',
   status: 'disputed',
@@ -889,8 +889,8 @@ test('Aileler › Mücadeleler: durumlar, süzgeç, tarihler (bitiş hariç), pu
   const later = family.partsRows({ ...fight, from: { ...fight.from, parts: { ...fight.from.parts, voice: 12 } } });
   assert.deepEqual([later.at(-2).key, later.at(-2).label, later.at(-2).from, later.at(-2).to], ['voice', 'voice', 12, null], 'uygulamanın yeni parçası anahtarıyla');
 
-  // The dispute: its words, who wrote it (name and 12-digit ID) and when; the dispute window; staff's decision.
-  assert.deepEqual(family.disputeOf(fight), { text: 'Karşı aile sahte hesaplarla sohbet etti', by: 'Ayşe (ID 104829301457)', at: '04.12.2026 11:00' });
+  // The dispute: its words, who wrote it (name and 8-digit ID) and when; the dispute window; staff's decision.
+  assert.deepEqual(family.disputeOf(fight), { text: 'Karşı aile sahte hesaplarla sohbet etti', by: 'Ayşe (ID 10482930)', at: '04.12.2026 11:00' });
   assert.equal(family.disputeOf({ ...fight, dispute: null }), null);
   const now = Date.parse('2026-12-04T12:00:00.000Z');
   assert.equal(family.disputeWindowText({ ...fight, status: 'done', disputeUntil: '2026-12-04T21:00:00.000Z' }, now), 'İtiraz süresi: 05.12.2026 00:00 kadar');
@@ -927,7 +927,7 @@ test('Aileler › Mücadeleler: hangi karar hangi mücadelede; gerekçeli gövde
   assert.deepEqual(['keep', 'void', 'cancel'].map(family.challengeDone), ['Sonuç geçerli sayıldı', 'Mücadele geçersiz sayıldı; ödülleri geri alındı', 'Mücadele durduruldu']);
 });
 
-test('Aileler › Mücadeleler sayfası: sekme, süzgeç, uçlar, kararlar ve onay; aileler Aile ID ile, kişiler 12 haneli ID ile', async () => {
+test('Aileler › Mücadeleler sayfası: sekme, süzgeç, uçlar, kararlar ve onay; aileler Aile ID ile, kişiler 8 haneli ID ile', async () => {
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/pages/app-families.js', import.meta.url), 'utf8');
   assert.ok(page.includes("${tab === 'challenges' && html`<${FamilyChallenges} onOpenFamily=${setOpen} />`}"), 'satırdaki aile, ailenin penceresini açar');
@@ -940,7 +940,7 @@ test('Aileler › Mücadeleler sayfası: sekme, süzgeç, uçlar, kararlar ve on
   assert.ok(page.includes('if (e?.status === 404 || e?.status === 409) onDone(null);'), 'ret sonrası liste yeniden okunur');
   assert.ok(page.includes('const c = open ? d.challenges.find((x) => x.id === open) : null;'), 'karardan sonra pencere mücadelenin yeni hâlini gösterir');
   for (const label of ['Mücadeleler', 'Davet eden', 'Davet edilen', 'İtiraz / karar', 'Puanın parçaları', 'Sonuç geçerli', 'Geçersiz say', 'Durdur', 'Aileyi aç', 'Mücadele yok', 'Aile ID ${s.id}']) assert.ok(page.includes(label), label);
-  // A family by its name and Aile ID; a person by name and 12-digit ID (the dispute's): no account id is printed.
+  // A family by its name and Aile ID; a person by name and 8-digit ID (the dispute's): no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(leader|actor|target|m|p|to|disputeBy|person)\.id\}/);
 });
 
@@ -1116,15 +1116,15 @@ test('Aileler › Koleksiyon ve Anıt: ailenin parçaları (kaynak, durum, süre
 
 test('Aileler › Koleksiyon ve Anıt: üyelerin parçaları (kim, başka aileden, geçerli mi), üyeye Parça ver ve Geri al', () => {
   const now = Date.parse('2026-11-30T12:00:00.000Z');
-  const ayse = { name: 'Ayşe', id: '100579259012' };
+  const ayse = { name: 'Ayşe', id: '10057925' };
   const mine = { item: sadik, person: ayse, here: true, since: '2026-11-20T10:00:00.000Z', until: null, revoked: null, source: 'member_level', equipped: true };
   const kept = { ...mine, here: false, source: 'staff', equipped: false };
   const left = { ...mine, item: { ...sadik, id: 'madalya-gece', kind: 'medal', keeps: false }, here: false };
   const ran = { ...mine, until: '2026-11-29T12:00:00.000Z' };
   const back = { ...mine, revoked: '2026-11-25T10:00:00.000Z', equipped: false };
   const gone = { ...mine, item: { id: 'eski-unvan' }, here: false };
-  // The person by name and the 12-digit ID (the app's `person.id` is the profile's ID), never an account id.
-  assert.deepEqual(family.memberWho(mine), { name: 'Ayşe', no: '100579259012' });
+  // The person by name and the 8-digit ID (the app's `person.id` is the profile's ID), never an account id.
+  assert.deepEqual(family.memberWho(mine), { name: 'Ayşe', no: '10057925' });
   assert.deepEqual(family.memberWho({}), { name: '—', no: null });
   // Held as the app's `valid`: given here, or kept from another family only when the piece keeps.
   assert.deepEqual([mine, kept, left, ran, back, gone].map((o) => family.memberHolds(o, now)), [true, true, false, false, false, false]);
@@ -1135,24 +1135,24 @@ test('Aileler › Koleksiyon ve Anıt: üyelerin parçaları (kim, başka ailede
   // Geri al: a member's piece not taken back yet (one that doesn't hold here too: the app takes it back by the person).
   assert.deepEqual([mine, left, ran, back].map((o) => family.mayRevokePiece(o, true)), [true, true, true, false]);
 
-  // The picker: members with a 12-digit ID; the pieces a member may get: members', switched on, not held now.
-  const members = [{ id: 'u-1', name: 'Ayşe', no: '100579259012', rank: 'reis' }, { id: 'u-2', name: 'Can', no: null, rank: 'uye' }, { id: 'u-3', name: 'Ece', no: '100579259013', rank: 'uye' }];
+  // The picker: members with a 8-digit ID; the pieces a member may get: members', switched on, not held now.
+  const members = [{ id: 'u-1', name: 'Ayşe', no: '10057925', rank: 'reis' }, { id: 'u-2', name: 'Can', no: null, rank: 'uye' }, { id: 'u-3', name: 'Ece', no: '10057926', rank: 'uye' }];
   assert.deepEqual(family.memberOptions(members).map((m: any) => m.name), ['Ayşe', 'Ece']);
   assert.deepEqual(family.memberOptions(undefined), []);
   const madalya = { ...sadik, id: 'madalya-gece', kind: 'medal', keeps: false };
   const items = [kule, sadik, madalya, { ...sadik, id: 'kapali-unvan', active: false }];
-  assert.deepEqual(family.memberGrantOptions(items, [mine, left], '100579259012', now).map((x: any) => x.id), ['madalya-gece'], 'başka aileden gelip burada geçmeyen yeniden verilir');
-  assert.deepEqual(family.memberGrantOptions(items, [mine, left], '100579259013', now).map((x: any) => x.id), ['unvan-sadik', 'madalya-gece'], 'başka üyenin parçası saymaz');
-  assert.deepEqual(family.memberGrantOptions(items, [ran, back], '100579259012', now).map((x: any) => x.id), ['unvan-sadik', 'madalya-gece'], 'süresi dolan ve geri alınan yeniden verilir');
+  assert.deepEqual(family.memberGrantOptions(items, [mine, left], '10057925', now).map((x: any) => x.id), ['madalya-gece'], 'başka aileden gelip burada geçmeyen yeniden verilir');
+  assert.deepEqual(family.memberGrantOptions(items, [mine, left], '10057926', now).map((x: any) => x.id), ['unvan-sadik', 'madalya-gece'], 'başka üyenin parçası saymaz');
+  assert.deepEqual(family.memberGrantOptions(items, [ran, back], '10057925', now).map((x: any) => x.id), ['unvan-sadik', 'madalya-gece'], 'süresi dolan ve geri alınan yeniden verilir');
   assert.deepEqual(family.memberGrantOptions(items, undefined, '').map((x: any) => x.id), ['unvan-sadik', 'madalya-gece']);
 
-  // The bodies: `member` (the 12-digit ID) last, only for a member's piece; a family's piece's body as before.
-  assert.deepEqual(family.pieceBody('12', 'unvan-sadik', '  Etkinlik birincisi ', '100579259012'), { id: '12', item: 'unvan-sadik', reason: 'Etkinlik birincisi', member: '100579259012' });
-  assert.deepEqual(Object.keys(family.pieceBody(12, 'unvan-sadik', 'Hile', '1005 7925 9012')), ['id', 'item', 'reason', 'member']);
-  assert.equal(family.pieceBody(12, 'unvan-sadik', 'Hile', '1005 7925 9012').member, '100579259012', 'boşluklar gitmez');
-  for (const no of ['', null, '10057925901', 'ID 1005792590123']) assert.equal(family.pieceBody('12', 'unvan-sadik', 'Hile', no).error, 'Üyeyi seçin (12 haneli ID)', String(no));
-  assert.equal(family.pieceBody('12', '', 'Hile', '100579259012').error, 'Bir parça seçin');
-  assert.equal(family.pieceBody('12', 'unvan-sadik', 'ab', '100579259012').error, 'Gerekçe 3–300 karakter olmalı');
+  // The bodies: `member` (the 8-digit ID) last, only for a member's piece; a family's piece's body as before.
+  assert.deepEqual(family.pieceBody('12', 'unvan-sadik', '  Etkinlik birincisi ', '10057925'), { id: '12', item: 'unvan-sadik', reason: 'Etkinlik birincisi', member: '10057925' });
+  assert.deepEqual(Object.keys(family.pieceBody(12, 'unvan-sadik', 'Hile', '1010 0042')), ['id', 'item', 'reason', 'member']);
+  assert.equal(family.pieceBody(12, 'unvan-sadik', 'Hile', '1010 0042').member, '10100042', 'boşluklar gitmez');
+  for (const no of ['', null, '1010004', '100579259012', 'ID 101000421']) assert.equal(family.pieceBody('12', 'unvan-sadik', 'Hile', no).error, 'Üyeyi seçin (8 haneli ID)', String(no));
+  assert.equal(family.pieceBody('12', '', 'Hile', '10057925').error, 'Bir parça seçin');
+  assert.equal(family.pieceBody('12', 'unvan-sadik', 'ab', '10057925').error, 'Gerekçe 3–300 karakter olmalı');
   assert.equal('member' in family.pieceBody('12', 'anit-kule', 'Hile'), false, 'aile parçasında member yok');
   // The form's hint no longer says a member's piece can't be given here.
   assert.deepEqual(family.sourceOptions('member').find(([k]: [string]) => k === 'staff')[2], 'Yalnız yönetim verir: ailenin penceresi › Koleksiyon ve Anıt › Üyelerin parçaları › Parça ver (üye seçilir).');
@@ -1181,15 +1181,16 @@ test('Aileler › Koleksiyon: 3B ikonların resimleri panelde; türler, takılan
   for (const sentence of ['Parça kodu 2–32 küçük harf, rakam, - ya da _ olmalı', 'Parça ailenin ya da kişinin olmalı', 'Sandık parçasının koşulu sandık türüdür (1–4)', 'Anıt parçasının koşulu aşamadır (1–5)', 'Süre 1–365 gün olmalı (boş: kalıcı)']) assert.ok(src.includes(sentence), sentence);
   // What the page refuses the app refuses too now (it no longer cuts the description or reads a bad length or order
   // as kalıcı or 0); a switched-off piece and a member's piece answer with their own sentences.
-  for (const sentence of ['Açıklama en çok 160 harf olmalı', 'Sıra 0–10.000 olmalı', 'Bu parça kapalı: önce Koleksiyon sekmesinden açın', 'Üyenin 12 haneli ID’sini yaz', 'Bu ID bu ailenin üyesi değil', 'Bu parça bu üyede zaten var', 'Bu parça bu üyede yok']) assert.ok(src.includes(sentence), sentence);
+  for (const sentence of ['Açıklama en çok 160 harf olmalı', 'Sıra 0–10.000 olmalı', 'Bu parça kapalı: önce Koleksiyon sekmesinden açın', 'haneli ID’sini yaz', 'Bu ID bu ailenin üyesi değil', 'Bu parça bu üyede zaten var', 'Bu parça bu üyede yok']) assert.ok(src.includes(sentence), sentence);
   assert.doesNotMatch(src, /description\.trim\(\)\.slice\(0, 160\)/, 'açıklama kesilmez');
-  // The members' pieces (GET …/monument memberOwned): a person by name and the 12-digit ID, whether it was given here.
+  // The members' pieces (GET …/monument memberOwned): a person by name and the 8-digit ID, whether it was given here.
   assert.match(src, /memberOwned: members\.rows(\.slice\(0, 300\))?\.map\(/, 'memberOwned (Faz 6: en çok 300, memberOwnedMore)');
-  assert.ok(src.includes("person: { name: x.name, id: x.public_no === null ? null : String(x.public_no) }"), 'kişi 12 haneli ID ile');
+  assert.ok(src.includes("person: { name: x.name, id: x.public_no === null ? null : String(x.public_no) }"), 'kişi 8 haneli ID ile');
   for (const field of ['here: String(x.family_id) === String(fid)', 'since: x.since', 'until: x.until', 'revoked: x.revoked_at', 'source: x.source_key', 'equipped: Object.values(x.equipped ?? {}).includes(x.item)']) assert.ok(src.includes(field), field);
-  // A member's piece is given and taken back by `member`, the 12-digit ID (memberOf), as pieceBody sends it.
+  // A member's piece is given and taken back by `member`, the 8-digit ID (memberOf), as pieceBody sends it.
   assert.ok(src.includes('const m = await memberOf(c, fid, b.member);'));
-  assert.match(src, /if \(s\.length !== 12\) throw new HttpError\(400, 'Üyenin 12 haneli ID’sini yaz'\)/);
+  // 12 too until the app's 8-digit IDs (its migration 238) are merged there: the app's deploy runs these tests.
+  assert.match(src, /if \(s\.length !== (8|12)\) throw new HttpError\(400, 'Üyenin (8|12) haneli ID’sini yaz'\)/);
   // CHEST_TIERS and MONUMENT_STAGES (family-rules.mjs is plain data).
   const rules: any = await import(pathToFileURL(join(repo, 'server', 'api', 'family-rules.mjs')).href);
   assert.deepEqual(rules.CHEST_TIERS.map((c: any) => [c.tier, c.name]), family.CHESTS);
@@ -1218,7 +1219,7 @@ test('Aileler › Koleksiyon sayfası: sekmeler, uçlar, parça formu (kod ve sa
   assert.ok(page.includes('pieceBody(family.id, item, reason)') && page.includes('pieceBody(family.id, piece.id, reason)'), 'gerekçe gönderilmeden önce sayfada denetlenir');
   // A member's piece: the member picked from the window's members (name and ID shown, the ID sent), the pieces they
   // don't hold; taken back with the row's person's ID.
-  assert.ok(page.includes('const people = memberOptions(members);') && page.includes('<option value=${p.no}>${p.name} · ID ${p.no}'), 'üye seçici: adı ve 12 haneli ID’si, ID gönderilir');
+  assert.ok(page.includes('const people = memberOptions(members);') && page.includes('<option value=${p.no}>${p.name} · ID ${p.no}'), 'üye seçici: adı ve 8 haneli ID’si, ID gönderilir');
   assert.ok(page.includes('pieceBody(family.id, item, reason, no)') && page.includes('memberGrantOptions(d.items, memberOwned, no)'));
   assert.ok(page.includes("person ? pieceBody(family.id, piece.id, reason, person.no ?? '') : pieceBody(family.id, piece.id, reason)"), 'üyenin parçası member ile geri alınır');
   assert.ok(page.includes('rows=${theirs}') && page.includes("rowProps=${(o) => (memberHolds(o) ? {} : { class: 'muted' })}") && page.includes('<${Who} p=${memberWho(o)} />'));
@@ -1228,7 +1229,7 @@ test('Aileler › Koleksiyon sayfası: sekmeler, uçlar, parça formu (kod ve sa
   assert.match(page, /mayRevokePiece\(o, may\) \? html`<\$\{Button\} kind="ghost" onClick=\$\{\(\) => setForm\(\{ kind: 'revoke', owned: o \}\)\}>Geri al</);
   assert.match(page, /rowProps=\$\{\(o\) => \(holds\(o\) \? \{\} : \{ class: 'muted' \}\)\}/, 'geri alınan ve süresi dolan gri');
   for (const label of ['Koleksiyon ve Anıt', '+ Parça ekle', 'Parça ver', 'parçayı geri al', 'Aileden ayrılınca', 'Birlik Anıtı', 'Aşamanın tamamlandığı an', 'Ailenin parçası yok', 'Parça yok', 'takılmaz']) assert.ok(page.includes(label), label);
-  // A person is their name and 12-digit ID: no account id is printed.
+  // A person is their name and 8-digit ID: no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event|leader|disputeBy)\.id\}/);
 });
 
@@ -1240,10 +1241,10 @@ test('Aileler › Şüpheli: türler, ne görüldü, durumlar ve süzgeç, hangi
   assert.equal(family.suspicionKindText({ kind: 'sahte_ses', kindName: 'Sahte ses' }), 'Sahte ses', 'uygulamanın yeni türü adıyla');
   assert.equal(family.suspicionKindText({ kind: 'sahte_ses' }), 'sahte_ses');
 
-  // What the scan saw, from the app's detail per kind; another person by their 12-digit ID.
+  // What the scan saw, from the app's detail per kind; another person by their 8-digit ID.
   assert.equal(family.suspicionDetail({ kind: 'shared_device', detail: { accounts: 3 } }), 'Bu ailenin 3 üyesi son 30 günde aynı telefonu kullandı');
   assert.equal(family.suspicionDetail({ kind: 'join_hop', detail: { joins: 4 } }), 'Son 7 günde 4 kez aileye katıldı');
-  assert.equal(family.suspicionDetail({ kind: 'gift_ring', detail: { with: '104829301458', sent: 25_000, received: 22_400 } }), 'ID 104829301458 ile son 7 günde karşılıklı: gönderdiği 25.000 jeton, aldığı 22.400 jeton');
+  assert.equal(family.suspicionDetail({ kind: 'gift_ring', detail: { with: '10482931', sent: 25_000, received: 22_400 } }), 'ID 10482931 ile son 7 günde karşılıklı: gönderdiği 25.000 jeton, aldığı 22.400 jeton');
   assert.equal(family.suspicionDetail({ kind: 'gift_ring', detail: { with: null, sent: 30_000, received: 21_000 } }), 'Bir üye ile son 7 günde karşılıklı: gönderdiği 30.000 jeton, aldığı 21.000 jeton', 'hesabı silinen öbür kişi');
   assert.equal(family.suspicionDetail({ kind: 'reward_hop', detail: { families: 3 } }), 'Son 30 günde 3 farklı ailede görev ödülü aldı');
   assert.equal(family.suspicionDetail({ kind: 'sahte_ses', detail: { minutes: 90 } }), 'minutes: 90', 'bilinmeyen tür: alanları olduğu gibi');
@@ -1308,7 +1309,7 @@ test('Aileler › Şüpheli: türler, ne görüldü, durumlar ve süzgeç, hangi
   assert.equal(family.suspicionFamilyText({ id: '12', name: 'Gece Kuşları', tag: 'GK' }), 'Gece Kuşları [GK] · Aile ID 12');
   assert.equal(family.suspicionFamilyText({ id: '14', name: 'Yıldız Ailesi', tag: null }), 'Yıldız Ailesi · Aile ID 14', 'etiketi olmayan aile');
   assert.equal(family.suspicionDecidedText({ decided: { at: '2026-11-30T11:05:00.000Z', by: { name: 'Finance Control · Önder', no: null } } }), 'Finance Control · Önder · 30.11.2026 14:05');
-  assert.equal(family.suspicionDecidedText({ decided: { at: '2026-11-30T11:05:00.000Z', by: { name: 'Ayşe', no: '104829301457' } } }), 'Ayşe (ID 104829301457) · 30.11.2026 14:05');
+  assert.equal(family.suspicionDecidedText({ decided: { at: '2026-11-30T11:05:00.000Z', by: { name: 'Ayşe', no: '10482930' } } }), 'Ayşe (ID 10482930) · 30.11.2026 14:05');
   assert.equal(family.suspicionDecidedText({ decided: null }), null);
 
   // Genel bakış: the open and held flags in one card that opens Şüpheli on them; an older app without them: no card.
@@ -1360,7 +1361,7 @@ test('Aileler › Şüpheli: türler, durumlar, kararlar, cümleler ve alanlar u
   const eco = readFileSync(join(repo, 'server', 'api', 'family-eco.mjs'), 'utf8');
   assert.ok(eco.includes('memberOwnedMore: members.rowCount > 300,'), 'memberOwnedMore');
   assert.ok(eco.includes("AND NOT EXISTS (SELECT 1 FROM family_suspicions s WHERE s.status = 'held' AND s.user_id = c.user_id AND s.family_id = c.family_id)"), 'bekletilen kişi Anıt’a sayılmaz');
-  // The fields the page reads: a person by name and 12-digit ID, a family by its id and name, the appeal, the decision.
+  // The fields the page reads: a person by name and 8-digit ID, a family by its id and name, the appeal, the decision.
   for (const field of [
     'family: { id: String(x.family_id), name: x.family_name, tag: x.family_tag || null }',
     'person: { name: x.name, no: no(x.public_no) }',
@@ -1395,7 +1396,7 @@ test('Aileler › Şüpheli sayfası: sekme, süzgeç, uçlar, durumuna göre ka
   assert.ok(page.includes("if (action === 'reverse' && !confirm("), 'puanları geri almadan önce onay');
   assert.ok(page.includes('<input type="number" min="1" max="30" step="1" value=${days}'), 'gün 1–30');
   assert.ok(page.includes('onOpenFamily(s.family.id)'), 'Aileyi aç ailenin penceresini açar');
-  assert.ok(page.includes('<${Who} p=${s.person} />'), 'kişi adı ve 12 haneli ID’siyle');
+  assert.ok(page.includes('<${Who} p=${s.person} />'), 'kişi adı ve 8 haneli ID’siyle');
   assert.ok(page.includes('const list = useApi(suspicionQuery(status, kind));') && page.includes('${SUSPICION_KINDS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}'), 'tür süzgeci');
   assert.ok(page.includes('${suspicionsMoreText(d) && html`<p class="muted">${suspicionsMoreText(d)}</p>`}'), '200’den fazlası');
   assert.ok(page.includes('${memberOwnedMoreText(d) && html`<p class="muted">${memberOwnedMoreText(d)}</p>`}'), 'üyelerin 300’den fazla parçası');
@@ -1404,7 +1405,7 @@ test('Aileler › Şüpheli sayfası: sekme, süzgeç, uçlar, durumuna göre ka
   for (const label of ['Bütün türler', 'Bu süzgeçle kayıt yok', 'toplamlara hiç eklenmedi', 'bekleyen puanları iptal olur', 'Bekleyen puanların hepsi']) assert.ok(page.includes(label), label);
   for (const gone of ['serbest kalınca da gelmez', 'bekletilirken yazılmayan puan geri gelmez', 'bir daha işaretlemez']) assert.ok(!page.includes(gone), `eski cümle: ${gone}`);
   for (const label of ['Şimdi tara', 'Aileyi aç', 'Ne görüldü', 'İlk / son görülme', 'İtiraz / karar', 'Şüpheli kayıt yok', 'Kaç günün puanı', 'Aile ve ilişki › Aile güvenliği']) assert.ok(page.includes(label), label);
-  // A person is their name and 12-digit ID: no account id is printed.
+  // A person is their name and 8-digit ID: no account id is printed.
   assert.doesNotMatch(page, /\$\{[a-z.]*(person|actor|member|event|leader|disputeBy|decided\.by|by)\.id\}/);
 });
 
