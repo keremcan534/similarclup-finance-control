@@ -202,6 +202,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/purchases', 'app.refunds'],
   ['POST', '/api/admin/purchases/refund', 'app.refunds'],
   ['POST', '/api/admin/purchases/voided-sync', 'app.refunds'],
+  ['GET', '/api/admin/purchases/refunds', 'app.refunds'],
+  ['POST', '/api/admin/purchases/refund-contact', 'app.refunds'],
   ['GET', '/api/admin/wallet/audit', 'app.refunds'],
   // Canlı ayarlar
   ['GET', '/api/admin/live-settings', 'app.settings'],

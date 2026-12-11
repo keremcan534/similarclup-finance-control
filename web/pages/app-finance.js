@@ -288,6 +288,33 @@ export function AppPayouts() {
   </${Page}>`;
 }
 
+/**
+ * İade edenler (the app's refunds.mjs, 11 Dec 2026): every store purchase refunded or charged back in the last 90 days,
+ * with the buyer to call. Gifts' diamonds aren't locked any more, so a refund mostly can't take them back: staff reach
+ * the buyer and write what was said ("İletişime geçildi"). An older app server has no list (404/403): nothing shows.
+ */
+function RefundFollowUps({ canAct }) {
+  const d = useApi('/api/app/purchases/refunds');
+  const [ask, prompt] = usePrompt();
+  if (d.error && (d.error.status === 403 || d.error.status === 404)) return null;
+  const done = async (r) => {
+    const v = await ask(`İletişime geçildi · ${r.user.name}`, { text: 'Kişiyle ne konuşuldu? (iade nedeni, sonuç…)', label: 'Not', ok: 'Kaydet' });
+    if (!v) return;
+    if (await act(() => post('/api/app/purchases/refund-contact', { purchase: r.id, note: v.reason }))) (toast('Kaydedildi'), d.reload());
+  };
+  return html`${prompt}<${Card} title="İade edenler" actions=${d.data && d.data.open > 0 && html`<${Badge} s="pending" label=${`${num(d.data.open)} aranmadı`} />`}>
+    <p class="muted">Google Play’de (ya da buradan) iade edilen her paket burada. Kişiyle iletişime geçin, sonra “İletişime geçildi” ile ne konuşulduğunu yazın. Hediye edilmiş elmaslar iadede geri alınamaz; kimde kaldığı satırda yazar.</p>
+    <${Loading} state=${d}>${(x) => html`<${Table} dense empty="Son 90 günde iade yok" columns=${[
+      { key: 'at', label: 'İade', render: (r) => html`${dateTimeTr(r.refundedAt)}<br /><small class="muted">${r.kind === 'chargeback' ? 'Ters ibraz' : 'İade'} · alındı ${dateTimeTr(r.createdAt)}</small>` },
+      { key: 'u', label: 'Kişi', render: (r) => html`${r.user.name}<br /><small class="muted num">${r.user.publicNo ? `ID ${r.user.publicNo}` : '—'}${r.user.phone ? ` · ${r.user.phone}` : ''}</small>` },
+      { key: 'p', label: 'Paket', render: (r) => html`${num(r.coins)} jeton${r.priceTl !== null ? html`<br /><small class="muted">${num(r.priceTl, 2)} TL · ${r.platform}</small>` : ''}` },
+      { key: 'b', label: 'Geri alınan', align: 'right', render: (r) => `${num(r.coinsBack)} jeton` },
+      { key: 'k', label: 'Geri alınamayan elmas', render: (r) => (r.unrecoveredDiamonds > 0 ? html`<strong class="num">${num(r.unrecoveredDiamonds)}</strong>${r.keptBy.map((k) => html`<br /><small class="muted">${k.name}${k.publicNo ? ` · ID ${k.publicNo}` : ''}: ${num(k.diamonds)}</small>`)}` : '—') },
+      { key: 'c', label: 'Takip', render: (r) => (r.contacted ? html`<${Badge} s="approved" label="İletişime geçildi" /><br /><small class="muted">${r.contacted.by ?? '—'} · ${dateTimeTr(r.contacted.at)}</small><br /><small>${r.contacted.note}</small>` : canAct ? html`<${Button} onClick=${() => done(r)}>İletişime geçildi</${Button}>` : html`<${Badge} s="pending" label="Aranmadı" />`) },
+    ]} rows=${x.refunds} />`}</${Loading}>
+  </${Card}>`;
+}
+
 // ---- İadeler ve cüzdan denetimi -------------------------------------------------------------------------
 export function AppRefunds() {
   const { can } = useApp();
@@ -304,7 +331,7 @@ export function AppRefunds() {
     if (p) setUser(p.id);
   };
   const refund = async (p) => {
-    if (!confirm(`${p.user.name} · ${num(p.coins)}${p.bonus ? ` + ${num(p.bonus)}` : ''} jeton${p.priceTl ? ` · ${num(p.priceTl, 2)} TL` : ''}\n\nHarcanmamış jetonlar ve bunlardan gelen, kilidi açılmamış elmaslar geri alınır; ajans komisyonu da düşülür. Para iadesini mağaza yapar. Geri alınamaz.`)) return;
+    if (!confirm(`${p.user.name} · ${num(p.coins)}${p.bonus ? ` + ${num(p.bonus)}` : ''} jeton${p.priceTl ? ` · ${num(p.priceTl, 2)} TL` : ''}\n\nHarcanmamış jetonlar geri alınır, ajans komisyonu düşülür; hediye edilmiş elmaslar kişide kalır. Para iadesini mağaza yapar. Geri alınamaz.`)) return;
     try {
       const r = await post('/api/app/purchases/refund', { purchase: p.id });
       toast(`${num(r.coins)} jeton, ${num(r.diamonds)} elmas geri alındı${r.unrecoveredDiamonds ? ` (${num(r.unrecoveredDiamonds)} elmas çekildiği için alınamadı)` : ''}`);
@@ -314,7 +341,7 @@ export function AppRefunds() {
     }
   };
   const sync = async () => {
-    if (!confirm('Google Play’de son 30 günde iade edilen alımlar okunur. Bulunanların jetonları ve kilitli elmasları hemen geri alınır.')) return;
+    if (!confirm('Google Play’de son 30 günde iade edilen alımlar okunur. Bulunanların harcanmamış jetonları hemen geri alınır ve İade edenler listesine düşer.')) return;
     try {
       const r = await post('/api/app/purchases/voided-sync', {});
       toast(`${num(r.checked)} iade okundu, ${num(r.refunded)} alım geri alındı${r.unknown ? `, ${num(r.unknown)} tanınmadı` : ''}`);
@@ -323,9 +350,10 @@ export function AppRefunds() {
       showError(e);
     }
   };
-  return html`<${Page} title="İadeler ve cüzdan" subtitle="Mağaza alımlarının iadesi (jetonlar ve kilitli elmaslar geri alınır) ve bir hesabın cüzdan dökümü (itirazlar için).">
+  return html`<${Page} title="İadeler ve cüzdan" subtitle="Google Play iadelerinin takibi (kişiyle iletişim), mağaza alımlarının iadesi ve bir hesabın cüzdan dökümü (itirazlar için).">
     <${Tabs} tabs=${[['purchases', 'Mağaza alımları'], ['wallet', 'Cüzdan denetimi']]} value=${tab} onChange=${setTab} />
     ${tab === 'purchases' && html`
+      <${RefundFollowUps} canAct=${can('app.refunds')} />
       <form class="row gap" style="margin:10px 0" onSubmit=${(e) => (e.preventDefault(), setSearch(text.trim()))}>
         <input value=${text} onInput=${(e) => setText(e.target.value)} placeholder="Alım no, mağaza sipariş no ya da kişinin ID’si" title=${ID_HINT} style="min-width:320px" />
         <button class="btn" type="submit">Ara</button>
