@@ -446,6 +446,17 @@ export function pendingCollections(db: Db, acc: Acc, asOf: string, until = '9999
   return acc.sum('pending_collections', rows);
 }
 
+/**
+ * Market yüklemeleri: users' coin purchases through the stores (payment channels of kind 'store': Google Play, App
+ * Store), before refunds, with how many purchases and coins. Jeton Noktası wholesale sales are not in it.
+ */
+export function storeSales(db: Db, acc: Acc, from: string, to: string) {
+  const where = "t.type = 'purchase' AND c.kind = 'store' AND t.booked_on BETWEEN ? AND ?";
+  const total = acc.sum('store_sales', db.all(`SELECT t.currency, t.booked_on AS d, SUM(t.amount_minor) AS total FROM financial_transactions t JOIN payment_channels c ON c.id = t.channel_id WHERE ${where} GROUP BY t.currency, t.booked_on`, from, to));
+  const n = db.get<{ count: number; coins: number }>(`SELECT COUNT(*) AS count, COALESCE(SUM(t.units), 0) AS coins FROM financial_transactions t JOIN payment_channels c ON c.id = t.channel_id WHERE ${where}`, from, to);
+  return { total, count: Number(n?.count ?? 0), coins: Number(n?.coins ?? 0) };
+}
+
 export function summary(db: Db, from: string, to: string, asOf: string) {
   const cur = setting(db, 'reporting_currency');
   const acc = new Acc(db, cur);
@@ -456,6 +467,7 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
   const cat = catalogCosts(db, acc, from, to);
   const exp = expenseTotals(db, acc, from, to);
   const gifts = giftTotals(db, acc, from, to);
+  const store = storeSales(db, acc, from, to);
   const cash = cashPosition(db, acc, asOf);
   const monthEndDay = monthEnd(asOf.slice(0, 7));
   const obl = obligations(db, acc, asOf, monthEndDay);
@@ -479,8 +491,10 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
     catalog: cat,
     expenses: exp,
     gifts,
+    store,
     totals: {
       gross_sales: rev.gross_sales,
+      store_sales: store.total,
       collected: rev.gross_sales + rev.refunds,
       net_revenue: rev.net_collected,
       expense_total: totalExpense,
@@ -515,6 +529,14 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
 export function drill(db: Db, metric: string, from: string, to: string, limit = 500) {
   const lim = Math.min(Math.max(limit, 1), 5000);
   switch (metric) {
+    case 'store_sales':
+      return db.all(
+        `SELECT t.id, t.idempotency_key, t.type, t.occurred_at, t.booked_on, t.user_ref, c.name AS channel, t.product_ref, t.units, t.currency, t.amount_minor, t.tax_minor, t.fee_minor, t.net_minor
+           FROM financial_transactions t JOIN payment_channels c ON c.id = t.channel_id
+          WHERE t.type = 'purchase' AND c.kind = 'store' AND t.booked_on BETWEEN ? AND ? ORDER BY t.occurred_at DESC LIMIT ${lim}`,
+        from,
+        to,
+      );
     case 'gross_sales':
     case 'collected':
     case 'net_revenue':

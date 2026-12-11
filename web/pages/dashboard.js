@@ -2,6 +2,7 @@ import { Badge, Card, DateRange, Kpi, Loading, MiniChart, Modal, Page, Table, da
 
 const KPIS = [
   ['gross_sales', 'Brüt satışlar', 'Kullanıcı satın alımları (iade öncesi)'],
+  ['store_sales', 'Market yüklemeleri', 'Google Play ve App Store’dan jeton alımları (iade öncesi)'],
   ['collected', 'Gerçekleşen tahsilat', 'Brüt − iade/ters ibraz'],
   ['net_revenue', 'Net gelir', 'Tahsilat − vergi − kanal kesintisi'],
   ['expense_paid', 'Gerçekleşen gider (ödenen)', 'Hakediş ödemeleri + uygulamadaki ödemeler + ödenen giderler'],
@@ -43,7 +44,9 @@ export function Dashboard() {
             // Paid in the app more than the panel's rules accrued: the rules don't match what the app pays (see Raporlar).
             : k.startsWith('pending_') && BigInt(v) < 0n ? 'Uygulamada ödenen, panel kurallarının tahakkukundan fazla'
             : null;
-          return html`<${Kpi} label=${label} value=${missing ? '—' : money(v, cur)} sub=${sub} tone=${note ? 'warn' : tone} note=${note} onClick=${() => setDrill({ k, label })} />`;
+          // Market yüklemeleri: how many purchases and coins under the total.
+          const subText = k === 'store_sales' && d.store ? `${num(d.store.count)} yükleme, ${num(d.store.coins)} jeton. ${sub}` : sub;
+          return html`<${Kpi} label=${label} value=${missing ? '—' : money(v, cur)} sub=${subText} tone=${note ? 'warn' : tone} note=${note} onClick=${() => setDrill({ k, label })} />`;
         })}
         ${d.gifts && html`<${GiftKpi} g=${d.gifts} cur=${cur} onClick=${() => setDrill({ k: 'gifts', label: 'Hediyeler' })} />`}
       </div>
