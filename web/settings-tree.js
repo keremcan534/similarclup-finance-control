@@ -84,6 +84,7 @@ export const SECTIONS = [
       crit('Mikrofon izni', { main: 'room_mic_min_level|En düşük oda seviyesi|seviye' }),
     ]),
     part('Patron koltuğu', [crit('Patron koltuğu', { main: 'boss_seat_coins|Tek seferde en az|jeton' }, ['boss_seat_minutes|Oturma süresi|dakika', 'room_boss_min_level|En düşük oda seviyesi|seviye'])]),
+    part('Görüntülü mikrofonlar', [crit('Video düzenleri (kameralı mikrofonlar)', { on: 'room_video_on' })]),
     part('DJ modu', [crit('DJ modu', { main: 'dj_live_per_room|Odada aynı anda|kişi' }, ['dj_live_kbps|Yayın kalitesi|kbps'])]),
     part('Oda süslemesi', [crit('Özel süsleme', { main: 'room_bg_custom_price|Ücret|jeton' }, ['room_bg_custom_days|Süre|gün', 'room_decor_off|Kapalı satışlar'])]),
   ]),
