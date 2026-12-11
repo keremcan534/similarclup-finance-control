@@ -300,7 +300,7 @@ function RefundFollowUps({ canAct }) {
   const done = async (r) => {
     const v = await ask(`İletişime geçildi · ${r.user.name}`, { text: 'Kişiyle ne konuşuldu? (iade nedeni, sonuç…)', label: 'Not', ok: 'Kaydet' });
     if (!v) return;
-    if (await act(() => post('/api/app/purchases/refund-contact', { purchase: r.id, note: v.reason }))) (toast('Kaydedildi'), d.reload());
+    if (await act(() => post('/api/app/purchases/refund-contact', { purchase: r.id, note: v.reason }))) (toast('Kaydedildi'), d.reload(), window.dispatchEvent(new Event('fc-refunds')));
   };
   return html`${prompt}<${Card} title="İade edenler" actions=${d.data && d.data.open > 0 && html`<${Badge} s="pending" label=${`${num(d.data.open)} aranmadı`} />`}>
     <p class="muted">Google Play’de (ya da buradan) iade edilen her paket burada. Kişiyle iletişime geçin, sonra “İletişime geçildi” ile ne konuşulduğunu yazın. Hediye edilmiş elmaslar iadede geri alınamaz; kimde kaldığı satırda yazar.</p>

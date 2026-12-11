@@ -266,12 +266,31 @@ function Shell({ ctx, onLogout }) {
       const c = {};
       if (ctx.can('alerts.view')) c.alerts = (await get('/api/alerts?status=open').catch(() => ({ rows: [] }))).rows.length;
       if (ctx.can('rules.view')) c.approvals = (await get('/api/approvals?status=pending').catch(() => ({ rows: [] }))).rows.length;
+      // A new store refund (the app's İade edenler, read every minute): a red notice on top of every page until this
+      // person presses Gördüm; the next refund brings it back (owners, 11 Dec 2026: "iade varsa bildirim gelsin gördüm
+      // deyince kapansın"). Refunds someone already called don't show. An older app server has no list: no notice.
+      // Every manager gets it (owners: "tüm yöneticilere bilgi gitsin"), each closing their own.
+      if (ctx.can('app.refunds') || ctx.can('app.reports') || ctx.can('dashboard.view')) {
+        const r = await get('/api/app/purchases/refunds').catch(() => null);
+        const seen = refundSeen(ctx.user.id);
+        c.refunds = r ? r.refunds.filter((x) => !x.contacted && new Date(x.refundedAt).getTime() > seen) : [];
+      }
       setCounts(c);
     };
     load();
     const t = setInterval(load, 60_000);
-    return () => clearInterval(t);
+    // Marking one called (app-finance.js RefundFollowUps) takes it off the strip at once.
+    window.addEventListener('fc-refunds', load);
+    return () => (clearInterval(t), window.removeEventListener('fc-refunds', load));
   }, [route]);
+  const fresh = counts.refunds ?? [];
+  const sawRefunds = () => {
+    const last = Math.max(...fresh.map((x) => new Date(x.refundedAt).getTime()));
+    try {
+      localStorage.setItem(`fc-refund-seen:${ctx.user.id}`, String(last));
+    } catch {}
+    setCounts((c) => ({ ...c, refunds: [] }));
+  };
   const demo = ctx.meta.settings?.demo_data === '1';
   const body = hub
     ? html`<${Hub} key=${route} topic=${hub} />`
@@ -292,11 +311,26 @@ function Shell({ ctx, onLogout }) {
         <div class="row gap who"><span class="muted">${ctx.user.name} · ${ctx.user.role_name}</span>${!ctx.meta.no_login && html`<${Button} kind="ghost" onClick=${onLogout}>Çıkış</${Button}>`}</div>
       </div>
       ${ctx.meta.no_login && html`<div class="demo-banner">GİRİŞ KAPALI (yerel mod): Panel bu bilgisayardan şifresiz, süper yönetici olarak açılıyor. Açmak için .env içindeki FC_NO_LOGIN satırını silin.</div>`}
+      ${fresh.length > 0 && html`<div class="refund-strip" role="alert">
+        <strong>İADE</strong>
+        <span>${fresh.length === 1 ? 'Yeni bir paket iade edildi' : `${fresh.length} yeni paket iadesi`}. Son: ${fresh[0].user.name}${fresh[0].user.publicNo ? ` (ID ${fresh[0].user.publicNo})` : ''}${fresh[0].priceTl !== null ? `, ${fresh[0].priceTl.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL` : ''}.</span>
+        ${ctx.can('app.refunds') && html`<a class="refund-strip-go" href="#/app-refunds">İade edenleri aç</a>`}
+        <button class="refund-strip-ok" onClick=${sawRefunds}>Gördüm</button>
+      </div>`}
       ${demo && html`<div class="demo-banner">DEMO VERİSİ: Bu veritabanındaki işlemler örnek amaçlıdır; gerçek Similar Club verisi değildir.</div>`}
       ${near.length > 1 && html`<nav class="near" aria-label=${place.group.title}>${near.map((x) => html`<a key=${x.route} href=${`#/${x.route}`} class=${x.route === route ? 'on' : ''}>${x.name}</a>`)}</nav>`}
       <${Place.Provider} value=${place ? { title: place.item.name, about: place.item.about } : null}>${body}</${Place.Provider}>
     </div>
   </div>`;
+}
+
+/** When this panel user last pressed Gördüm on the refund notice (ms), kept in this browser. */
+function refundSeen(user) {
+  try {
+    return Number(localStorage.getItem(`fc-refund-seen:${user}`)) || 0;
+  } catch {
+    return 0;
+  }
 }
 
 function Root() {

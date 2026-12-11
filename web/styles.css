@@ -91,6 +91,15 @@ button.nav-g.here { cursor: default; }
 .page { padding: 18px 20px 40px; max-width: 1400px; }
 .page-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
 .demo-banner { background: var(--warn-bg); color: var(--warn); padding: 6px 20px; font-size: 13px; border-bottom: 1px solid var(--border); }
+/* A new store refund (app.js): a red notice on top of every page until this person presses Gördüm. */
+.refund-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #c81e1e; color: #fff; padding: 10px 20px; font-size: 14px; }
+.refund-strip strong { background: #fff; color: #c81e1e; border-radius: 4px; padding: 2px 8px; font-weight: 800; }
+.refund-strip span { flex: 1 1 260px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .refund-strip { padding: 10px 16px; } .refund-strip span { flex-basis: calc(100% - 70px); } }
+.refund-strip-go { color: #fff; font-weight: 700; text-decoration: underline; }
+.refund-strip-ok { background: #fff; color: #c81e1e; border: 0; border-radius: 6px; padding: 6px 14px; font-weight: 800; cursor: pointer; min-height: 32px; }
+.refund-strip-ok:hover { background: #fde8e8; }
+.refund-strip a:focus-visible, .refund-strip-ok:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 /* cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); margin-bottom: 14px; min-width: 0; }

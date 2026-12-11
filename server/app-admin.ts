@@ -202,7 +202,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['GET', '/api/admin/purchases', 'app.refunds'],
   ['POST', '/api/admin/purchases/refund', 'app.refunds'],
   ['POST', '/api/admin/purchases/voided-sync', 'app.refunds'],
-  ['GET', '/api/admin/purchases/refunds', 'app.refunds'],
+  // The refund notice on top of every page (app.js) reaches every manager, not only those who make refunds (owners, 11 Dec 2026).
+  ['GET', '/api/admin/purchases/refunds', ['app.refunds', 'app.reports', 'dashboard.view']],
   ['POST', '/api/admin/purchases/refund-contact', 'app.refunds'],
   ['GET', '/api/admin/wallet/audit', 'app.refunds'],
   // Canlı ayarlar
