@@ -23,6 +23,23 @@ export function decideBody(id, choice, note) {
   return body;
 }
 
+const PHOTO = 'border-radius:8px;object-fit:cover;vertical-align:middle;margin-right:6px';
+/**
+ * The photo the face was checked against. Someone who changed their profile photo since has lost that file (the app
+ * deletes an old photo): their photo now shows, marked, so staff still see who it is (owners, 11 Dec 2026). A badge only
+ * goes to the photo that was checked, never to the new one.
+ */
+function CheckPhoto({ c }) {
+  const [broken, setBroken] = useState(false);
+  const changed = c.photoChanged || (broken && c.currentAvatarUrl && c.currentAvatarUrl !== c.avatarUrl);
+  const src = changed ? c.currentAvatarUrl : c.avatarUrl;
+  if (!src || (broken && !changed)) return html`<span class="muted" style="display:inline-block;width:40px;margin-right:6px;font-size:11px">foto yok</span>`;
+  return html`<span style="display:inline-flex;flex-direction:column;align-items:center;margin-right:6px;vertical-align:middle" title=${changed ? 'Doğrulamadan sonra profil fotoğrafını değiştirdi; doğrulanan fotoğraf silindi. Gördüğünüz şimdiki fotoğrafı.' : 'Doğrulanan profil fotoğrafı'}>
+    <img src=${src} alt="" width="40" height="40" style=${PHOTO} onError=${() => setBroken(true)} />
+    ${changed && html`<small class="badge warn" style="margin-top:2px;font-size:10px">yeni foto</small>`}
+  </span>`;
+}
+
 export function AppVerify() {
   const { can, meta } = useApp();
   const [status, setStatus] = useState('review');
@@ -74,7 +91,7 @@ export function AppVerify() {
             empty="İncelenecek doğrulama yok"
             dense
             columns=${[
-              { key: 'user', label: 'Kişi', render: (c) => html`${c.avatarUrl ? html`<img src=${c.avatarUrl} alt="" width="40" height="40" style="border-radius:8px;object-fit:cover;vertical-align:middle;margin-right:6px" />` : ''}${c.user?.name ?? '—'} <small class="muted">${c.user?.publicNo ? `ID ${c.user.publicNo}` : ''} ${c.user?.gender ?? ''}</small>` },
+              { key: 'user', label: 'Kişi', render: (c) => html`<${CheckPhoto} c=${c} />${c.user?.name ?? '—'} <small class="muted">${c.user?.publicNo ? `ID ${c.user.publicNo}` : ''} ${c.user?.gender ?? ''}</small>` },
               { key: 'kind', label: 'Tür', render: (c) => KIND[c.kind] ?? c.kind },
               { key: 'label', label: 'Durum', render: (c) => html`${c.label}${c.womanVerified ? html` ${pill(['Kadın doğrulandı', 'ok'])}` : ''}${c.staffOnly ? html` ${pill(['Ekip kararı gerekli', 'warn'])}` : ''}` },
               { key: 'reasons', label: 'Neden', render: (c) => html`${(c.reasonLabels ?? []).join(', ') || '—'}${c.genderEstimate && ESTIMATE[c.genderEstimate] ? html`<br />${pill(ESTIMATE[c.genderEstimate])}` : ''}${c.duplicateOf ? html`<br /><small>Aynı yüz: ${/^\d+$/.test(c.duplicateOf) ? `ID ${c.duplicateOf}` : c.duplicateOf}</small>` : ''}` },
