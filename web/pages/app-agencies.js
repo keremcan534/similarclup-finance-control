@@ -1044,10 +1044,12 @@ const referralText = (v) =>
     ? 'Referans komisyonu kapalı'
     : `İlk ${v.free_weeks} hafta komisyonsuz, sonraki ${v.weeks} hafta referans ajansın haftalık komisyonunun %${Math.round(v.pct * 10000) / 100}'i (referans ajanstan kesilmez); sonra yok`;
 
-/** Ödeme kuralları in words (the app's agency.mjs payouts/request and payouts/bank). bank_sale absent: on. */
+/** Ödeme kuralları in words (the app's agency.mjs payouts/request, payouts/bank, payouts/self). bank_sale, self_transfer absent: on. */
 const payoutText = (v) =>
   `Ödeme talebi en az ${num(v?.min_diamonds ?? 0)} elmas (${(v?.currencies ?? []).join(', ') || '—'}), ${v?.two_person ? 'iki kişili onay' : 'tek kişi onaylar ve öder'}; ` +
-  (v?.bank_sale === false ? "Jeton Noktası'na aktarım kapalı" : "ajans sahibi hak edişi Jeton Noktası'na aktarabilir");
+  (v?.bank_sale === false ? "Jeton Noktası'na aktarım kapalı" : "ajans sahibi hak edişi Jeton Noktası'na aktarabilir") +
+  '; ' +
+  (v?.self_transfer === false ? 'hesaba aktarım kapalı' : 'ajans sahibi hak edişi kendi elmas hesabına aktarabilir');
 
 const FEE_PAYER = { to_agency: 'yeni ajans', streamer: 'yayıncı', none: 'kimse (ücret yok)' };
 const FEE_ACCOUNT = { from_agency: 'yayıncının eski ajansına', platform: 'platforma' };
@@ -1140,18 +1142,19 @@ function PayoutEditor({ value, onClose, onSaved }) {
   const [tryOn, setTryOn] = useState((value?.currencies ?? ['USD', 'TRY']).includes('TRY'));
   const [two, setTwo] = useState(value?.two_person !== false);
   const [bank, setBank] = useState(value?.bank_sale !== false);
+  const [self, setSelf] = useState(value?.self_transfer !== false);
   const [reason, setReason] = useState('');
   const save = async () => {
     const m = Number(min);
     if (!Number.isInteger(m) || m < 0) return showError(new Error('Alt limiti tam sayı olarak yazın'));
     if (!usdOn && !tryOn) return showError(new Error('En az bir para birimi seçin'));
     if (reason.trim().length < 3) return showError(new Error('Gerekçe yazın'));
-    const v = { min_diamonds: m, currencies: [usdOn && 'USD', tryOn && 'TRY'].filter(Boolean), two_person: two, bank_sale: bank };
+    const v = { min_diamonds: m, currencies: [usdOn && 'USD', tryOn && 'TRY'].filter(Boolean), two_person: two, bank_sale: bank, self_transfer: self };
     if (!confirm(`${payoutText(v)}. Kaydedilsin mi?`)) return;
     if (await act(() => post('/api/app/agency/settings', { key: 'payout_policy', value: v, reason: reason.trim() }))) onSaved();
   };
   return html`<${Modal} title="Ödeme kuralları" onClose=${onClose}>
-    <p class="muted">Ajansın kapanmış dönem kazancı iki yoldan ödenir: merkeze ödeme talebi (merkez onaylar, bankadan gönderir) ya da ajans sahibinin uygulamadan bir Jeton Noktası'na aktarması (elmaslar hemen Jeton Noktası'na geçer, TL'yi Jeton Noktası ajansa öder).</p>
+    <p class="muted">Ajansın kapanmış dönem kazancı üç yoldan ödenir: merkeze ödeme talebi (merkez onaylar, bankadan gönderir), ajans sahibinin uygulamadan bir Jeton Noktası'na aktarması (elmaslar hemen Jeton Noktası'na geçer, TL'yi Jeton Noktası ajansa öder) ya da ajans sahibinin kendi elmas hesabına aktarması (sonra kendi elmaslarıyla birlikte tek para çekme talebiyle çeker ya da jetona çevirir).</p>
     <label class="field"><span>Ödeme talebi alt limiti (elmas)</span><input inputmode="numeric" value=${min} onInput=${(e) => setMin(e.target.value)} /></label>
     <div class="row gap" style="margin-top:8px">
       <label class="row gap"><input type="checkbox" checked=${usdOn} onChange=${(e) => setUsdOn(e.target.checked)} /> USD</label>
@@ -1159,6 +1162,8 @@ function PayoutEditor({ value, onClose, onSaved }) {
     </div>
     <label class="row gap" style="margin-top:8px"><input type="checkbox" checked=${two} onChange=${(e) => setTwo(e.target.checked)} /> İki kişili onay (onaylayan kişi ödendi işaretleyemez)</label>
     <label class="row gap" style="margin-top:8px"><input type="checkbox" checked=${bank} onChange=${(e) => setBank(e.target.checked)} /> Ajans sahibi hak edişi Jeton Noktası'na aktarabilir</label>
+    <label class="row gap" style="margin-top:8px"><input type="checkbox" checked=${self} onChange=${(e) => setSelf(e.target.checked)} /> Ajans sahibi hak edişi kendi elmas hesabına aktarabilir</label>
+    <p class="muted" style="margin-top:4px">Hesaba aktarımda alt sınır yoktur; para, sahibin para çekme talebiyle ve onun kurallarıyla çıkar.</p>
     <p class="muted" style="margin-top:4px">Jeton Noktası'na aktarımda alt sınır yayıncının bozdurmasıyla aynıdır; ödeme talebinin alt limiti uygulanmaz.</p>
     <label class="field" style="margin-top:10px"><span>Gerekçe (3–300) *</span><input value=${reason} maxlength="300" onInput=${(e) => setReason(e.target.value)} /></label>
     <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" onClick=${save}>Kaydet</${Button}></div>
