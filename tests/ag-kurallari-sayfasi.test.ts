@@ -17,7 +17,7 @@ const LEVELS = {
     { key: 'l1', name: 'Gümüş', rate: 0.55, from: 1_500_000, shown: true },
   ],
 };
-const VALUES = { weekly_levels: LEVELS, referral_policy: { pct: 0.05, free_weeks: 1, weeks: 4 }, bd_policy: { rate: 0, basis: 'pool' }, assistant_policy: { max: 1 }, parent_sees_subs: true, pool_cap: 0.4, transfer_policy: { decision_days: 7, require_center: false, free_below_diamonds: 50000, fee_rate: 0.1, fee_payer: 'to_agency', fee_account: 'from_agency', agency_fee_rate: 0.1, owner_choice: true } };
+const VALUES = { weekly_levels: LEVELS, referral_policy: { pct: 0.05, free_weeks: 1, weeks: 4 }, bd_policy: { rate: 0, basis: 'pool' }, assistant_policy: { max: 1 }, parent_sees_subs: true, pool_cap: 0.4, transfer_policy: { enabled: true, decision_days: 7, require_center: false, free_below_diamonds: 50000, fee_rate: 0.1, fee_payer: 'to_agency', fee_account: 'from_agency', agency_fee_rate: 0.1, owner_choice: true } };
 globalThis.fetch = (async (path: any) => {
   const p = String(path);
   const body = p.startsWith('/api/app/agency/settings')
@@ -38,9 +38,10 @@ test('Ağ kuralları: kendi sekmesi; her kural sözle, uzun değer sayfayı taş
   const rules = await page.find('kural tablosu', (x) => x.type === 'table' && textOf(x).includes('Haftalık ajans seviyeleri'));
   const t = textOf(rules);
   assert.ok(t.includes('50.000 elmasın altındaysa ücretsiz, üstündeyse %10 ücret; ücreti yeni ajans öder, yayıncının eski ajansına gider'), 'transfer kuralı sözle');
-  for (const s of ['Başlangıç %50 (0+ elmas) · Gümüş %55 (1.500.000+ elmas)', 'en az 20 aktif yayıncı', 'ilk 4 hafta Başlangıç', 'İlk 1 hafta komisyonsuz, sonraki 4 hafta', 'BD komisyon almaz', 'Ajans başına en fazla 1 asistan', 'Evet']) assert.ok(t.includes(s), s);
+  for (const s of ['Başlangıç %50 (0+ elmas) · Gümüş %55 (1.500.000+ elmas)', 'en az 20 aktif yayıncı', 'ilk 4 hafta Başlangıç', 'İlk 1 hafta komisyonsuz, sonraki 4 hafta', 'BD komisyon almaz', 'Ajans başına en fazla 1 asistan']) assert.ok(t.includes(s), s);
   assert.ok(!t.includes('"levels"'), 'seviyeler ham değer olarak yazılmaz');
   assert.ok(!t.includes('Toplam ajans komisyon sınırı'), 'emekli kural görünmez');
+  assert.ok(!t.includes('Kaldırılan kural'), 'üst ajansın görme kuralı yok');
   // Every value sits in a wrapping cell.
   const values = page.all().filter((x) => x.type === 'small' && x.props.class === 'rule-value');
   assert.ok(values.length >= 6);

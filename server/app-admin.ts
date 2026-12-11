@@ -329,13 +329,13 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/intro-screens/toggle', 'app.notices'],
   ['POST', '/api/admin/intro-screens/remove', 'app.notices'],
   ['GET', '/api/admin/intro-screens/stats', 'app.notices'],
-  // Bağlar (the app's bond-admin.mjs): the other bonds by the 12-digit ID, their numbers, a points correction and ending
+  // Bağlar (the app's bond-admin.mjs): the other bonds by the 8-digit ID, their numbers, a points correction and ending
   // one, each with its reason (the app audits them too).
   ['GET', '/api/admin/bonds', 'app.users'],
   ['GET', '/api/admin/bonds/stats', 'app.users'],
   ['POST', '/api/admin/bonds/score', 'app.users'],
   ['POST', '/api/admin/bonds/end', 'app.users'],
-  // İlişki (the app's relationships.mjs): the relationships by the 12-digit ID and the numbers; people's data, so the
+  // İlişki (the app's relationships.mjs): the relationships by the 8-digit ID and the numbers; people's data, so the
   // staff who look into accounts.
   ['GET', '/api/admin/relationships', 'app.users'],
   ['GET', '/api/admin/relationships/stats', 'app.users'],
@@ -366,8 +366,11 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   ['POST', '/api/admin/events/categories', 'app.events'],
   ['POST', '/api/admin/events/categories/remove', 'app.events'],
   ['GET', '/api/admin/events/report', 'app.events'],
-  // Ajans merkezi: the tree and list, applications, status, rate, tier, parent, a streamer's agency, transfers and
-  // transition commission, performance runs, reports, the simulator, the centre's audit log
+  // Ayrılma talepleri (owners, 10 Dec 2026): seeing, and stepping in (lower the fee, free, close) as a critical permission
+  ['GET', '/api/admin/agency/leaves', ['app.agency_leaves', 'app.agency_leaves_manage']],
+  ['POST', '/api/admin/agency/leaves/act', 'app.agency_leaves_manage'],
+  // Ajans merkezi: the tree and list, applications, status, rate, tier, parent, a streamer's agency, transfers,
+  // performance runs, reports, the simulator, the centre's audit log
   ['GET', '/api/admin/agency/tree', 'app.agencies'],
   ['GET', '/api/admin/agency/overview', 'app.agencies'],
   // The list also serves Ajans personeli's agency search (BD, operations score, violations).
@@ -400,7 +403,6 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // The centre's own moves (Yayıncıyı bu ajansa transfer et, Yayıncıyı geri al): Transferler › Merkezin taşıdığı yayıncılar.
   ['GET', '/api/admin/agency/moves', 'app.agencies'],
   ['POST', '/api/admin/agency/transfers/decide', 'app.agencies'],
-  ['POST', '/api/admin/agency/transition', 'app.agencies'],
   ['GET', '/api/admin/agency/audit', 'app.agencies'],
   ['POST', '/api/admin/agency/simulate', 'app.agencies'],
   // Ajans seviyeleri (the app's agency-levels.mjs): every agency's week; closing the last week now.

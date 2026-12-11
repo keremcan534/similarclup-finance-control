@@ -77,7 +77,7 @@ export const PAGES = [
   ['app-intro', 'Açılış Ekranı', 'app.notices', AppIntro, 'açılış ekranı splash tam ekran afiş poster etkinlik tanıtım geri sayım atla çok yakında'],
   ['app-notices', 'Duyurular', 'app.notices', AppNotices, 'duyuru banner bildirim ekip mesaj'],
   ['app-events', 'Etkinlikler', 'app.events', AppEvents, 'etkinlik başvuru onay ret'],
-  ['app-agencies', 'Ajans merkezi', 'app.agencies', AppAgencies, 'ajans başvuru oran kademe transfer yayıncı bağla üst ajans'],
+  ['app-agencies', 'Ajans merkezi', ['app.agencies', 'app.agency_leaves', 'app.agency_leaves_manage'], AppAgencies, 'ajans başvuru oran kademe transfer yayıncı bağla referans getiren ajans'],
   ['app-agency-levels', 'Ajans seviyeleri', 'app.agencies', AppAgencyLevels, 'ajans seviye barem gönül bağı başlangıç bronz gümüş altın platin elmas haftalık komisyon oran aktif yayıncı'],
   ['app-assistant-disputes', 'Asistan itirazları', 'app.agencies', AppAssistantDisputes, 'asistan çıkar itiraz onay ret karar ajans sahibi'],
   ['app-agency-staff', 'Ajans personeli', 'app.agency_staff', AppAgencyStaff, 'personel rol bd operasyon puan ihlal itiraz arka plan'],

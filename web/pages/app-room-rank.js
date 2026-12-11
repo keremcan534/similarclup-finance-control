@@ -1,6 +1,6 @@
 // Oda sıralaması (the owners' "Dinamik Oda Sıralama Sistemi", 29 Nov 2026): the app's Odalar › Popüler order. The app
 // counts every open room every minute (cix server/api/room-rank.mjs): this page shows each room's score and its six
-// parts, recounts now, and pins a room (by its owner's 12-digit ID) to a place at the top of the list, for good or until
+// parts, recounts now, and pins a room (by its owner's 8-digit ID) to a place at the top of the list, for good or until
 // a time. The numbers behind the score are Odalar ve oyunlar › Sıralama kuralları (a card per criterion); this page sums
 // them up on top ("Puan nasıl hesaplanır"). Oda açma izni (5 Dec 2026): a person, by ID, may open a room without the
 // Cömertlik level (the app's rooms.mjs mayOpenRoom), e.g. the management's support room.
@@ -170,7 +170,7 @@ function PinForm({ initial, onClose, onDone }) {
     }
   };
   return html`<${Modal} title="Oda sabitle" onClose=${onClose}>
-    <label class="field"><span>Oda sahibinin ID'si</span><input value=${f.owner} onInput=${set('owner')} placeholder="1005 7925 9012" title=${ID_HINT} /></label>
+    <label class="field"><span>Oda sahibinin ID'si</span><input value=${f.owner} onInput=${set('owner')} placeholder="1010 0042" title=${ID_HINT} /></label>
     <label class="field"><span>Sıra (1 en üst)</span><input type="number" min="1" max="100" value=${f.position} onInput=${set('position')} /></label>
     <label class="field"><span>Bitiş (boş: süresiz)</span><input type="datetime-local" value=${f.until} onInput=${set('until')} /></label>
     <label class="field"><span>Not (isteğe bağlı)</span><input value=${f.note} maxLength="200" onInput=${set('note')} placeholder="Ör. hafta sonu kampanyası" /></label>
@@ -195,7 +195,7 @@ function AllowForm({ onClose, onDone }) {
   };
   return html`<${Modal} title="Oda açma izni ver" onClose=${onClose}>
     <form onSubmit=${save}>
-      <label class="field"><span>Kişinin ID'si</span><input id="f_user" value=${f.user} onInput=${set('user')} placeholder="1005 7925 9012" title=${ID_HINT} /></label>
+      <label class="field"><span>Kişinin ID'si</span><input id="f_user" value=${f.user} onInput=${set('user')} placeholder="1010 0042" title=${ID_HINT} /></label>
       <label class="field"><span>Not (isteğe bağlı)</span><input id="f_note" value=${f.note} maxLength="200" onInput=${set('note')} placeholder="Ör. destek odası" /></label>
       <div class="row gap end"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" type="submit" disabled=${busy || !String(f.user).trim()}>${busy ? 'Kaydediliyor…' : 'İzin ver'}</${Button}></div>
     </form>

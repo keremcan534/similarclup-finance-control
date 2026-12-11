@@ -26,7 +26,7 @@ const SUMMARY = {
   from: '2026-12-01',
   to: '2026-12-04',
   banks: [
-    { id: 'b1', name: 'Merkez Bayi', publicNo: '104829301457', active: true, coins: 120_000, diamonds: 3000, ...sums({ sold: { count: 3, coins: 9000 }, loads: { count: 2, coins: 5000, tl: 250.5 }, loadsBack: { count: 1, coins: 1000, tl: 50.1 }, diamondBuys: { count: 1, diamonds: 3000, tl: 29.88 }, wholesale: { count: 1, coins: 100_000, tl: 2000 } }) },
+    { id: 'b1', name: 'Merkez Bayi', publicNo: '10482930', active: true, coins: 120_000, diamonds: 3000, ...sums({ sold: { count: 3, coins: 9000 }, loads: { count: 2, coins: 5000, tl: 250.5 }, loadsBack: { count: 1, coins: 1000, tl: 50.1 }, diamondBuys: { count: 1, diamonds: 3000, tl: 29.88 }, wholesale: { count: 1, coins: 100_000, tl: 2000 } }) },
     { id: 'b2', name: 'Eski Bayi', publicNo: null, active: false, coins: 50, diamonds: 0, ...sums({ sold: { count: 1, coins: 1000 } }) },
   ],
   total: { coins: 120_000, diamonds: 3000, ...sums({ sold: { count: 4, coins: 10_000 }, loads: { count: 2, coins: 5000, tl: 250.5 }, loadsBack: { count: 1, coins: 1000, tl: 50.1 }, diamondBuys: { count: 1, diamonds: 3000, tl: 29.88 }, wholesale: { count: 1, coins: 100_000, tl: 2000 } }) },

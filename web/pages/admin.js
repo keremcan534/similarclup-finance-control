@@ -71,18 +71,19 @@ export function Users() {
   return html`<${Page} title="Kullanıcılar ve roller" actions=${html`<${Button} kind="primary" onClick=${() => setEdit({})}>Kullanıcı ekle</${Button}><${Button} onClick=${() => setRole({})}>Rol ekle</${Button}>`}>
     <${Loading} state=${s}>${(d) => html`
       <${Card} title="Kullanıcılar">
-        <${Table} onRow=${(u) => setEdit(u)} columns=${[{ key: 'name', label: 'Ad' }, { key: 'email', label: 'E-posta' }, { key: 'role', label: 'Rol' }, { key: 'agency_id', label: 'Ajans' }, { key: 'mfa', label: '2FA', render: (u) => (u.mfa ? 'Açık' : '—') }, { key: 'active', label: 'Durum', render: (u) => html`<${Badge} s=${u.active ? 'active' : 'passive'} />` }]} rows=${d.rows} />
+        <${Table} onRow=${(u) => u.can_edit && setEdit(u)} columns=${[{ key: 'name', label: 'Ad' }, { key: 'email', label: 'E-posta' }, { key: 'role', label: 'Rol', render: (u) => (u.can_edit ? u.role : html`${u.role} <${Badge} s="passive" label="Kilitli" />`) }, { key: 'agency_id', label: 'Ajans' }, { key: 'mfa', label: '2FA', render: (u) => (u.mfa ? 'Açık' : '—') }, { key: 'active', label: 'Durum', render: (u) => html`<${Badge} s=${u.active ? 'active' : 'passive'} />` }]} rows=${d.rows} />
       </${Card}>
       <${Card} title="Roller">
-        <${Table} onRow=${(r) => r.key !== 'super_admin' && setRole(r)} columns=${[{ key: 'name', label: 'Rol' }, { key: 'scope', label: 'Kapsam', render: (r) => (r.scope === 'agency' ? 'Kendi ajansı' : 'Platform') }, { key: 'permissions', label: 'Yetkiler', render: (r) => html`<span style="white-space:normal">${r.permissions.length} yetki</span>` }, { key: 'system', label: '', render: (r) => (r.system ? html`<${Badge} s="info" label="Sistem" />` : '') }]} rows=${d.roles} />
+        <${Table} onRow=${(r) => r.can_edit && setRole(r)} columns=${[{ key: 'name', label: 'Rol' }, { key: 'scope', label: 'Kapsam', render: (r) => (r.scope === 'agency' ? 'Kendi ajansı' : 'Platform') }, { key: 'permissions', label: 'Yetkiler', render: (r) => html`<span style="white-space:normal">${r.permissions.length} yetki</span>` }, { key: 'system', label: '', render: (r) => html`${r.system ? html`<${Badge} s="info" label="Sistem" />` : ''} ${!r.can_edit && html`<${Badge} s="passive" label="Kilitli" />`}` }]} rows=${d.roles} />
+        <p class="muted">Senden alt seviyedeki rolleri (yetkileri seninkilerin içinde, en az biri eksik) atayabilir ve düzenleyebilirsin; kendi rolün, senin seviyendeki ve senden üst roller kilitli.</p>
       </${Card}>
       ${edit && html`<${Modal} title=${edit.id ? 'Kullanıcıyı düzenle' : 'Yeni kullanıcı'} onClose=${() => setEdit(null)}>
         <${Form}
           fields=${[
             ...(edit.id ? [] : [{ name: 'email', label: 'E-posta', required: true }]),
             { name: 'name', label: 'Ad', required: true },
-            { name: 'role_id', label: 'Rol', type: 'select', required: true, options: d.roles.map((r) => [String(r.id), r.name]) },
-            { name: 'agency_id', label: 'Ajans (ajans kapsamlı rol için)', type: 'select', options: (agencies.data?.rows ?? []).map((a) => [String(a.id), a.name]) },
+            { name: 'role_id', label: 'Rol', type: 'select', required: true, options: d.roles.filter((r) => r.can_assign).map((r) => [String(r.id), r.name]) },
+            ...(user.scope === 'agency' ? [] : [{ name: 'agency_id', label: 'Ajans (ajans kapsamlı rol için)', type: 'select', options: (agencies.data?.rows ?? []).map((a) => [String(a.id), a.name]) }]),
             { name: 'password', label: edit.id ? 'Yeni parola (boş = değişmez; açık oturumları kapanır)' : 'Geçici parola (en az 10 karakter)', type: 'password', required: !edit.id },
             { name: 'app_accounts', label: 'Kendi uygulama hesapları', wide: true, hint: 'Kişinin uygulamadaki kendi hesaplarının ID’leri, virgülle. Uygulamaya bildirilir: kendi talebine karar vermesin diye.' },
             ...(edit.id
@@ -109,13 +110,15 @@ export function Users() {
           }}
         />
       </${Modal}>`}
-      ${role && html`<${RoleEditor} role=${role} perms=${meta.permissions} onClose=${() => setRole(null)} onSaved=${() => (setRole(null), s.reload())} />`}
+      ${role && html`<${RoleEditor} role=${role} perms=${meta.permissions} me=${user} onClose=${() => setRole(null)} onSaved=${() => (setRole(null), s.reload())} />`}
     `}</${Loading}>
   </${Page}>`;
 }
 
-function RoleEditor({ role, perms, onClose, onSaved }) {
-  const [v, setV] = useState({ key: role.key ?? '', name: role.name ?? '', scope: role.scope ?? 'platform', permissions: new Set(role.permissions ?? []) });
+function RoleEditor({ role, perms, me, onClose, onSaved }) {
+  // Only the powers this person holds can be given or taken (server/routes.ts withinMe); the rest show locked.
+  const locked = me.role === 'super_admin' ? new Set() : new Set(Object.keys(perms).filter((k) => !me.permissions.includes(k)));
+  const [v, setV] = useState({ key: role.key ?? '', name: role.name ?? '', scope: role.scope ?? (me.scope === 'agency' ? 'agency' : 'platform'), permissions: new Set(role.permissions ?? []) });
   const set = (keys, on) => {
     const p = new Set(v.permissions);
     for (const k of keys) on ? p.add(k) : p.delete(k);
@@ -125,9 +128,11 @@ function RoleEditor({ role, perms, onClose, onSaved }) {
     <div class="form"><div class="grid2">
       ${!role.id && html`<label class="field"><span>Anahtar</span><input value=${v.key} onInput=${(e) => setV({ ...v, key: e.target.value })} /></label>`}
       <label class="field"><span>Ad</span><input value=${v.name} onInput=${(e) => setV({ ...v, name: e.target.value })} /></label>
-      ${!role.id && html`<label class="field"><span>Kapsam</span><select value=${v.scope} onChange=${(e) => setV({ ...v, scope: e.target.value })}><option value="platform">Platform</option><option value="agency">Yalnız kendi ajansı</option></select></label>`}
+      ${!role.id && html`<label class="field"><span>Kapsam</span><select value=${v.scope} onChange=${(e) => setV({ ...v, scope: e.target.value })}>${me.scope !== 'agency' && html`<option value="platform">Platform</option>`}<option value="agency">Yalnız kendi ajansı</option></select></label>`}
     </div></div>
-    <${PermPicker} perms=${perms} chosen=${v.permissions} onSet=${set} />
+    ${locked.size > 0 && html`<p class="muted">Sende olmayan ${locked.size} yetki kilitli: bu role ekleyemez, çıkaramazsın.</p>`}
+    ${me.role !== 'super_admin' && v.scope !== 'agency' && me.permissions.every((k) => v.permissions.has(k)) && html`<p class="note bad">Rol senden alt seviyede olmalı: senin bütün yetkilerini alamaz, en az birini kaldır.</p>`}
+    <${PermPicker} perms=${perms} chosen=${v.permissions} onSet=${set} locked=${locked} />
     <div class="row end gap"><${Button} onClick=${onClose}>Vazgeç</${Button}><${Button} kind="primary" onClick=${async () => {
       const body = { ...v, permissions: [...v.permissions] };
       (await act(() => (role.id ? put(`/api/roles/${role.id}`, body) : post('/api/roles', body)), 'Rol kaydedildi')) && onSaved();
@@ -136,7 +141,7 @@ function RoleEditor({ role, perms, onClose, onSaved }) {
 }
 
 /** The permissions as the menu groups them (web/perm-groups.js): a search, then main categories with their subcategories. */
-export function PermPicker({ perms, chosen, onSet }) {
+export function PermPicker({ perms, chosen, onSet, locked = new Set() }) {
   const [q, setQ] = useState('');
   const [onlyOn, setOnlyOn] = useState(false);
   const placed = new Set(PERM_TREE.flatMap((m) => m.subs.flatMap((s) => s.keys)));
@@ -149,6 +154,7 @@ export function PermPicker({ perms, chosen, onSet }) {
     .filter((m) => m.subs.length);
   const total = Object.keys(perms).length;
   const allOf = (m) => m.subs.flatMap((s) => s.keys);
+  const free = (keys) => keys.filter((k) => !locked.has(k));
   return html`<div class="perm-picker">
     <div class="row gap perm-top">
       <input type="search" class="list-search" style="margin-left:0;flex:1" placeholder="Yetki ara: ör. hediye, mağaza, ban, ödeme" aria-label="Yetki ara" value=${q} onInput=${(e) => setQ(e.target.value)} />
@@ -162,14 +168,14 @@ export function PermPicker({ perms, chosen, onSet }) {
       return html`<details class="perm-main" open=${words.length > 0 || onlyOn || undefined} key=${m.name}>
         <summary><span class="perm-icon">${m.icon}</span><b>${m.name}</b> <span class="muted">${on} / ${keys.length} seçili</span>
           <span class="perm-all">
-            <button type="button" class="btn link" disabled=${on === keys.length} onClick=${(e) => (e.preventDefault(), onSet(keys, true))}>Hepsini seç</button>
-            <button type="button" class="btn link" disabled=${on === 0} onClick=${(e) => (e.preventDefault(), onSet(keys, false))}>Hepsini kaldır</button>
+            <button type="button" class="btn link" disabled=${free(keys).every((k) => chosen.has(k))} onClick=${(e) => (e.preventDefault(), onSet(free(keys), true))}>Hepsini seç</button>
+            <button type="button" class="btn link" disabled=${!free(keys).some((k) => chosen.has(k))} onClick=${(e) => (e.preventDefault(), onSet(free(keys), false))}>Hepsini kaldır</button>
           </span></summary>
         ${m.subs.map((s) => html`<div class="perm-sub" key=${s.name}>
           ${!(m.subs.length === 1 && s.name === m.name) && html`<div class="perm-sub-title">${s.name}</div>`}
-          ${s.keys.map((k) => html`<label class="perm-row" key=${k}>
-            <input type="checkbox" checked=${chosen.has(k)} onChange=${(e) => onSet([k], e.target.checked)} />
-            <span>${permText(perms[k])} ${isCritical(perms[k]) && html`<${Badge} s="error" label="Kritik" />`} <code class="muted">${k}</code></span>
+          ${s.keys.map((k) => html`<label class=${`perm-row${locked.has(k) ? ' locked' : ''}`} key=${k} title=${locked.has(k) ? 'Bu yetki sende yok' : undefined}>
+            <input type="checkbox" checked=${chosen.has(k)} disabled=${locked.has(k)} onChange=${(e) => onSet([k], e.target.checked)} />
+            <span>${permText(perms[k])} ${isCritical(perms[k]) && html`<${Badge} s="error" label="Kritik" />`} ${locked.has(k) && html`<${Badge} s="passive" label="Kilitli" />`} <code class="muted">${k}</code></span>
           </label>`)}
         </div>`)}
       </details>`;

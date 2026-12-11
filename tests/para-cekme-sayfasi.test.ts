@@ -35,7 +35,7 @@ const row = (id: number, extra: Record<string, unknown>) => ({
   statusLabel: 'Beklemede',
   processing: true,
   createdAt: '2026-12-03T10:00:00.000Z',
-  user: { id: `u${id}`, name: `Yayıncı ${id}`, phone: null, publicNo: '100000000001' },
+  user: { id: `u${id}`, name: `Yayıncı ${id}`, phone: null, publicNo: '10100000' },
   startable: false,
   payable: false,
   otherStaff: false,

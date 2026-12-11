@@ -104,7 +104,7 @@ export async function act(fn, ok) {
 // ---- the app's accounts ----------------------------------------------------------------
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** What an account field asks for: the ID the person's profile shows in the app (their room's ID is the same). */
-export const ID_HINT = 'Uygulamada kişinin profilinde ve odasında görünen ID (12 hane; özel ID de olur)';
+export const ID_HINT = 'Uygulamada kişinin profilinde ve odasında görünen ID (8 hane; özel ID de olur)';
 /**
  * The app account a staff member typed into an account field: the ID on the person's profile (their own number; a
  * special ID or an open room's older 8-digit ID too) is looked up in the app (GET /api/app/lookup); an account id

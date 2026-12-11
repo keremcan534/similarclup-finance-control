@@ -1,5 +1,5 @@
 // Aile ve ilişki › Bağlar: the app's bonds that are not a relationship (Kardeş … Kanka; cix server/api/bond-admin.mjs):
-// the numbers by kind and by level, a search by the 12-digit ID or a name, a points correction and ending a bond, each
+// the numbers by kind and by level, a search by the 8-digit ID or a name, a points correction and ending a bond, each
 // with its reason (audited on both sides). Couples are İlişkiler; the pictures are Bağ işaretleri, the rules Bağlar ve
 // Koruma. Permission app.users.
 import { Badge, Button, Card, Kpi, Loading, Modal, Page, Table, act, dateTimeTr, html, num, post, useApi, useApp, useState } from '../lib.js';
@@ -54,7 +54,7 @@ export function AppBondList() {
       actions=${html`<form class="row gap wrap" onSubmit=${search}>
         <select value=${kind} onChange=${(e) => pick(setKind)(e.target.value)} aria-label="Bağ türü"><option value="">Bütün türler</option>${(stats.data?.kinds ?? []).map((k) => html`<option value=${k.id}>${k.label}</option>`)}</select>
         <select value=${status} onChange=${(e) => pick(setStatus)(e.target.value)} aria-label="Durum">${STATUS.map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>
-        <input placeholder="12 haneli ID ya da ad" aria-label="12 haneli ID ya da ad" value=${typed} onInput=${(e) => setTyped(e.target.value)} style="min-width:200px" />
+        <input placeholder="8 haneli ID ya da ad" aria-label="8 haneli ID ya da ad" value=${typed} onInput=${(e) => setTyped(e.target.value)} style="min-width:200px" />
         <${Button} type="submit">Ara</${Button}>
         ${q && html`<${Button} onClick=${() => (setTyped(''), pick(setQ)(''))}>Temizle</${Button}>`}
       </form>`}
