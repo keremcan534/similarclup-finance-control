@@ -266,6 +266,12 @@ function Shell({ ctx, onLogout }) {
       const c = {};
       if (ctx.can('alerts.view')) c.alerts = (await get('/api/alerts?status=open').catch(() => ({ rows: [] }))).rows.length;
       if (ctx.can('rules.view')) c.approvals = (await get('/api/approvals?status=pending').catch(() => ({ rows: [] }))).rows.length;
+      // Doğrulamalar waiting for staff (Didit's In Review, the app's verify.mjs): their number on the menu, so they are
+      // decided here rather than from Didit's e-mails (owners, 11 Dec 2026).
+      if (ctx.can('app.verify')) {
+        const v = await get('/api/app/verify?status=review').catch(() => null);
+        if (v) c['app-verify'] = v.checks.length;
+      }
       // A new store refund (the app's İade edenler, read every minute): a red notice on top of every page until this
       // person presses Gördüm; the next refund brings it back (owners, 11 Dec 2026: "iade varsa bildirim gelsin gördüm
       // deyince kapansın"). Refunds someone already called don't show. An older app server has no list: no notice.
