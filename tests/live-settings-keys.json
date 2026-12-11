@@ -57,6 +57,8 @@
 "boss_seat_minutes",
 "dj_live_kbps",
 "room_video_on",
+"lucky_gifts_on",
+"lucky_min_wealth",
 "dj_live_per_room",
 "family_found_price",
 "family_cashout_members",

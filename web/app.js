@@ -18,6 +18,7 @@ import { AppRanks } from './pages/app-ranks.js';
 import { AppLevelRewards } from './pages/app-level-rewards.js';
 import { AppShop } from './pages/app-shop.js';
 import { AppRocket } from './pages/app-rocket.js';
+import { AppLucky } from './pages/app-lucky.js';
 import { AppDance } from './pages/app-dance.js';
 import { AppGames } from './pages/app-games.js';
 import { AppPayouts, AppRefunds, AppReports, AppWithdrawals } from './pages/app-finance.js';
@@ -65,6 +66,7 @@ export const PAGES = [
   ['app-economy', 'Mağaza eşyaları (kişiye)', 'app.economy', AppEconomy, 'mağaza eşya çerçeve vip giriş efekti binek balon ver geri al kişi'],
   ['app-bond-list', 'Bağlar', 'app.users', AppBondList, 'bağ kardeş bacı ağabey abla yenge enişte kanka puan seviye düzelt bitir kayıt'],
   ['app-bonds', 'Bağ işaretleri', ['app.gifts', 'app.gifts_view'], AppBonds, 'bağ ilişki çift kardeş seviye ikon svga resim hareketli işaret koltuk'],
+  ['app-lucky', 'Şanslı hediye ayarı', 'app.lucky', AppLucky, 'şanslı hediye lucky olasılık ödül çarpan alıcı payı yeni paket ikon video aç kapat'],
   ['app-rocket', 'Oda roketi', 'app.rocket', AppRocket, 'roket oda hediye seviye hedef ödül kalkış çekiliş jeton'],
   ['app-dance', 'Dans Pisti', 'app.dance', AppDance, 'dans pisti müzik şarkı hazır parça tempo bpm hız vuruş jöle karakter oda telif hak mp3'],
   ['app-games', 'API oyunları', 'app.games', AppGames, 'oyun oyunlar api sağlayıcı provider cüzdan wallet anahtar secret bahis kazanç oyun jetonu şans bulmaca rapor'],

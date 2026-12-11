@@ -313,6 +313,8 @@ export const SECTIONS = [
   section('carsi', 'gift', 'Çarşı süre paketleri', 'Ürünlerin 7 ve 15 günlük fiyatı.', [part('', [crit('Otomatik süre paketleri', { on: 'shop_auto_plans_on' }, ['shop_plan7_pct|7 günlük, 30 günlük fiyatın|%', 'shop_plan15_pct|15 günlük, 30 günlük fiyatın|%'])])]),
   section('global', 'gift', 'Global hediye', 'Bütün odalara duyurulan hediyeler.', [part('', [crit('Global hediye', { main: 'global_gift_min_price|En düşük fiyat|jeton' }, ['global_gift_gap_seconds|İki duyuru arası|saniye', 'global_gift_fx_on|Animasyon bütün odalarda'])])]),
   section('ucretsiz', 'gift', 'Ücretsiz hediye', 'Fiyatı 0 olan hediyelerin günlük sınırı.', [part('', [crit('Ücretsiz hediye', { main: 'free_gift_daily|Kişi başı günde en çok|adet' })])]),
+  // Şanslı hediye (the app's lucky-live-rules.mjs): the whole feature on or off; its packages are on web/pages/app-lucky.js.
+  section('sansli', 'gift', 'Şanslı hediye açık/kapalı', 'Şanslı hediyelerin uygulamada görünmesi, gönderilmesi ve kimin gönderebileceği.', [part('', [crit('Şanslı hediye', { on: 'lucky_gifts_on' }, ['lucky_min_wealth|Göndermek için en az Cömertlik|Lv'])])]),
   section('canta', 'gift', 'Çantam', 'Görevle çantaya giren hediye.', [part('', [crit('Günlük görüntülü arama görevi', { main: 'backpack_call_task|Çantaya|Kalp' })])]),
   // ---- Seviye ve VIP
   section('vip', 'level', 'VIP koruma dönemi', 'Seviyesini yükseltemeyen VIP üyeye satılan ek süre.', [part('', [crit('Koruma dönemi', { main: 'vip_extend_price|Fiyat|jeton' }, ['vip_extend_days|Süre|gün', 'vip_extend_offer_days|Teklif, bitmeden önce|gün'])])]),

@@ -53,6 +53,8 @@ export const TOPICS = [
   ]),
   topic('gift', 'İçerik', '🎁', 'Hediye ve mağaza', 'Hediyeler, emojiler ve mağaza ürünleri.', [
     group('Hediyeler', [page('app-gifts', 'Hediyeler', 'Hediye ekleyin, fiyatını ve görselini değiştirin.'), set('global'), set('ucretsiz'), set('canta')]),
+    // Şanslı hediye (back on 11 Dec 2026, off by default): its packages' page and its on/off switch side by side.
+    group('Şanslı hediye', [page('app-lucky', 'Şanslı hediye ayarı', 'Paketler, olasılıklar, alıcı payı, ikon ve video.'), set('sansli')]),
     group('Emojiler', [page('app-emojis', 'Emojiler', 'Çıkartma ve Sahne paketleri, ücretleri.')]),
     group('Mağaza', [page('app-shop', 'Mağaza ürünleri', 'Çerçeve, giriş efekti, oda arka planı ve öteki ürünler.'), set('carsi'), set('gizli')]),
     group('Sezonluk', [page('app-season', 'Sezonluk', 'Burç ve özel gün hediyeleri, çerçeveleri ve balonları; fiyat ve durum.'), page('app-calendar', 'Takvim ve Özel Günler', 'Burç sezonları ve özel günler; bağlı ürünler yalnız döneminde satılır.'), set('takvim')]),
