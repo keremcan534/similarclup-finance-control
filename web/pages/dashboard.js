@@ -49,6 +49,7 @@ export function Dashboard() {
           return html`<${Kpi} label=${label} value=${missing ? '—' : money(v, cur)} sub=${subText} tone=${note ? 'warn' : tone} note=${note} onClick=${() => setDrill({ k, label })} />`;
         })}
         ${d.gifts && html`<${GiftKpi} g=${d.gifts} cur=${cur} onClick=${() => setDrill({ k: 'gifts', label: 'Hediyeler' })} />`}
+        ${d.coins_bank && html`<${CoinsBankKpi} c=${d.coins_bank} onClick=${() => setDrill({ k: 'coins_bank', label: 'Coins Bank satışları' })} />`}
       </div>
       <div class="grid cols2">
         <${Card} title="Günlük seri">
@@ -91,6 +92,12 @@ function GiftKpi({ g, cur, onClick }) {
   if (g.bag_count) notes.push(`${num(g.bag_count)} tanesi Çantam'dan (${num(g.bag_coins)} jeton, ajans payı yok)`);
   if (g.test_count) notes.push(`Test jetonuyla ${num(g.test_count)} hediye (${num(g.test_coins)} jeton) ayrı tutulur, toplamlara girmez`);
   return html`<${Kpi} label="Hediyeler (jeton değeriyle)" value=${money(g.value, cur)} sub=${sub} note=${notes.join(' · ') || null} onClick=${onClick} />`;
+}
+
+// Coins Bank's sales to people, in coins: its money is counted when it buys wholesale stock (Brüt satış), not again here.
+function CoinsBankKpi({ c, onClick }) {
+  const sub = `${num(c.count)} satış · ${num(c.buyers)} kişi. Gelir, Coins Bank toptan jeton aldığında yazılır.`;
+  return html`<${Kpi} label="Coins Bank satışları" value=${`${num(c.coins)} jeton`} sub=${sub} onClick=${onClick} />`;
 }
 
 function DataQuality({ d }) {

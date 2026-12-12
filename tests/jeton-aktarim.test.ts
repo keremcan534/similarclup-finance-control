@@ -38,3 +38,18 @@ test('Jeton Noktası aktarımı: aynı kişiye, 0 jeton ya da eksik taraf redded
   const { ctx } = setup();
   for (const x of [{ user_ref: 'point' }, { coins: 0 }, { from_ref: undefined }, { user_ref: undefined }]) assert.equal(ingestEvent(ctx, transfer({ ...x, idempotency_key: `ledger-${JSON.stringify(x)}` }), 'api').status, 'error');
 });
+
+test('Özet: Coins Bank satışları sayılır (jeton, satış ve kişi sayısı); gelire ikinci kez girmez', async () => {
+  const { coinsBankSales, drill, summary } = await import('../server/domain/reports.ts');
+  const { db, ctx } = setup();
+  fixture(db);
+  ok(ingestEvent(ctx, transfer(), 'api'));
+  ok(ingestEvent(ctx, transfer({ idempotency_key: 'ledger-8', user_ref: 'u2', coins: 1600 }), 'api'));
+  ok(ingestEvent(ctx, transfer({ idempotency_key: 'ledger-9', occurred_at: '2026-10-13T09:00:00Z', coins: 400 }), 'api'));
+  assert.deepEqual(coinsBankSales(db, '2026-10-12', '2026-10-12'), { count: 2, coins: 4600, buyers: 2 });
+  assert.deepEqual(coinsBankSales(db, '2026-10-01', '2026-10-31'), { count: 3, coins: 5000, buyers: 2 });
+  const s = summary(db, '2026-10-01', '2026-10-31', '2026-10-31');
+  assert.deepEqual(s.coins_bank, { count: 3, coins: 5000, buyers: 2 });
+  assert.equal(String(s.totals.gross_sales), '0');
+  assert.deepEqual(drill(db, 'coins_bank', '2026-10-01', '2026-10-31').map((r: any) => Number(r.coins)).sort((a: number, b: number) => a - b), [400, 1600, 3000]);
+});
