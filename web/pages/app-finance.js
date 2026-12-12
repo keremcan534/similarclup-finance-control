@@ -384,7 +384,7 @@ export function AppRefunds() {
       ${user && html`<${Loading} state=${audit}>${(a) => html`
         <div class="kpis">
           <${Kpi} label="Hesap" value=${a.user.name} sub=${a.user.publicNo ? `ID ${a.user.publicNo}` : '—'} />
-          <${Kpi} label="Jeton" value=${num(a.user.coins)} sub=${`partilerde ${num(a.user.coinsInLots)}`} />
+          <${Kpi} label="Jeton" value=${num(a.user.coins)} sub=${`partilerde ${num(a.user.coinsInLots)}${a.user.gameCents ? ` · oyun kuruşu ${num(a.user.gameCents / 100, 2)}` : ''}`} note=${a.user.gameCents ? 'Oyun kuruşu: TingU oyunlarında 1 jetonun altında kalan kazanç; yalnız oyun ekranında görünür' : undefined} />
           <${Kpi} label="Elmas" value=${num(a.user.diamonds)} sub=${`çekilebilir ${num(a.user.withdrawable)} · kilitli ${num(a.user.locked)}`} />
         </div>
         <${Card} title="Mağaza alımları"><${Table} dense empty="Alım yok" columns=${[

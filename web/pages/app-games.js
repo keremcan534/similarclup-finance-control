@@ -18,6 +18,9 @@ export const KINDS = [
   ['tingu', 'TingU'],
 ];
 /** TingU's three calls to our wallet: the addresses to give TingU (after the app server's address). */
+/** Coins with TingU's two decimals when there are any: 1250 → "1.250", 12.5 → "12,50". */
+const coins = (v) => num(v, Number.isInteger(Number(v)) ? 0 : 2);
+
 export const TINGU_CALLS = ['userinfo', 'balance', 'reimburse'];
 const pill = (label, kind) => html`<span class=${`badge ${kind}`}>${label}</span>`;
 const statusPill = (s) => pill(Object.fromEntries(STATUS)[s] ?? s, STATUS_KIND[s] ?? 'muted');
@@ -371,10 +374,10 @@ export function AppGames() {
               { key: 'name', label: 'Oyun', render: (g) => g.name ?? 'Toplam' },
               { key: 'rounds', label: 'Tur', align: 'right', render: (g) => num(g.rounds) },
               { key: 'players', label: 'Oyuncu', align: 'right', render: (g) => num(g.players) },
-              { key: 'stakes', label: 'Harcanan', align: 'right', render: (g) => num(g.stakes) },
+              { key: 'stakes', label: 'Harcanan', align: 'right', render: (g) => coins(g.stakes) },
               { key: 'stakesCoins', label: 'Harcananın jetonla ödenen kısmı', align: 'right', render: (g) => num(g.stakesCoins) },
-              { key: 'payouts', label: 'Kazanç', align: 'right', render: (g) => num(g.payouts) },
-              { key: 'net', label: 'Bizde kalan', align: 'right', render: (g) => num(g.net) },
+              { key: 'payouts', label: 'Kazanç', align: 'right', render: (g) => coins(g.payouts) },
+              { key: 'net', label: 'Bizde kalan', align: 'right', render: (g) => coins(g.net) },
               { key: 'rollbacks', label: 'Geri verilen', align: 'right', render: (g) => num(g.rollbacks) },
             ];
             return html`<${Table} rows=${[{ id: 'total', ...p, name: 'Toplam' }, ...(p.games ?? []).filter((g) => g.rounds || g.rollbacks)]} columns=${cols} dense empty="Bu dönemde oynanan yok" />
