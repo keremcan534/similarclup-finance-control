@@ -169,8 +169,21 @@ export function minorToInput(minor, code) {
   return (neg ? '-' : '') + (abs / scale).toString() + (d ? '.' + (abs % scale).toString().padStart(d, '0') : '');
 }
 export const num = (v, d = 0) => (v === null || v === undefined || v === '' ? '—' : nf(d).format(Number(v)));
-export const dateTr = (v) => (v ? String(v).slice(0, 10).split('-').reverse().join('.') : '—');
-export const dateTimeTr = (v) => (v ? `${dateTr(v)} ${String(v).slice(11, 16)}` : '—');
+/**
+ * A stored moment in Türkiye's time (UTC+3, no summer time). The app's and the panel's timestamps are UTC: an ISO one
+ * with its zone ("…Z", "…+00:00") or SQLite's datetime('now') ("YYYY-MM-DD HH:MM:SS"). Owners, 12 Dec 2026: the panel
+ * showed them 3 hours early. A plain date, or a local time typed into a form ("YYYY-MM-DDTHH:MM"), stays as it is.
+ */
+const ZONED = /(Z|[+-]\d\d:?\d\d)$/;
+const SQLITE_UTC = /^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d(\.\d+)?)?$/;
+export const trStamp = (v) => {
+  const s = String(v);
+  if (!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(s)) return s;
+  const t = ZONED.test(s) ? Date.parse(s) : SQLITE_UTC.test(s) ? Date.parse(s.replace(' ', 'T') + 'Z') : NaN;
+  return Number.isNaN(t) ? s : new Date(t + 3 * 3_600_000).toISOString();
+};
+export const dateTr = (v) => (v ? trStamp(v).slice(0, 10).split('-').reverse().join('.') : '—');
+export const dateTimeTr = (v) => (v ? `${dateTr(v)} ${trStamp(v).slice(11, 16)}` : '—');
 /** Text as searched: Turkish lower case without accents (ş → s, İ → i), so "sikayet" finds "Şikâyetler". */
 export const searchable = (t) => String(t ?? '').toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
 /** Today in Türkiye (UTC+3): the app's days and week turn at Türkiye's midnight. */
