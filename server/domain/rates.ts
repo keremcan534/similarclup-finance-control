@@ -91,3 +91,32 @@ export function bookingDate(db: Db, occurredAt: string): string {
 export function isClosed(db: Db, day: string): boolean {
   return !!db.get("SELECT 1 FROM periods WHERE status = 'closed' AND starts_on <= ? AND ends_on >= ?", day, day);
 }
+
+/**
+ * What looks wrong in a new coin/diamond value before it is saved (Panel ayarları › Jeton/elmas değeri). On 2 Dec 2026
+ * "1000 elmas 1usd" went in as 1000 USD per diamond; the first assistant shares (80 diamonds) then read as 80.000 USD.
+ * Warns when one unit is worth more than a sane ceiling in USD (COIN 0,05; DIAMOND 0,01, i.e. 1.000 for 50 / 10 USD),
+ * or ten times more or less than the value it replaces. The caller asks staff to confirm; nothing here refuses.
+ */
+export function valuationWarnings(db: Db, unit: string, cur: string, value: string, purpose: string, validFrom: string): string[] {
+  const out: string[] = [];
+  const v = Number(value);
+  const ceiling: Record<string, number> = { COIN: 0.05, DIAMOND: 0.01 };
+  let usd: number | null = cur === 'USD' ? v : null;
+  if (usd === null) {
+    try {
+      usd = (v * Number(fxRate(db, cur, 'USD', validFrom).rate)) / Number(ONE);
+    } catch {
+      usd = null;
+    }
+  }
+  const per1000 = (x: number) => (x * 1000).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+  if (usd !== null && ceiling[unit] !== undefined && usd > ceiling[unit])
+    out.push(`1 ${unit} = ${value} ${cur}: 1.000 ${unit} ≈ ${per1000(usd)} USD eder. "1000 birim = 1 USD" demek istediyseniz değer 0.001 olmalı.`);
+  const prev = db.get('SELECT currency, value_per_unit FROM unit_valuations WHERE unit = ? AND purpose = ? ORDER BY valid_from DESC, id DESC LIMIT 1', unit, purpose);
+  if (prev && prev.currency === cur && Number(prev.value_per_unit) > 0 && v > 0) {
+    const r = v / Number(prev.value_per_unit);
+    if (r >= 10 || r <= 0.1) out.push(`Önceki değer ${prev.value_per_unit} ${cur}; yeni değer onun ${r >= 10 ? `${Math.round(r).toLocaleString('tr-TR')} katı` : `${Math.round(1 / r).toLocaleString('tr-TR')}'de biri`}.`);
+  }
+  return out;
+}
