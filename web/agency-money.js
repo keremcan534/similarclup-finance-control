@@ -9,20 +9,30 @@ const trTime = (v) => {
 const dia = (n) => Number(n).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
 
 /**
- * The warning on an open payout whose agency owner is banned now (the list's `banned`; an older app sends none): the
- * app refuses Onayla and Ödendi for it unless they go with force and a written reason. null: nothing to warn about.
+ * The warning on an open payout that the app refuses Onayla (and Ödendi) for unless they go with force and a written
+ * reason: its agency owner is banned now (the list's `banned`), or the app's security review holds it (Ödeme güvenliği,
+ * Dec 2026: `underReview` and the reasons in `review`). An older app sends neither. null: nothing to warn about.
  */
 export function payoutBan(p) {
-  if (!p?.banned || (p.status !== 'pending' && p.status !== 'ready')) return null;
+  if (p?.status !== 'pending' && p?.status !== 'ready') return null;
+  const out = [];
   const b = p.banned;
-  return `Ajans sahibinin hesabı banlı: ${b.reason || 'ban'} (${b.until ? `${trTime(b.until)} tarihine kadar` : 'süresiz'})`;
+  if (b) out.push(`Ajans sahibinin hesabı banlı: ${b.reason || 'ban'} (${b.until ? `${trTime(b.until)} tarihine kadar` : 'süresiz'})`);
+  if (p.underReview) {
+    const why = (Array.isArray(p.review) ? p.review : []).map((x) => x?.text).filter(Boolean).join('; ');
+    out.push(`Güvenlik incelemesi${why ? `: ${why}` : ''}`);
+  }
+  return out.length ? out.join(' · ') : null;
 }
 
 /** A decision's body sent anyway: the app's force with the staff member's reason (it goes into the app's audit). */
 export const forced = (extra, reason) => ({ ...extra, force: true, note: String(reason ?? '').trim() });
 
-/** The app refused a decision because the owner is banned (the panel passes its code on as details.app_code). */
-export const banRefused = (e) => e?.status === 409 && e?.details?.app_code === 'account_banned';
+/**
+ * The app refused a decision that goes on with a written reason: the owner is banned, or the payout is under the app's
+ * security review (the panel passes the app's code on as details.app_code).
+ */
+export const banRefused = (e) => e?.status === 409 && ['account_banned', 'under_review'].includes(e?.details?.app_code);
 
 /**
  * The platform's cards of an agency report's totals. A newer app: platformPays (what the platform pays for the
