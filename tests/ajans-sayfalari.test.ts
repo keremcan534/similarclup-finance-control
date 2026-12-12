@@ -2,6 +2,7 @@
 // pages (web/agency-money.js, no browser) and in the pages' text:
 //  - a payout of an agency whose owner is banned is refused (409 account_banned) unless sent with force and a note:
 //    the page warns on the row and offers "Yine de onayla" / "Yine de ödendi" with a reason, as Para çekme does;
+//    the same for a payout the app's security review holds (409 under_review, Ödeme güvenliği Dec 2026);
 //  - the report's platformKeeps is null now (not knowable there) and platformPays and levelPendingBase are new:
 //    "Platformun ödediği" and the level base still waiting are shown, "Platforma kalan" only when an older app sends it.
 import assert from 'node:assert/strict';
@@ -25,6 +26,20 @@ test('banlı ajans sahibi: satırdaki uyarı, yine de gönderilen gövde, uygula
   assert.equal(m.banRefused({ status: 409 }), false);
   assert.equal(m.banRefused({ status: 403, details: { app_code: 'account_banned' } }), false);
   assert.equal(m.banRefused(null), false);
+});
+
+test('güvenlik incelemesindeki ajans ödemesi: satırda uyarı ve nedenler, onay yalnız yazılı nedenle', () => {
+  const review = [{ code: 'first_payout', text: 'Ajansın ilk ödemesi: 450,00 USD' }];
+  assert.equal(m.payoutBan({ status: 'pending', underReview: true, review }), 'Güvenlik incelemesi: Ajansın ilk ödemesi: 450,00 USD');
+  assert.equal(m.payoutBan({ status: 'pending', underReview: false, review }), null, 'incelemesi bitmiş');
+  assert.equal(m.payoutBan({ status: 'paid', underReview: true, review }), null, 'only an open payout');
+  assert.equal(m.payoutBan({ status: 'pending', underReview: true }), 'Güvenlik incelemesi');
+  assert.equal(
+    m.payoutBan({ status: 'ready', underReview: true, review, banned: { reason: 'Hakaret', until: null } }),
+    'Ajans sahibinin hesabı banlı: Hakaret (süresiz) · Güvenlik incelemesi: Ajansın ilk ödemesi: 450,00 USD',
+  );
+  assert.equal(m.banRefused({ status: 409, details: { app_code: 'under_review' } }), true);
+  assert.equal(m.banRefused({ status: 409, details: { app_code: 'payouts_paused' } }), false, 'acil durdurma yazılı nedenle de geçilmez');
 });
 
 test('ajans raporu: platformun ödediği ve bekleyen seviye matrahı; platforma kalan yalnız eski uygulama gönderirse', () => {
