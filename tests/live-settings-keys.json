@@ -48,6 +48,7 @@
 "invite_daily_cap",
 "games_on",
 "games_min_wealth",
+"provider_min_bet",
 "provider_max_bet",
 "provider_max_win_x",
 "room_decor_off",

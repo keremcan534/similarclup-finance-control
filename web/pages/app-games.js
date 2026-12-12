@@ -289,7 +289,7 @@ export function AppGames() {
               : html`<div class="empty">Henüz sağlayıcı yok. Bir oyun şirketiyle anlaştığınızda “Sağlayıcı ekle” ile ekleyin.</div>`}
             <p class="muted"><small>
               Cüzdan adresinin başına uygulama sunucusunun adresi gelir (https://…). Standart sağlayıcıya bu adresi, gizli anahtarı ve uygulamanın belgesindeki “Sağlayıcı için teknik bilgi” bölümünü verin; TingU’ya üç adresi verin.
-              Tek seferde en çok ${num(d.settings?.maxBet)} jeton harcanır, bir turun kazancı en çok harcamanın ${num(d.settings?.maxWinX)} katı (Canlı ayarlar › Odalar ve oyunlar › Oyunlar).
+              Tek seferde ${d.settings?.minBet ? `en az ${num(d.settings.minBet)}, ` : ''}en çok ${num(d.settings?.maxBet)} jeton harcanır (bahis basamaklarını oyun bu aralıkta seçer), bir turun kazancı en çok harcamanın ${num(d.settings?.maxWinX)} katı (Canlı ayarlar › Odalar ve oyunlar › Oyunlar).
             </small></p>
             <style>${TREE_CSS}</style>
           </${Card}>

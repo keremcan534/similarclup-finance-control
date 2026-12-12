@@ -106,7 +106,7 @@ export const SECTIONS = [
   section('api-oyun', 'rooms', 'Oyunlar', 'Oyunların uygulamada görünmesi, kimin oynayabileceği, harcama ve kazanç sınırı.', [
     part('', [
       crit('Oyunlar', { on: 'games_on' }, ['games_min_wealth|Oynamak için en az Cömertlik (onaylı ajans sahibi seviyesiz)|Lv']),
-      crit('Harcama', { main: 'provider_max_bet|Tek seferde en çok|jeton' }),
+      crit('Harcama', { main: 'provider_max_bet|Tek seferde en çok|jeton' }, ['provider_min_bet|Tek seferde en az (0: yok)|jeton']),
       crit('Kazanç', { main: 'provider_max_win_x|Bir turda en çok, harcamanın|katı' }),
     ]),
   ]),
