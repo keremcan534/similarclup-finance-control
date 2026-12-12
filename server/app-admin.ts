@@ -137,8 +137,8 @@ export const APP_ROUTES: [string, string, Permission | Permission[]][] = [
   // Seviyeler ve VIP (the app's levels-admin.mjs): every system's settings, the change preview, saving (a drop asks
   // for a confirm first), back to today's values, the level drops.
   // Oda roketi (the app's room-rocket.mjs): on / off, the levels' goals and prizes, the last launches.
-  // API oyunları (the app's game-providers.mjs): providers (a new one's secret answered once), their games, on/off,
-  // a new secret, the report. Not in any role by default: the super admin gives it (chance games, coins).
+  // API oyunları (the app's game-providers.mjs): providers (a new one's secret answered once; TingU's typed in, kept out
+  // of the audit log), their games, on/off, a new secret, the report. Not in any role by default: the super admin gives it.
   ['GET', '/api/admin/games', 'app.games'],
   ['POST', '/api/admin/games/provider', 'app.games'],
   ['POST', '/api/admin/games/provider/secret', 'app.games'],
@@ -600,6 +600,15 @@ export async function appCall(ctx: Ctx, link: AppLink, method: string, path: str
   return raw ? data : localFiles(data);
 }
 
+/**
+ * What of a change's body goes into this panel's audit log: a game provider's secret key (TingU's, typed in here) never
+ * does, only that one was given.
+ */
+export function auditBody(body: unknown): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !('secret' in body)) return body;
+  return { ...(body as Record<string, unknown>), secret: '••••••••' };
+}
+
 /** The /api/app/… routes of APP_ROUTES; a change is also a row in this panel's own audit log. */
 export function appRoutes(r: Router<Ctx>, link: AppLink) {
   // Ajans / BD / Yayıncı from the app (app-sync.ts): the pages' "Uygulamadan eşitle", and when it last ran.
@@ -669,10 +678,10 @@ export function appRoutes(r: Router<Ctx>, link: AppLink) {
         if (PLAYED.has(path)) out = withPlay(out);
       } catch (e) {
         // Sent, but whether it was done is unknown: written down too, so the log shows the attempt.
-        if (logged && e instanceof HttpError && e.code === 'app_unknown') audit(ctx, action, 'app', null, null, { method, path, body: req.body, result: 'unknown' });
+        if (logged && e instanceof HttpError && e.code === 'app_unknown') audit(ctx, action, 'app', null, null, { method, path, body: auditBody(req.body), result: 'unknown' });
         throw e;
       }
-      if (logged) audit(ctx, action, 'app', null, null, { method, path, body: req.body });
+      if (logged) audit(ctx, action, 'app', null, null, { method, path, body: auditBody(req.body) });
       return out;
     });
   }

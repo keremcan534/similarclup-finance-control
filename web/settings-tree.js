@@ -102,8 +102,13 @@ export const SECTIONS = [
       grid('Seviyeler', {}, [['Gereken hediye', 'jeton']], range(5).slice(1).map((n) => [`${n}. seviye`, `dance_level_${n}`])),
     ]),
   ]),
-  section('api-oyun', 'rooms', 'Oyun sınırları', 'Oyunlarda bahis ve kazanç sınırı.', [
-    part('', [crit('Bahis', { main: 'provider_max_bet|Tek seferde en çok|jeton' }), crit('Kazanç', { main: 'provider_max_win_x|Bir turda en çok, bahsin|katı' })]),
+  // API oyunları (the app's game-providers.mjs): off, nothing of the games reaches the app (as Şanslı hediye).
+  section('api-oyun', 'rooms', 'Oyunlar', 'Oyunların uygulamada görünmesi, kimin oynayabileceği, harcama ve kazanç sınırı.', [
+    part('', [
+      crit('Oyunlar', { on: 'games_on' }, ['games_min_wealth|Oynamak için en az Cömertlik (onaylı ajans sahibi seviyesiz)|Lv']),
+      crit('Harcama', { main: 'provider_max_bet|Tek seferde en çok|jeton' }),
+      crit('Kazanç', { main: 'provider_max_win_x|Bir turda en çok, harcamanın|katı' }),
+    ]),
   ]),
   // ---- Aile ve ilişki
   section('aile', 'family', 'Aile kuralları', 'Aile kurma, katılma, ayrılma, sohbet ve temalar.', [
