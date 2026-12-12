@@ -7,6 +7,7 @@ import { appCall, appRoutes, type AppLink } from './app-admin.ts';
 import { createRow, updateRow, type Resource } from './lib/crud.ts';
 import { parseCsv, toCsv } from './lib/csv.ts';
 import { FUNCTIONS, validateFormula } from './lib/formula.ts';
+import { valuationWarnings } from './domain/rates.ts';
 import { HttpError, Router, bad, bool, conflict, date, int, notFound, oneOf, reqInt, reqStr, str, type Req } from './lib/http.ts';
 import { ROUNDING_MODES, dec, fmt, isDecString, parseMinor } from './lib/money.ts';
 import { ALERT_KINDS, evaluateAlerts, validateAlertParams } from './domain/alerts.ts';
@@ -1419,6 +1420,9 @@ export function buildRouter(cfg: AppConfig) {
         if (currency(ctx.db, b.unit).kind !== 'virtual') throw bad('unit sanal birim olmalı (COIN, DIAMOND)');
         if (currency(ctx.db, b.currency).kind !== 'fiat') throw bad('currency gerçek para olmalı');
         if (!isDecString(b.value_per_unit) || dec(b.value_per_unit) < 0n) throw bad('value_per_unit negatif olmayan ondalık olmalı');
+        // A value far off what makes sense (1000 typed for 0.001) is saved only after staff confirm it.
+        const warn = valuationWarnings(ctx.db, b.unit, b.currency, String(b.value_per_unit), String(b.purpose), date(b.valid_from, 'valid_from')!);
+        if (warn.length && b.confirm !== true) throw new HttpError(409, 'Bu değer olağan dışı görünüyor', 'needs_confirm', warn);
         return ctx.db.run(
           'INSERT INTO unit_valuations (unit, currency, value_per_unit, purpose, valid_from, note, created_by) VALUES (?,?,?,?,?,?,?)',
           b.unit,
