@@ -162,7 +162,7 @@ export function AppGames() {
   const pasteList = async (p, games, builtIn = false) => {
     const v = builtIn
       ? await ask(`${p.name}: oyunları ekle`, {
-          text: `TingU’nun bize verdiği listedeki ${num(catalogOf(TINGU_LIST, p.launchUrl).length)} oyundan burada olmayanlar Kapalı olarak eklenir; olanlara dokunulmaz. Sonra her oyunu yanındaki düğmeyle açarsınız.`,
+          text: `TingU’nun bize verdiği listedeki ${num(catalogOf(TINGU_LIST, p.launchUrl).length)} oyundan burada olmayanlar Kapalı olarak eklenir; olanlara dokunulmaz. 60’tan fazlası bir dakika sürer (uygulama dakikada 60 değişiklik alır). Sonra her oyunu yanındaki düğmeyle açarsınız.`,
           fields: [],
           ok: 'Ekle',
         }).then((x) => x && { list: TINGU_LIST })
@@ -179,7 +179,18 @@ export function AppGames() {
     let added = 0;
     await act(async () => {
       for (const [i, g] of fresh.entries()) {
-        await post('/api/app/games/game', { ...g, provider: p.id, status: 'off', orientation: 'portrait', sort: games.length + i });
+        const body = { ...g, provider: p.id, status: 'off', orientation: 'portrait', sort: games.length + i };
+        // The app takes 60 game changes a minute from one staff member: past that it answers 429, and the list waits
+        // for the next minute instead of stopping half-way (65 games: one short wait).
+        for (let tries = 0; ; tries++) {
+          try {
+            await post('/api/app/games/game', body);
+            break;
+          } catch (e) {
+            if (e?.status !== 429 || tries >= 2) throw e;
+            await new Promise((r) => setTimeout(r, 61_000));
+          }
+        }
         added += 1;
       }
     }, `${num(fresh.length)} oyun eklendi (Kapalı)${list.length > fresh.length ? `, ${num(list.length - fresh.length)} zaten vardı` : ''}`);
