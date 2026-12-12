@@ -335,8 +335,9 @@ export const SECTIONS = [
   section('paketler', 'coin', 'Jeton paketleri ve kampanya', 'Satılan jeton paketleri, ek jeton ve kampanya.', [part('', [crit('Jeton paketleri', { main: 'pack_setup|' }, ['packs_hidden|Gizli paketler']), crit('Kampanya', { main: 'campaign|Şu an' })])]),
   section('cekim', 'coin', 'Para çekme sınırları', 'Çekilebilecek en çok elmas ve ödemede iki kişili onay.', [part('', [crit('Tek talep', { main: 'withdraw_max_diamonds|En çok|elmas' }), crit('Bir hafta', { main: 'withdraw_weekly_diamonds|En çok|elmas' }), crit('İki kişili onay', { on: 'withdraw_two_person' })])]),
   // ---- Sistem
-  section('acil', 'sys', 'Acil durum ve sürüm', 'Özellik kapatma, zorunlu güncelleme, SMS ve yönetim sitesi.', [
+  section('acil', 'sys', 'Acil durum ve sürüm', 'Özellik kapatma, zorunlu güncelleme, SMS, yönetim sitesi ve test hesapları.', [
     part('', [crit('Kapalı özellikler', { main: 'features_off|Şu an kapalı' }), crit('Zorunlu sürüm', { main: 'min_version|En düşük sürüm' }), crit('SMS kodu', { main: 'otp_global_per_hour|Saatte en çok|SMS' }), crit('Yönetim sitesi', { main: 'admin_site|Adres' })]),
+    part('Test', [crit('Test hesapları', { main: 'test_ids|Uygulama ID’leri' })]),
   ]),
 ];
 
