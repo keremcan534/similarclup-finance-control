@@ -457,6 +457,22 @@ export function storeSales(db: Db, acc: Acc, from: string, to: string) {
   return { total, count: Number(n?.count ?? 0), coins: Number(n?.coins ?? 0) };
 }
 
+/**
+ * Coins Bank (Jeton Noktası) sales to people: the app's coin_transfer events (item_ref jeton_noktasi), counted on the
+ * selling side (units < 0). Coins only: the money came in when the Coins Bank bought its wholesale stock, so a sale is
+ * never revenue a second time.
+ */
+export function coinsBankSales(db: Db, from: string, to: string) {
+  const r = db.get<{ count: number; coins: number; buyers: number }>(
+    `SELECT COUNT(*) AS count, COALESCE(-SUM(units), 0) AS coins,
+            COUNT(DISTINCT json_extract(meta, '$.to_ref')) AS buyers
+       FROM wallet_transactions WHERE type = 'coin_transfer' AND item_ref = 'jeton_noktasi' AND units < 0 AND booked_on BETWEEN ? AND ?`,
+    from,
+    to,
+  );
+  return { count: Number(r?.count ?? 0), coins: Number(r?.coins ?? 0), buyers: Number(r?.buyers ?? 0) };
+}
+
 export function summary(db: Db, from: string, to: string, asOf: string) {
   const cur = setting(db, 'reporting_currency');
   const acc = new Acc(db, cur);
@@ -468,6 +484,7 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
   const exp = expenseTotals(db, acc, from, to);
   const gifts = giftTotals(db, acc, from, to);
   const store = storeSales(db, acc, from, to);
+  const coinsBank = coinsBankSales(db, from, to);
   const cash = cashPosition(db, acc, asOf);
   const monthEndDay = monthEnd(asOf.slice(0, 7));
   const obl = obligations(db, acc, asOf, monthEndDay);
@@ -492,6 +509,7 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
     expenses: exp,
     gifts,
     store,
+    coins_bank: coinsBank,
     totals: {
       gross_sales: rev.gross_sales,
       store_sales: store.total,
@@ -529,6 +547,13 @@ export function summary(db: Db, from: string, to: string, asOf: string) {
 export function drill(db: Db, metric: string, from: string, to: string, limit = 500) {
   const lim = Math.min(Math.max(limit, 1), 5000);
   switch (metric) {
+    case 'coins_bank':
+      return db.all(
+        `SELECT occurred_at, booked_on, -units AS coins FROM wallet_transactions
+          WHERE type = 'coin_transfer' AND item_ref = 'jeton_noktasi' AND units < 0 AND booked_on BETWEEN ? AND ? ORDER BY occurred_at DESC LIMIT ${lim}`,
+        from,
+        to,
+      );
     case 'store_sales':
       return db.all(
         `SELECT t.id, t.idempotency_key, t.type, t.occurred_at, t.booked_on, t.user_ref, c.name AS channel, t.product_ref, t.units, t.currency, t.amount_minor, t.tax_minor, t.fee_minor, t.net_minor
